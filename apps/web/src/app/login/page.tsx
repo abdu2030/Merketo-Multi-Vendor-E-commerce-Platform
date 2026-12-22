@@ -150,6 +150,13 @@ export default function LoginPage() {
                 />
               </label>
 
+              <Link
+                className="justify-self-start text-sm font-bold text-emerald-700 hover:text-emerald-900"
+                href="/password-reset"
+              >
+                Forgot your password?
+              </Link>
+
               {needsOtp && (
                 <label className="grid gap-2 text-sm font-bold text-stone-700">
                   Authenticator code

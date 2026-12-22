@@ -47,6 +47,8 @@ The script intentionally stops before completing payment. It prints the Stripe C
 11. Verify the seller sees the new order.
 12. Submit a product review as the buyer.
 13. Verify product `averageRating` and `reviewCount` update on the product page.
+14. Open the link in the confirmation email from step 1 and check that the page says the email is confirmed.
+15. On the sign-in page, choose **Forgot your password?**, follow the emailed link, and sign in with the new password.
 
 ## Stripe test card
 

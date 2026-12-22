@@ -205,7 +205,9 @@ export class AuthService {
       }
     });
 
-    await this.emailQueue.enqueue(`email-verification-${user.id}`, {
+    // The queue drops an id it has already seen, so each new link needs an id of its own.
+    const queueId = `email-verification-${user.id}-${this.hashEmailVerificationToken(verificationToken).slice(0, 16)}`;
+    await this.emailQueue.enqueue(queueId, {
       kind: "email-verification",
       to: user.email,
       recipientName: user.fullName,
@@ -262,6 +264,7 @@ export class AuthService {
       where: { resetTokenHash: tokenHash },
       select: {
         id: true,
+        email: true,
         resetTokenExpiresAt: true
       }
     });
@@ -292,6 +295,9 @@ export class AuthService {
 
       await this.revokeUserRefreshTokens(user.id, tx);
     });
+
+    // Wrong guesses before the reset shouldn't keep the owner out with the new password.
+    this.loginRateLimit.clear(user.email);
 
     return { reset: true };
   }
