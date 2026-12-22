@@ -93,7 +93,8 @@ test("buyer checks out and the signed payment fixture creates one paid order", a
   await signIn(page, buyer);
   await page.goto("/checkout");
   await page.getByRole("button", { name: "Continue to Stripe" }).click();
-  await expect(page.getByRole("heading", { name: "Payment session completed" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Confirming your payment" })).toBeVisible();
+  expect((await db.product.findUniqueOrThrow({ where: { id: ownId } })).stockQuantity).toBe(3);
   const id = new URL(page.url()).searchParams.get("session_id");
   expect(id).toMatch(/^cs_test_/);
   const stripe = new Stripe("sk_test_fixture");
@@ -107,5 +108,9 @@ test("buyer checks out and the signed payment fixture creates one paid order", a
     expect((await result.json()).data.duplicate).toBe(duplicate);
   }
   expect(await db.order.count({ where: { buyerId, status: "PAID" } })).toBe(1);
+  await expect(page.getByRole("heading", { name: "Your order is placed" })).toBeVisible();
+  const { id: orderId, orderNumber } = await db.order.findFirstOrThrow({ where: { buyerId } });
+  await expect(page.getByText("Order " + orderNumber)).toBeVisible();
+  await expect(page.getByRole("link", { name: "View order" })).toHaveAttribute("href", "/dashboard/orders/" + orderId);
   expect((await db.product.findUniqueOrThrow({ where: { id: ownId } })).stockQuantity).toBe(3);
 });

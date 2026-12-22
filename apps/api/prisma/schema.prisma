@@ -61,6 +61,12 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum StockHoldStatus {
+  HELD
+  USED
+  RELEASED
+}
+
 enum PayoutStatus {
   PENDING
   PROCESSING
@@ -387,23 +393,33 @@ model OrderItem {
 }
 
 model Payment {
-  id          String        @id @default(cuid())
-  orderId     String?       @unique
-  buyerId     String
-  provider    String        @default("stripe")
-  providerRef String        @unique
-  amountCents Int
-  currency    String        @default("USD")
-  status      PaymentStatus @default(PENDING)
-  rawEventId  String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  order       Order?        @relation(fields: [orderId], references: [id])
-  buyer       User          @relation(fields: [buyerId], references: [id])
-  payouts     Payout[]
+  id               String           @id @default(cuid())
+  orderId          String?          @unique
+  buyerId          String
+  provider         String           @default("stripe")
+  providerRef      String           @unique
+  amountCents      Int
+  currency         String           @default("USD")
+  status           PaymentStatus    @default(PENDING)
+  rawEventId       String?
+  /// What the buyer agreed to buy, saved when checkout starts. Null on payments older than this column.
+  checkoutSnapshot Json?
+  /// Whether the snapshot's items are currently taken out of product stock.
+  holdStatus       StockHoldStatus?
+  holdExpiresAt    DateTime?
+  /// Set before asking Stripe for a refund, so that the decision survives a crash.
+  refundReason     String?
+  refundRef        String?
+  refundedAt       DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  order            Order?           @relation(fields: [orderId], references: [id])
+  buyer            User             @relation(fields: [buyerId], references: [id])
+  payouts          Payout[]
 
   @@index([buyerId])
   @@index([status])
+  @@index([holdStatus, holdExpiresAt])
   @@map("payments")
 }
 

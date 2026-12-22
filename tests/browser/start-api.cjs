@@ -10,7 +10,7 @@ class FixtureStripe extends Stripe {
     this.checkout.sessions.create = async (params) => {
       const id = "cs_test_" + randomUUID();
       const session = { id, client_reference_id: params.client_reference_id, metadata: params.metadata,
-        url: web + "/checkout/success?session_id=" + id, payment_status: "paid" };
+        url: web + "/checkout/success?session_id=" + id, status: "complete", payment_status: "paid", payment_intent: "pi_" + id };
       sessions.set(id, session);
       return session;
     };
@@ -18,6 +18,8 @@ class FixtureStripe extends Stripe {
       if (!sessions.has(id)) throw new Error("Unknown fixture checkout session");
       return sessions.get(id);
     };
+    this.checkout.sessions.expire = async (id) => Object.assign(sessions.get(id), { status: "expired" });
+    this.refunds.create = async ({ payment_intent }) => ({ id: "re_" + payment_intent, status: "succeeded" });
   }
 }
 require.cache[require.resolve("stripe")].exports = FixtureStripe;

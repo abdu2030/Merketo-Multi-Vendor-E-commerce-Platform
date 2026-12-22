@@ -42,7 +42,7 @@ The script intentionally stops before completing payment. It prints the Stripe C
 6. Log in as admin and approve the product.
 7. Log in as buyer, add the product to cart, and verify cart count/summary.
 8. Start checkout and complete a Stripe test-mode payment.
-9. Confirm Stripe sends `checkout.session.completed` to the production webhook.
+9. Confirm Stripe sends `checkout.session.completed` and `checkout.session.expired` to the production webhook.
 10. Verify the buyer order appears in the dashboard.
 11. Verify the seller sees the new order.
 12. Submit a product review as the buyer.

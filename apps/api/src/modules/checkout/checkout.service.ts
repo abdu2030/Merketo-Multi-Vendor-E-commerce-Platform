@@ -2,27 +2,45 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  NotFoundException,
   ServiceUnavailableException
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   CartStatus,
+  NotificationType,
   OrderStatus,
   PaymentStatus,
   Prisma,
   ProductStatus,
-  SellerStatus
+  SellerStatus,
+  StockHoldStatus
 } from "@prisma/client";
 import Stripe from "stripe";
 import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { CartCacheService } from "../cart/cart-cache.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { PrismaService } from "../prisma/prisma.service";
+import {
+  CHECKOUT_HOLD_MS,
+  CheckoutSnapshot,
+  PurchasedItem,
+  readCheckoutSnapshot,
+  releaseHeldStock,
+  takeStock,
+  totalCentsOf
+} from "./checkout-purchase";
 
 const WEBHOOK_PROVIDER = "stripe";
 const WEBHOOK_STATUS_FAILED = "FAILED";
 const WEBHOOK_STATUS_PROCESSED = "PROCESSED";
 const WEBHOOK_STATUS_PROCESSING = "PROCESSING";
+// An event still marked as processing after this long was cut off, for example by a restart.
+const WEBHOOK_ABANDONED_AFTER_MS = 2 * 60_000;
+const SETTLE_BATCH_SIZE = 50;
+
+/** The buyer has paid, but these items can no longer be sold to them. The answer is always a refund. */
+class CannotFulfilError extends Error {}
 
 @Injectable()
 export class CheckoutService {
@@ -49,10 +67,9 @@ export class CheckoutService {
       throw new ServiceUnavailableException("Stripe is not configured.");
     }
 
-    const [cart, address] = await Promise.all([
-      this.findCheckoutCart(userId),
-      this.findCheckoutAddress(userId, addressId)
-    ]);
+    const address = await this.findCheckoutAddress(userId, addressId);
+    await this.closeEarlierCheckouts(userId);
+    const cart = await this.findCheckoutCart(userId);
 
     if (!cart || cart.items.length === 0) {
       throw new BadRequestException("Add at least one item to the cart before checkout.");
@@ -75,15 +92,14 @@ export class CheckoutService {
     }
 
     const currency = cart.items[0].product.currency.toLowerCase();
-    const amountCents = cart.items.reduce(
-      (total, item) => total + item.product.priceCents * item.quantity,
-      0
-    );
+    const snapshot = buildCheckoutSnapshot(cart, address);
+    const amountCents = totalCentsOf(snapshot.items);
 
     if (amountCents < 1) {
       throw new BadRequestException("Cart total must be greater than zero before checkout.");
     }
 
+    const holdExpiresAt = new Date(Date.now() + CHECKOUT_HOLD_MS);
     const checkoutMetadata = {
       cartId: cart.id,
       userId,
@@ -111,22 +127,42 @@ export class CheckoutService {
       })),
       success_url: `${this.frontendUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${this.frontendUrl}/checkout?checkout=cancelled`,
+      expires_at: Math.floor(holdExpiresAt.getTime() / 1000),
       metadata: checkoutMetadata,
       payment_intent_data: {
         metadata: checkoutMetadata
       }
     });
 
-    await this.prisma.payment.create({
-      data: {
-        buyerId: userId,
-        provider: "stripe",
-        providerRef: session.id,
-        amountCents,
-        currency: currency.toUpperCase(),
-        status: PaymentStatus.PENDING
-      }
-    });
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const soldOut = await takeStock(tx, snapshot.items);
+
+        if (soldOut) {
+          throw new ConflictException(`There are not enough of "${soldOut.title}" left. Update your cart and try again.`);
+        }
+
+        await tx.payment.create({
+          data: {
+            buyerId: userId,
+            provider: "stripe",
+            providerRef: session.id,
+            amountCents,
+            currency: snapshot.currency,
+            status: PaymentStatus.PENDING,
+            checkoutSnapshot: snapshot,
+            holdStatus: StockHoldStatus.HELD,
+            holdExpiresAt
+          }
+        });
+      });
+    } catch (error) {
+      // The buyer has not been given this payment page yet. Close it so that it can never be paid.
+      await this.stripe.checkout.sessions.expire(session.id).catch(() => undefined);
+      throw error;
+    }
+
+    await this.cartCache.invalidate(userId);
 
     return {
       sessionId: session.id,
@@ -135,6 +171,67 @@ export class CheckoutService {
       currency: currency.toUpperCase(),
       addressId: address.id
     };
+  }
+
+  /** Tells a buyer who has come back from Stripe how their checkout ended. */
+  async getCheckoutStatus(userId: string, sessionId: string) {
+    const payment = await this.prisma.payment.findFirst({
+      where: { providerRef: sessionId, buyerId: userId },
+      select: {
+        status: true,
+        refundReason: true,
+        refundRef: true,
+        order: { select: { id: true, orderNumber: true } }
+      }
+    });
+
+    if (!payment) {
+      throw new NotFoundException("Checkout was not found.");
+    }
+
+    return { status: describeCheckout(payment), order: payment.order };
+  }
+
+  /**
+   * Finishes checkouts that Stripe has not told us about, and refunds that have not gone through yet.
+   * Every step claims its payment row first, so running this alongside webhooks or another copy is safe.
+   */
+  async settleOverdueCheckouts() {
+    if (!this.stripe) {
+      return;
+    }
+
+    const overdue = await this.prisma.payment.findMany({
+      where: {
+        orderId: null,
+        OR: [
+          { holdStatus: StockHoldStatus.HELD, holdExpiresAt: { lt: new Date() } },
+          { refundReason: { not: null }, refundRef: null }
+        ]
+      },
+      orderBy: { updatedAt: "asc" },
+      take: SETTLE_BATCH_SIZE,
+      select: { id: true, providerRef: true, refundReason: true }
+    });
+
+    for (const payment of overdue) {
+      let outcome: CheckoutOutcome | "failed" = "failed";
+
+      try {
+        outcome = await this.settleCheckout(payment);
+      } catch (error) {
+        this.securityLogger.log("CHECKOUT_SETTLEMENT_FAILED", {
+          paymentId: payment.id,
+          refundOwed: Boolean(payment.refundReason),
+          reason: error instanceof Error ? error.message : "unknown"
+        }, "error");
+      }
+
+      if (outcome === "failed" || outcome === "waiting") {
+        // Move it to the back of the queue so that it can't keep others from being settled.
+        await this.prisma.payment.update({ where: { id: payment.id }, data: { updatedAt: new Date() } });
+      }
+    }
   }
 
   async handleStripeWebhook(signature: string | undefined, rawBody: Buffer | undefined) {
@@ -227,13 +324,22 @@ export class CheckoutService {
       }
     });
 
-    if (existing?.status === WEBHOOK_STATUS_PROCESSED || existing?.status === WEBHOOK_STATUS_PROCESSING) {
+    if (existing?.status === WEBHOOK_STATUS_PROCESSED) {
       return { duplicate: true, id: existing.id };
     }
 
     if (existing) {
-      const retry = await this.prisma.webhookEvent.update({
-        where: { id: existing.id },
+      const claimed = await this.prisma.webhookEvent.updateMany({
+        where: {
+          id: existing.id,
+          OR: [
+            { status: WEBHOOK_STATUS_FAILED },
+            {
+              status: WEBHOOK_STATUS_PROCESSING,
+              updatedAt: { lt: new Date(Date.now() - WEBHOOK_ABANDONED_AFTER_MS) }
+            }
+          ]
+        },
         data: {
           eventType: event.type,
           status: WEBHOOK_STATUS_PROCESSING,
@@ -242,7 +348,11 @@ export class CheckoutService {
         }
       });
 
-      return { duplicate: false, id: retry.id };
+      if (claimed.count !== 1) {
+        throw eventInProgress();
+      }
+
+      return { duplicate: false, id: existing.id };
     }
 
     try {
@@ -258,16 +368,7 @@ export class CheckoutService {
       return { duplicate: false, id: created.id };
     } catch (error) {
       if (isUniqueConstraintError(error)) {
-        const duplicate = await this.prisma.webhookEvent.findUniqueOrThrow({
-          where: {
-            provider_eventId: {
-              provider: WEBHOOK_PROVIDER,
-              eventId: event.id
-            }
-          }
-        });
-
-        return { duplicate: true, id: duplicate.id };
+        throw eventInProgress();
       }
 
       throw error;
@@ -301,28 +402,99 @@ export class CheckoutService {
     status: PaymentStatus,
     eventId: string
   ) {
+    return this.closeUnpaidCheckout(session.id, status, eventId);
+  }
+
+  private async closeUnpaidCheckout(sessionId: string, status: PaymentStatus, eventId?: string) {
     const payment = await this.prisma.payment.findUnique({
-      where: { providerRef: session.id },
-      select: { id: true }
+      where: { providerRef: sessionId },
+      select: { id: true, buyerId: true, checkoutSnapshot: true }
     });
 
     if (!payment) {
-      return { action: "payment_not_found", sessionId: session.id };
+      return { action: "payment_not_found", sessionId };
     }
 
-    await this.prisma.payment.update({
-      where: { id: payment.id },
-      data: {
-        status,
-        rawEventId: eventId
+    const closed = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.payment.updateMany({
+        where: { id: payment.id, orderId: null, refundReason: null },
+        data: { status, rawEventId: eventId }
+      });
+
+      if (updated.count === 1) {
+        await releaseHeldStock(tx, payment);
       }
+
+      return updated.count === 1;
     });
 
-    return {
-      action: "payment_updated",
-      sessionId: session.id,
-      paymentStatus: status
-    };
+    if (!closed) {
+      return { action: "payment_already_settled", sessionId };
+    }
+
+    await this.cartCache.invalidate(payment.buyerId);
+
+    return { action: "payment_updated", sessionId, paymentStatus: status };
+  }
+
+  /** A buyer has one open payment page at a time, so the same cart can't be held or paid for twice. */
+  private async closeEarlierCheckouts(userId: string) {
+    const earlier = await this.prisma.payment.findMany({
+      where: { buyerId: userId, orderId: null, holdStatus: StockHoldStatus.HELD },
+      select: { id: true, providerRef: true, refundReason: true }
+    });
+
+    for (const payment of earlier) {
+      if ((await this.settleCheckout(payment)) === "ordered") {
+        throw new ConflictException("Your earlier payment went through. Check your orders before paying again.");
+      }
+    }
+  }
+
+  /** Asks Stripe what happened to a checkout and brings our records in line with the answer. */
+  private async settleCheckout(payment: {
+    providerRef: string;
+    refundReason: string | null;
+  }): Promise<CheckoutOutcome> {
+    const session = await this.findStripeSession(payment.providerRef);
+
+    if (session?.payment_status === "paid") {
+      const result = await this.createOrderFromPaidCheckoutSession(session);
+
+      return "orderId" in result ? "ordered" : "refunded";
+    }
+
+    if (payment.refundReason) {
+      throw new Error("A refund is owed, but Stripe has no paid checkout for it.");
+    }
+
+    // The buyer chose a slower method, such as a bank transfer, and the money can still arrive.
+    if (session?.status === "complete" && !hasPaymentFailed(session)) {
+      return "waiting";
+    }
+
+    if (session?.status === "open") {
+      await this.stripe!.checkout.sessions.expire(session.id);
+    }
+
+    await this.closeUnpaidCheckout(
+      payment.providerRef,
+      session?.status === "complete" ? PaymentStatus.FAILED : PaymentStatus.EXPIRED
+    );
+
+    return "released";
+  }
+
+  private async findStripeSession(sessionId: string) {
+    try {
+      return await this.stripe!.checkout.sessions.retrieve(sessionId, { expand: ["payment_intent"] });
+    } catch (error) {
+      if (getStripeErrorCode(error) === "resource_missing") {
+        return null;
+      }
+
+      throw error;
+    }
   }
 
   private async createOrderFromVerifiedPaidCheckoutSession(session: Stripe.Checkout.Session, eventId: string) {
@@ -347,7 +519,7 @@ export class CheckoutService {
     return verifiedSession;
   }
 
-  private async createOrderFromPaidCheckoutSession(session: Stripe.Checkout.Session, eventId: string) {
+  private async createOrderFromPaidCheckoutSession(session: Stripe.Checkout.Session, eventId?: string) {
     const cartId = session.client_reference_id ?? session.metadata?.cartId;
     const buyerId = session.metadata?.userId;
     const addressId = session.metadata?.addressId;
@@ -356,186 +528,291 @@ export class CheckoutService {
       throw new BadRequestException("Stripe checkout session is missing order metadata.");
     }
 
-    const result = await this.prisma.$transaction(async (tx) => {
-      const payment = await tx.payment.findUnique({
-        where: { providerRef: session.id },
-        select: {
-          id: true,
-          orderId: true,
-          buyerId: true,
-          amountCents: true,
-          currency: true,
-          status: true
-        }
-      });
-
-      if (!payment) {
-        return { action: "payment_not_found", sessionId: session.id };
-      }
-
-      if (payment.orderId) {
-        const existingOrder = await tx.order.findUniqueOrThrow({
-          where: { id: payment.orderId },
-          select: orderEmailSelect
-        });
-
-        await tx.payment.update({
-          where: { id: payment.id },
-          data: {
-            status: PaymentStatus.PAID,
-            rawEventId: eventId
-          }
-        });
-
-        return {
-          action: "order_already_created",
-          orderId: payment.orderId,
-          sessionId: session.id,
-          emailContext: buildOrderEmailContext(existingOrder, payment.currency)
-        };
-      }
-
-      if (payment.buyerId !== buyerId) {
-        this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
-          provider: WEBHOOK_PROVIDER,
-          reason: "buyer_mismatch",
-          sessionId: session.id,
-          paymentId: payment.id,
-          expectedBuyerId: payment.buyerId,
-          metadataBuyerId: buyerId
-        });
-        throw new ConflictException("Stripe payment buyer does not match checkout metadata.");
-      }
-
-      const [cart, address] = await Promise.all([
-        this.findOrderCart(tx, cartId, buyerId),
-        this.findOrderAddress(tx, addressId, buyerId)
-      ]);
-
-      if (!cart || cart.items.length === 0) {
-        throw new ConflictException("Cannot create an order from an empty cart.");
-      }
-
-      if (!address) {
-        throw new ConflictException("Cannot create an order without a valid shipping address.");
-      }
-
-      const currencies = new Set(cart.items.map((item) => item.product.currency));
-
-      if (currencies.size !== 1) {
-        throw new ConflictException("Order cannot contain multiple currencies.");
-      }
-
-      const currency = cart.items[0].product.currency;
-      const subtotalCents = cart.items.reduce(
-        (total, item) => total + item.product.priceCents * item.quantity,
-        0
+    try {
+      const result = await this.prisma.$transaction((tx) =>
+        this.createOrder(tx, { sessionId: session.id, eventId, cartId, buyerId, addressId })
       );
 
-      if (payment.amountCents !== subtotalCents || payment.currency !== currency) {
-        this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
-          provider: WEBHOOK_PROVIDER,
-          reason: "amount_or_currency_mismatch",
-          sessionId: session.id,
-          paymentId: payment.id,
-          expectedAmountCents: payment.amountCents,
-          currentSubtotalCents: subtotalCents,
-          expectedCurrency: payment.currency,
-          currentCurrency: currency
-        });
-        throw new ConflictException("Stripe payment amount does not match the current cart total.");
+      if (result.action === "refund_owed") {
+        return this.sendRefund(session);
       }
 
-      for (const item of cart.items) {
-        assertOrderItemPurchasable(item);
-
-        const update = await tx.product.updateMany({
-          where: {
-            id: item.product.id,
-            stockQuantity: { gte: item.quantity }
-          },
-          data: {
-            stockQuantity: { decrement: item.quantity }
-          }
-        });
-
-        if (update.count !== 1) {
-          throw new ConflictException(`Insufficient inventory for ${item.product.title}.`);
-        }
-
-        await tx.inventoryLog.create({
-          data: {
-            productId: item.product.id,
-            change: -item.quantity,
-            reason: "ORDER_PAID",
-            actorUserId: buyerId
-          }
-        });
+      if (result.action !== "order_created") {
+        return result;
       }
 
-      const order = await tx.order.create({
-        data: {
-          buyerId,
-          orderNumber: generateOrderNumber(),
-          status: OrderStatus.PAID,
-          subtotalCents,
-          totalCents: subtotalCents,
-          shippingAddress: snapshotAddress(address),
-          items: {
-            create: cart.items.map((item) => ({
-              productId: item.product.id,
-              storeId: item.product.store.id,
-              productTitle: item.product.title,
-              productImage: item.product.images[0]?.url ?? null,
-              unitPriceCents: item.product.priceCents,
-              quantity: item.quantity,
-              totalCents: item.product.priceCents * item.quantity,
-              sellerFulfillmentStatus: OrderStatus.PAID
-            }))
-          }
-        },
-        select: orderEmailSelect
-      });
+      const { emailContext, ...response } = result;
+      await this.cartCache.invalidate(buyerId);
+      await this.enqueueOrderEmails(emailContext);
+      return response;
+    } catch (error) {
+      if (!(error instanceof CannotFulfilError)) {
+        throw error;
+      }
 
-      await tx.payment.update({
-        where: { id: payment.id },
-        data: {
-          orderId: order.id,
-          status: PaymentStatus.PAID,
-          rawEventId: eventId
-        }
-      });
+      await this.recordRefundOwed(session.id, error.message, eventId);
+      return this.sendRefund(session);
+    }
+  }
 
-      await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
-      await tx.cart.update({
-        where: { id: cart.id },
-        data: { status: CartStatus.ACTIVE }
-      });
-
-      return {
-        action: "order_created",
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        itemCount: order.items.length,
-        totalCents: order.totalCents,
-        sessionId: session.id,
-        emailContext: buildOrderEmailContext(order, currency)
-      };
+  private async createOrder(
+    tx: Prisma.TransactionClient,
+    checkout: { sessionId: string; eventId?: string; cartId: string; buyerId: string; addressId: string }
+  ) {
+    const { sessionId, buyerId } = checkout;
+    const payment = await tx.payment.findUnique({
+      where: { providerRef: sessionId },
+      select: {
+        id: true,
+        orderId: true,
+        buyerId: true,
+        amountCents: true,
+        currency: true,
+        checkoutSnapshot: true,
+        holdStatus: true,
+        refundReason: true
+      }
     });
 
-    if (result.action === "order_created" && result.emailContext) {
-      await this.cartCache.invalidate(buyerId);
-      await this.enqueueOrderEmails(result.emailContext);
-      const { emailContext: _emailContext, ...response } = result;
-      return response;
+    if (!payment) {
+      return { action: "payment_not_found" as const, sessionId };
     }
 
-    if (result.action === "order_already_created" && result.emailContext) {
-      const { emailContext: _emailContext, ...response } = result;
-      return response;
+    if (payment.orderId) {
+      return { action: "order_already_created" as const, orderId: payment.orderId, sessionId };
     }
 
-    return result;
+    if (payment.buyerId !== buyerId) {
+      this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
+        provider: WEBHOOK_PROVIDER,
+        reason: "buyer_mismatch",
+        sessionId,
+        paymentId: payment.id,
+        expectedBuyerId: payment.buyerId,
+        metadataBuyerId: buyerId
+      });
+      throw new ConflictException("Stripe payment buyer does not match checkout metadata.");
+    }
+
+    if (payment.refundReason) {
+      return { action: "refund_owed" as const, sessionId };
+    }
+
+    // Two messages about one payment can arrive together. Only the one that claims it makes the order.
+    const claimed = await tx.payment.updateMany({
+      where: { id: payment.id, orderId: null, refundReason: null, holdStatus: payment.holdStatus },
+      data: { holdStatus: StockHoldStatus.USED, status: PaymentStatus.PAID, rawEventId: checkout.eventId }
+    });
+
+    if (claimed.count !== 1) {
+      throw new ConflictException("This payment is already being processed.");
+    }
+
+    const purchase =
+      readCheckoutSnapshot(payment.checkoutSnapshot) ?? (await this.readPurchaseFromCart(tx, checkout));
+    const totalCents = totalCentsOf(purchase.items);
+
+    if (payment.amountCents !== totalCents || payment.currency !== purchase.currency) {
+      this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
+        provider: WEBHOOK_PROVIDER,
+        reason: "amount_or_currency_mismatch",
+        sessionId,
+        paymentId: payment.id,
+        expectedAmountCents: payment.amountCents,
+        currentSubtotalCents: totalCents,
+        expectedCurrency: payment.currency,
+        currentCurrency: purchase.currency
+      });
+      throw new CannotFulfilError("The amount paid does not match the items.");
+    }
+
+    await assertStillSold(tx, purchase.items);
+
+    if (payment.holdStatus !== StockHoldStatus.HELD) {
+      const soldOut = await takeStock(tx, purchase.items);
+
+      if (soldOut) {
+        throw new CannotFulfilError(`Sold out: ${soldOut.title}`);
+      }
+    }
+
+    for (const item of purchase.items) {
+      await tx.inventoryLog.create({
+        data: {
+          productId: item.productId,
+          change: -item.quantity,
+          reason: "ORDER_PAID",
+          actorUserId: buyerId
+        }
+      });
+    }
+
+    const order = await tx.order.create({
+      data: {
+        buyerId,
+        orderNumber: generateOrderNumber(),
+        status: OrderStatus.PAID,
+        subtotalCents: totalCents,
+        totalCents,
+        shippingAddress: purchase.shippingAddress,
+        items: {
+          create: purchase.items.map((item) => ({
+            productId: item.productId,
+            storeId: item.storeId,
+            productTitle: item.title,
+            productImage: item.image,
+            unitPriceCents: item.unitPriceCents,
+            quantity: item.quantity,
+            totalCents: item.unitPriceCents * item.quantity,
+            sellerFulfillmentStatus: OrderStatus.PAID
+          }))
+        }
+      },
+      select: orderEmailSelect
+    });
+
+    await tx.payment.update({ where: { id: payment.id }, data: { orderId: order.id } });
+    await removePurchasedFromCart(tx, purchase);
+
+    return {
+      action: "order_created" as const,
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      itemCount: order.items.length,
+      totalCents: order.totalCents,
+      sessionId,
+      emailContext: buildOrderEmailContext(order, purchase.currency)
+    };
+  }
+
+  /** For payment pages opened before we saved snapshots: the cart is the only record of what was bought. */
+  private async readPurchaseFromCart(
+    tx: Prisma.TransactionClient,
+    checkout: { cartId: string; buyerId: string; addressId: string }
+  ) {
+    const [cart, address] = await Promise.all([
+      this.findOrderCart(tx, checkout.cartId, checkout.buyerId),
+      this.findOrderAddress(tx, checkout.addressId, checkout.buyerId)
+    ]);
+
+    if (!cart || cart.items.length === 0) {
+      throw new CannotFulfilError("The cart was emptied before the payment arrived.");
+    }
+
+    if (!address) {
+      throw new CannotFulfilError("The delivery address was removed before the payment arrived.");
+    }
+
+    return buildCheckoutSnapshot(cart, address);
+  }
+
+  // Saved before Stripe is asked, so a crash or an outage delays the refund but can't lose it.
+  private async recordRefundOwed(sessionId: string, reason: string, eventId?: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.findUniqueOrThrow({
+        where: { providerRef: sessionId },
+        select: { id: true, checkoutSnapshot: true }
+      });
+      const recorded = await tx.payment.updateMany({
+        where: { id: payment.id, orderId: null, refundReason: null },
+        data: { status: PaymentStatus.PAID, refundReason: reason, rawEventId: eventId }
+      });
+
+      if (recorded.count === 1) {
+        await releaseHeldStock(tx, payment);
+      }
+    });
+  }
+
+  private async sendRefund(session: Stripe.Checkout.Session) {
+    const payment = await this.prisma.payment.findUniqueOrThrow({
+      where: { providerRef: session.id },
+      select: {
+        id: true,
+        orderId: true,
+        amountCents: true,
+        currency: true,
+        refundReason: true,
+        refundRef: true,
+        buyer: { select: { id: true, email: true, fullName: true } }
+      }
+    });
+
+    if (payment.orderId) {
+      return { action: "order_already_created" as const, orderId: payment.orderId, sessionId: session.id };
+    }
+
+    if (!payment.refundReason || payment.refundRef) {
+      return { action: "already_refunded" as const, sessionId: session.id };
+    }
+
+    const refundRef = await this.requestRefund(session, payment.id, payment.refundReason);
+    const title = "Your payment was refunded";
+    const message =
+      `We could not complete your order, so we refunded ${formatMoney(payment.amountCents, payment.currency)} ` +
+      "to the card or account you paid with. Banks usually take 5 to 10 business days to show it.";
+    const firstToFinish = await this.prisma.$transaction(async (tx) => {
+      const finished = await tx.payment.updateMany({
+        where: { id: payment.id, refundRef: null },
+        data: { status: PaymentStatus.REFUNDED, refundRef, refundedAt: new Date() }
+      });
+
+      if (finished.count === 1) {
+        await tx.notification.create({
+          data: { userId: payment.buyer.id, type: NotificationType.ORDER, title, message }
+        });
+      }
+
+      return finished.count === 1;
+    });
+
+    if (firstToFinish) {
+      await this.cartCache.invalidate(payment.buyer.id);
+      await this.emailQueue.enqueue(`payment-refunded-${payment.id}`, {
+        kind: "notification",
+        to: payment.buyer.email,
+        recipientName: payment.buyer.fullName,
+        title,
+        message
+      });
+    }
+
+    return { action: "payment_refunded" as const, sessionId: session.id };
+  }
+
+  private async requestRefund(session: Stripe.Checkout.Session, paymentId: string, reason: string) {
+    const intent = session.payment_intent;
+    const paymentIntentId = typeof intent === "string" ? intent : intent?.id;
+
+    try {
+      if (!paymentIntentId) {
+        throw new Error("Stripe has no payment to refund for this checkout.");
+      }
+
+      const refund = await this.stripe!.refunds.create({
+        payment_intent: paymentIntentId,
+        metadata: { paymentId, reason: reason.slice(0, 500) }
+      });
+
+      if (refund.status === "failed" || refund.status === "canceled") {
+        throw new Error(`Stripe reported the refund as ${refund.status}.`);
+      }
+
+      return refund.id;
+    } catch (error) {
+      // Refunded by hand in Stripe, or by an earlier attempt whose answer never reached us.
+      if (getStripeErrorCode(error) === "charge_already_refunded") {
+        return "already-refunded";
+      }
+
+      this.securityLogger.log("PAYMENT_REFUND_FAILED", {
+        provider: WEBHOOK_PROVIDER,
+        paymentId,
+        sessionId: session.id,
+        reason: error instanceof Error ? error.message : "unknown"
+      }, "error");
+      throw error;
+    }
   }
 
   private async enqueueOrderEmails(context: OrderEmailContext) {
@@ -579,7 +856,7 @@ export class CheckoutService {
   private async findCheckoutAddress(userId: string, addressId: string) {
     const address = await this.prisma.address.findFirst({
       where: { id: addressId, userId },
-      select: { id: true }
+      select: addressSnapshotSelect
     });
 
     if (!address) {
@@ -699,6 +976,7 @@ const addressSnapshotSelect = {
 type CheckoutCart = NonNullable<Awaited<ReturnType<CheckoutService["findCheckoutCart"]>>>;
 type CheckoutCartItem = CheckoutCart["items"][number];
 type AddressSnapshot = Prisma.AddressGetPayload<{ select: typeof addressSnapshotSelect }>;
+type CheckoutOutcome = "ordered" | "refunded" | "released" | "waiting";
 type OrderEmailRecord = Prisma.OrderGetPayload<{ select: typeof orderEmailSelect }>;
 type OrderEmailContext = ReturnType<typeof buildOrderEmailContext>;
 
@@ -754,10 +1032,80 @@ function isPurchasableCartItem(item: CheckoutCartItem) {
   );
 }
 
-function assertOrderItemPurchasable(item: CheckoutCartItem) {
-  if (!isPurchasableCartItem(item)) {
-    throw new ConflictException(`${item.product.title} is no longer available for purchase.`);
+function buildCheckoutSnapshot(cart: CheckoutCart, address: AddressSnapshot): CheckoutSnapshot {
+  return {
+    cartId: cart.id,
+    currency: cart.items[0].product.currency.toUpperCase(),
+    items: cart.items.map((item) => ({
+      productId: item.product.id,
+      storeId: item.product.store.id,
+      title: item.product.title,
+      image: item.product.images[0]?.url ?? null,
+      unitPriceCents: item.product.priceCents,
+      quantity: item.quantity
+    })),
+    shippingAddress: snapshotAddress(address)
+  };
+}
+
+/**
+ * A price change, an edit or a product being archived must not cancel something already paid for.
+ * Only an administrator's decision does: a rejected product, or a store that is no longer approved.
+ */
+async function assertStillSold(tx: Prisma.TransactionClient, items: PurchasedItem[]) {
+  const products = await tx.product.findMany({
+    where: { id: { in: items.map((item) => item.productId) } },
+    select: {
+      id: true,
+      status: true,
+      store: { select: { status: true, sellerProfile: { select: { status: true } } } }
+    }
+  });
+  const sold = new Set(
+    products
+      .filter(
+        (product) =>
+          product.status !== ProductStatus.REJECTED &&
+          product.store.status === SellerStatus.APPROVED &&
+          product.store.sellerProfile.status === SellerStatus.APPROVED
+      )
+      .map((product) => product.id)
+  );
+  const withdrawn = items.find((item) => !sold.has(item.productId));
+
+  if (withdrawn) {
+    throw new CannotFulfilError(`No longer sold: ${withdrawn.title}`);
   }
+}
+
+/** Takes out only what was bought, so anything added while paying stays in the cart. */
+async function removePurchasedFromCart(tx: Prisma.TransactionClient, purchase: CheckoutSnapshot) {
+  for (const { productId, quantity } of purchase.items) {
+    await tx.cartItem.deleteMany({ where: { cartId: purchase.cartId, productId, quantity: { lte: quantity } } });
+    await tx.cartItem.updateMany({
+      where: { cartId: purchase.cartId, productId, quantity: { gt: quantity } },
+      data: { quantity: { decrement: quantity } }
+    });
+  }
+}
+
+function describeCheckout(payment: {
+  status: PaymentStatus;
+  refundReason: string | null;
+  refundRef: string | null;
+  order: { id: string } | null;
+}) {
+  if (payment.order) {
+    return "ordered" as const;
+  }
+
+  if (payment.refundReason) {
+    return payment.refundRef ? ("refunded" as const) : ("refunding" as const);
+  }
+
+  return payment.status === PaymentStatus.EXPIRED || payment.status === PaymentStatus.FAILED
+    ? ("not_paid" as const)
+    : ("processing" as const);
 }
 
 function snapshotAddress(address: AddressSnapshot) {
@@ -788,6 +1136,29 @@ function generateOrderNumber() {
 
 function getErrorMessage(_error: unknown) {
   return "Webhook processing failed.";
+}
+
+// Any answer other than success makes Stripe send the event again later, which is what we want here.
+function eventInProgress() {
+  return new ConflictException("This Stripe event is still being processed.");
+}
+
+// Stripe returns a payment to "requires_payment_method" when a delayed payment, such as a bank debit, fails.
+function hasPaymentFailed(session: Stripe.Checkout.Session) {
+  const intent = session.payment_intent;
+
+  return (
+    typeof intent === "object" &&
+    (intent?.status === "requires_payment_method" || intent?.status === "canceled")
+  );
+}
+
+function getStripeErrorCode(error: unknown) {
+  return typeof error === "object" && error && "code" in error ? error.code : undefined;
+}
+
+function formatMoney(amountCents: number, currency: string) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amountCents / 100);
 }
 
 function isUniqueConstraintError(error: unknown) {

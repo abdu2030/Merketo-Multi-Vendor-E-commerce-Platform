@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
@@ -13,5 +13,10 @@ export class CheckoutController {
   @Post("sessions")
   createSession(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateCheckoutSessionDto) {
     return this.checkoutService.createCheckoutSession(user.id, dto.addressId);
+  }
+
+  @Get("sessions/:sessionId")
+  getSession(@CurrentUser() user: AuthenticatedUser, @Param("sessionId") sessionId: string) {
+    return this.checkoutService.getCheckoutStatus(user.id, sessionId);
   }
 }
