@@ -5,26 +5,13 @@ import { BrandLogo } from "@/components/brand/brand-logo";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/auth-provider";
-import { ArrowRight, BadgeCheck, Eye, EyeOff } from "@/components/imported/design-icons";
+import { NewPasswordField } from "@/components/auth/new-password-field";
+import { ArrowRight, BadgeCheck } from "@/components/imported/design-icons";
 import { ApiError } from "@/lib/api";
 import type { RegisterInput } from "@/lib/auth";
+import { passwordError } from "@/lib/password";
 
 type FieldErrors = Partial<Record<keyof RegisterInput, string>>;
-
-const passwordHint = "Use 12–128 characters with an uppercase letter, a lowercase letter, and a number.";
-
-function passwordError(password: string) {
-  const length = Array.from(password).length;
-  if (length < 12) return "Use at least 12 characters for your password.";
-  if (length > 128) return "Shorten your password to 128 characters or fewer.";
-  if (/[\r\n\u2028\u2029]/.test(password)) return "Remove the line breaks from your password.";
-
-  const missing = [];
-  if (!/[A-Z]/.test(password)) missing.push("an uppercase letter (A–Z)");
-  if (!/[a-z]/.test(password)) missing.push("a lowercase letter (a–z)");
-  if (!/[0-9]/.test(password)) missing.push("a number (0–9)");
-  return missing.length ? `Add ${missing.join(" and ")} to your password.` : undefined;
-}
 
 function FieldError({ field, errors }: { field: keyof RegisterInput; errors: FieldErrors }) {
   return errors[field] ? (
@@ -39,7 +26,6 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -244,41 +230,12 @@ export default function RegisterPage() {
                 <FieldError field="phone" errors={fieldErrors} />
               </label>
 
-              <div className="grid min-w-0 gap-2">
-                <label htmlFor="new-password" className="text-sm font-bold text-stone-700">
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    id="new-password"
-                    autoComplete="new-password"
-                    aria-describedby="password-feedback"
-                    aria-invalid={Boolean(passwordFeedback)}
-                    required
-                    className="h-12 w-full min-w-0 rounded-2xl border border-stone-200 bg-stone-50 pl-4 pr-12 text-sm text-stone-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10 [&::-ms-reveal]:hidden"
-                    name="password"
-                    onChange={(event) => setPassword(event.target.value)}
-                    type={passwordVisible ? "text" : "password"}
-                    value={password}
-                  />
-                  <button
-                    type="button"
-                    aria-controls="new-password"
-                    aria-label={passwordVisible ? "Hide password" : "Show password"}
-                    className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-2xl text-stone-600 hover:text-emerald-700 focus-visible:outline-2 focus-visible:outline-emerald-600"
-                    onClick={() => setPasswordVisible((visible) => !visible)}
-                  >
-                    {passwordVisible ? <EyeOff /> : <Eye />}
-                  </button>
-                </div>
-                <p
-                  id="password-feedback"
-                  aria-live="polite"
-                  className={passwordFeedback ? "text-sm font-medium text-red-700" : "text-xs leading-relaxed text-stone-600"}
-                >
-                  {passwordFeedback ?? passwordHint}
-                </p>
-              </div>
+              <NewPasswordField
+                error={passwordFeedback}
+                label="Password"
+                onChange={setPassword}
+                value={password}
+              />
 
               {error ? (
                 <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
