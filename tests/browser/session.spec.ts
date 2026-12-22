@@ -1,10 +1,12 @@
-import { test, expect, APIRequestContext } from "@playwright/test";
+import { test, expect, APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 const { api, web, database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const password = randomUUID();
+// Pages wait for a web font. Skip it, so a slow connection cannot slow these tests down.
+test.use({ launchOptions: { args: ["--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND"] } });
 let userId: string;
 let email: string;
 
@@ -14,6 +16,24 @@ test.beforeEach(async () => {
   userId = user.id;
 });
 test.afterAll(() => db.$disconnect());
+
+async function signIn(page: Page) {
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expectSignedIn(page);
+}
+
+async function expectSignedIn(page: Page) {
+  await expect(page.getByText("Loading your workspace...")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+}
+
+async function sessionCookie(context: BrowserContext) {
+  return (await context.cookies(api + "/auth/refresh")).find((cookie) => cookie.name === "marketo_refresh_token")?.value;
+}
 
 function post(request: APIRequestContext, path: string, data: object, accessToken?: string) {
   const headers = { Origin: web, ...(accessToken ? { Authorization: "Bearer " + accessToken } : {}) };
@@ -48,6 +68,38 @@ async function waitUntilPaused(requests: number) {
 }
 
 const activeTokens = () => db.refreshToken.count({ where: { userId, revokedAt: null } });
+
+test("leaving the page during a sign-in renewal keeps the person signed in", async ({ page, context }) => {
+  await signIn(page);
+  const cookie = await sessionCookie(context);
+  await pauseRenewals(async () => {
+    await page.reload({ waitUntil: "commit" });
+    await waitUntilPaused(1);
+    await page.goto("about:blank");
+  });
+  await expect.poll(() => db.refreshToken.count({ where: { userId, replacedByTokenId: { not: null } } })).toBe(1);
+  expect(await sessionCookie(context)).toBe(cookie);
+
+  await page.goto("/dashboard");
+  await expectSignedIn(page);
+  await page.reload();
+  await expectSignedIn(page);
+});
+
+test("two tabs that renew at the same moment both stay signed in", async ({ page, context }) => {
+  await signIn(page);
+  const otherTab = await context.newPage();
+  await pauseRenewals(async () => {
+    await page.reload({ waitUntil: "commit" });
+    await otherTab.goto("/dashboard", { waitUntil: "commit" });
+    await waitUntilPaused(2);
+  });
+  await expectSignedIn(page);
+  await expectSignedIn(otherTab);
+  expect(await activeTokens()).toBe(1);
+  await otherTab.reload();
+  await expectSignedIn(otherTab);
+});
 
 test("a replaced token ends the whole session once its replacement has been used", async ({ request }) => {
   const { refreshToken: first } = await openSession(request);
