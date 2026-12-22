@@ -22,9 +22,11 @@ import {
 } from "@/components/imported/design-icons";
 import { getUnreadNotificationCount, NOTIFICATIONS_UPDATED_EVENT } from "@/lib/notifications";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { AccountCard } from "./account-card";
 import { MainSideMenu } from "./main-side-menu";
 import type { MainSideMenuNavigationItem } from "./main-side-menu";
 import { useAuth } from "./auth-provider";
+import { SessionRetry } from "./session-retry";
 
 const MAIN_SIDE_MENU_ID = "main-dashboard-side-menu";
 
@@ -122,7 +124,7 @@ export function ProtectedDashboardLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, accessToken, isLoading, signOut } = useAuth();
+  const { user, accessToken, isLoading, isSessionUnknown, signOut } = useAuth();
   const [sideMenuOpen, setSideMenuOpen] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
 
@@ -149,10 +151,10 @@ export function ProtectedDashboardLayout({
   }, []);
 
   useEffect(() => {
-    if (!isLoading && !user) {
+    if (!isLoading && !isSessionUnknown && !user) {
       router.replace("/login");
     }
-  }, [isLoading, router, user]);
+  }, [isLoading, isSessionUnknown, router, user]);
 
   useEffect(() => {
     void loadUnreadNotifications();
@@ -174,6 +176,14 @@ export function ProtectedDashboardLayout({
       (item) => !item.roles || item.roles.includes(user.role),
     );
   }, [user]);
+
+  if (isSessionUnknown) {
+    return (
+      <AccountCard title="We couldn’t load your account">
+        <SessionRetry />
+      </AccountCard>
+    );
+  }
 
   if (isLoading || !user) {
     return (

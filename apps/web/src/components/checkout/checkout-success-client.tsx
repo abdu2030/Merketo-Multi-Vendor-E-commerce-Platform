@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { SessionRetryCard } from "@/components/auth/session-retry";
 import { AlertCircle, ArrowRight, CheckCircle, RefreshCw } from "@/components/imported/design-icons";
 import { MarketplaceHeader } from "@/components/marketplace/marketplace-header";
 import { CheckoutStatus, getCheckoutStatus } from "@/lib/checkout";
@@ -58,7 +59,7 @@ const views: Record<View, { heading: string; text: string; action: string; href:
 };
 
 export function CheckoutSuccessClient() {
-  const { accessToken, isLoading } = useAuth();
+  const { accessToken, isLoading, isSessionUnknown } = useAuth();
   const [result, setResult] = useState<CheckoutStatus | null>(null);
   const [gaveUp, setGaveUp] = useState(false);
 
@@ -114,6 +115,17 @@ export function CheckoutSuccessClient() {
   const order = result?.order;
   const isChecking = view === "processing";
   const Icon = isChecking ? RefreshCw : view === "ordered" ? CheckCircle : AlertCircle;
+
+  if (isSessionUnknown) {
+    return (
+      <main className="min-h-screen bg-stone-50 text-stone-900">
+        <MarketplaceHeader active="checkout" />
+        <section className="mx-auto max-w-3xl px-4 py-12 sm:px-6 lg:px-8">
+          <SessionRetryCard lead="Your payment is safe." title="We couldn’t check your order" />
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen bg-stone-50 text-stone-900">

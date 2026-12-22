@@ -31,7 +31,7 @@ export function ProductReviewsPanel({
   compact = false,
   showList = true
 }: ProductReviewsPanelProps) {
-  const { accessToken, isLoading: authLoading } = useAuth();
+  const { accessToken, isLoading: authLoading, isSessionUnknown, retrySession } = useAuth();
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [averageRating, setAverageRating] = useState(0);
   const [reviewCount, setReviewCount] = useState(0);
@@ -131,9 +131,11 @@ export function ProductReviewsPanel({
         error={error}
         form={form}
         hasSession={Boolean(accessToken)}
+        isSessionUnknown={isSessionUnknown}
         isSubmitting={isSubmitting}
         message={message}
         onChange={setForm}
+        onRetrySession={retrySession}
         onSubmit={() => void handleSubmit()}
         validationError={validationError}
         displayedValidationError={displayedValidationError}
@@ -168,9 +170,11 @@ function ReviewForm({
   error,
   form,
   hasSession,
+  isSessionUnknown,
   isSubmitting,
   message,
   onChange,
+  onRetrySession,
   onSubmit,
   validationError,
   displayedValidationError
@@ -179,9 +183,11 @@ function ReviewForm({
   error: string | null;
   form: FormState;
   hasSession: boolean;
+  isSessionUnknown: boolean;
   isSubmitting: boolean;
   message: string | null;
   onChange: (form: FormState) => void;
+  onRetrySession: () => void;
   onSubmit: () => void;
   validationError: string | null;
   displayedValidationError: string | null;
@@ -191,6 +197,17 @@ function ReviewForm({
       <div className="mt-5 flex items-center gap-3 rounded-2xl bg-stone-50 p-4 text-sm font-extrabold text-stone-600">
         <RefreshCw className="h-4 w-4 animate-spin text-emerald-600" />
         Checking review access
+      </div>
+    );
+  }
+
+  if (isSessionUnknown) {
+    return (
+      <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm font-bold leading-6 text-stone-600">We couldn’t check whether you’re signed in, so you can’t write a review yet.</p>
+        <button className="inline-flex h-11 shrink-0 items-center justify-center rounded-2xl bg-stone-950 px-4 text-sm font-extrabold text-white transition hover:bg-stone-800" onClick={onRetrySession} type="button">
+          Try again
+        </button>
       </div>
     );
   }
