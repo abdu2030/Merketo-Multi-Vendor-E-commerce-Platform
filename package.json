@@ -23,7 +23,7 @@
     "typescript-eslint": "^8.73.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.9.0"
   },
   "overrides": {
     "postcss": "8.5.33",

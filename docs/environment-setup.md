@@ -4,7 +4,7 @@ This guide prepares local, staging, and production environments.
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 20.9 or newer
 - npm
 - Neon or Supabase PostgreSQL database
 

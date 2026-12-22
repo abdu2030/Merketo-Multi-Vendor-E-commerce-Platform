@@ -39,7 +39,7 @@ Expected response:
 ## Tech Stack
 
 ```text
-Frontend: Next.js 15, React 19, TypeScript, Tailwind CSS
+Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS
 Backend: NestJS 11, TypeScript, Prisma, PostgreSQL
 Queue/cache: BullMQ, Upstash Redis
 Payments: Stripe Checkout + webhooks
