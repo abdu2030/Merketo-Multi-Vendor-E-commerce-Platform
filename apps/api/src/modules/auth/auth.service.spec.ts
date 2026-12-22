@@ -6,6 +6,7 @@ import { createHash } from "crypto";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { adminAuthenticator } from "./admin-mfa";
 import { AuthService } from "./auth.service";
 import { JwtTokenService } from "./jwt-token.service";
 import { LoginRateLimitService } from "./login-rate-limit.service";
@@ -675,17 +676,29 @@ describe("AuthService", () => {
     expect(JSON.stringify(tokenData)).not.toContain(result.refreshToken);
   });
 
-  it("invalidates a single refresh session during logout", async () => {
+  it("invalidates every refresh token from the same sign-in during logout", async () => {
     const { service, prisma } = createService();
 
+    prisma.refreshToken.findUnique.mockResolvedValue({ familyId: "family_1" });
+
     await expect(service.logout("refresh_token")).resolves.toEqual({ loggedOut: true });
+    expect(prisma.refreshToken.findUnique).toHaveBeenCalledWith({
+      where: { tokenHash: hashSecretToken("refresh_token", "refresh_secret") },
+      select: { familyId: true }
+    });
     expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
-      where: {
-        tokenHash: hashSecretToken("refresh_token", "refresh_secret"),
-        revokedAt: null
-      },
+      where: { familyId: "family_1", revokedAt: null },
       data: { revokedAt: expect.any(Date) }
     });
+  });
+
+  it("ignores logout for an unknown refresh token", async () => {
+    const { service, prisma } = createService();
+
+    prisma.refreshToken.findUnique.mockResolvedValue(null);
+
+    await expect(service.logout("refresh_token")).resolves.toEqual({ loggedOut: true });
+    expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
   });
 
   it("invalidates all active refresh sessions during logout-all", async () => {
@@ -697,10 +710,215 @@ describe("AuthService", () => {
       data: { revokedAt: expect.any(Date) }
     });
   });
+
+  describe("when a browser misses the reply to a renewal", () => {
+    const ADMIN_KEY = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    const OTHER_ADMIN_KEY = "KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU";
+    const settings: Record<string, string> = {};
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date("2026-12-22T12:00:00.000Z") });
+      settings.JWT_REFRESH_SECRET = "refresh_secret";
+      settings.ADMIN_TOTP_SECRETS = JSON.stringify({ user_1: ADMIN_KEY });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    // Sign in, renew once, and keep the old token as a browser that missed the reply would.
+    async function renewOnce(overrides: Parameters<typeof buildUser>[0] = {}) {
+      const context = createService({ config: { get: jest.fn((key: string) => settings[key]) } });
+      const user = buildUser(overrides);
+      const tokens = storeTokens(context.prisma, user);
+      const { service, config } = context;
+      const signIn = async () => {
+        const token = `first-token-${tokens.length}`;
+        await context.prisma.refreshToken.create({
+          data: {
+            id: `signed-in-${tokens.length}`,
+            userId: user.id,
+            familyId: `family-${tokens.length}`,
+            adminMfaBinding: user.role === Role.ADMIN ? adminAuthenticator(config, user.id)?.binding : undefined,
+            tokenHash: hashSecretToken(token, "refresh_secret"),
+            expiresAt: new Date(Date.now() + 86_400_000)
+          }
+        });
+        return token;
+      };
+      const missed = await signIn();
+      const renewed = (await service.refresh(missed)).refreshToken;
+      const active = () => tokens.filter((token) => !token.revokedAt).length;
+
+      return { ...context, user, tokens, signIn, missed, renewed, active };
+    }
+
+    const refused = (attempt: Promise<unknown>) => expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);
+
+    it("gives the same replacement again without starting another session", async () => {
+      const { service, jwt, tokens, missed, renewed, active } = await renewOnce();
+
+      jest.advanceTimersByTime(59_999);
+      const retry = await service.refresh(missed);
+
+      expect(retry.refreshToken).toBe(renewed);
+      expect(tokens).toHaveLength(2);
+      expect(active()).toBe(1);
+      expect(jwt.signAccessToken).toHaveBeenLastCalledWith(expect.objectContaining({ id: "user_1", sessionId: tokens[1].id }));
+      await expect(service.refresh(renewed)).resolves.toEqual(expect.objectContaining({ accessToken: "access_token" }));
+    });
+
+    it("ends the whole session when the replaced token comes back a minute later", async () => {
+      const { service, securityLogger, missed, renewed, active } = await renewOnce();
+
+      jest.advanceTimersByTime(60_000);
+
+      await refused(service.refresh(missed));
+      expect(active()).toBe(0);
+      expect(securityLogger.log).toHaveBeenLastCalledWith("REFRESH_TOKEN_REUSE", expect.objectContaining({ reason: "revoked_token" }));
+      await refused(service.refresh(renewed));
+    });
+
+    it("does not let retries extend the minute", async () => {
+      const { service, missed, active } = await renewOnce();
+
+      jest.advanceTimersByTime(40_000);
+      await service.refresh(missed);
+      jest.advanceTimersByTime(20_000);
+
+      await refused(service.refresh(missed));
+      expect(active()).toBe(0);
+    });
+
+    it("ends the whole session when the replacement was already used", async () => {
+      const { service, missed, renewed, active } = await renewOnce();
+      const { refreshToken: latest } = await service.refresh(renewed);
+
+      await refused(service.refresh(missed));
+      expect(active()).toBe(0);
+      await refused(service.refresh(latest));
+    });
+
+    it("does not hand out a replacement that was issued in another way", async () => {
+      const { service, tokens, missed, active } = await renewOnce();
+      tokens[1].tokenHash = hashSecretToken("random-replacement", "refresh_secret");
+
+      await refused(service.refresh(missed));
+      expect(active()).toBe(0);
+    });
+
+    it.each([
+      ["signing out with the replaced token", ({ service, missed }) => service.logout(missed)],
+      ["signing out with its replacement", ({ service, renewed }) => service.logout(renewed)],
+      ["signing out everywhere", ({ service }) => service.logoutAll("user_1")],
+      ["changing the password", ({ service }) => service.changePassword("user_1", { currentPassword: "OldPassword123", newPassword: "NewStrongPass123" })],
+      ["resetting the password", ({ service, prisma }) => {
+        prisma.user.findFirst.mockResolvedValue({ id: "user_1", resetTokenExpiresAt: new Date(Date.now() + 60_000) });
+        prisma.user.updateMany.mockResolvedValue({ count: 1 });
+        return service.resetPassword({ token: "valid_reset_token_1234567890123456789012", newPassword: "NewStrongPass123" });
+      }]
+    ] as [string, (session: Awaited<ReturnType<typeof renewOnce>>) => Promise<unknown>][])("%s ends the session at once", async (_name, end) => {
+      const session = await renewOnce();
+      session.prisma.user.findUnique.mockResolvedValue(session.user);
+
+      await end(session);
+
+      expect(session.active()).toBe(0);
+      await refused(session.service.refresh(session.missed));
+      await refused(session.service.refresh(session.renewed));
+    });
+
+    it("keeps other sign-ins when one signs out", async () => {
+      const { service, signIn, missed, active } = await renewOnce();
+      const elsewhere = await signIn();
+
+      await service.logout(missed);
+
+      expect(active()).toBe(1);
+      await expect(service.refresh(elsewhere)).resolves.toEqual(expect.objectContaining({ accessToken: "access_token" }));
+    });
+
+    it("keeps the authenticator proof when an administrator retries", async () => {
+      const { service, config, jwt, missed, renewed } = await renewOnce({ role: Role.ADMIN });
+
+      await expect(service.refresh(missed)).resolves.toEqual(expect.objectContaining({ refreshToken: renewed }));
+      expect(jwt.signAccessToken).toHaveBeenLastCalledWith(expect.objectContaining({
+        role: Role.ADMIN,
+        adminMfaBinding: adminAuthenticator(config, "user_1")?.binding
+      }));
+    });
+
+    it.each([
+      ["replaced", { user_1: OTHER_ADMIN_KEY }],
+      ["removed", {}]
+    ])("refuses an administrator whose authenticator was %s", async (_name, keys) => {
+      const { service, jwt, missed, renewed } = await renewOnce({ role: Role.ADMIN });
+      settings.ADMIN_TOTP_SECRETS = JSON.stringify(keys);
+      jest.mocked(jwt.signAccessToken).mockClear();
+
+      await refused(service.refresh(missed));
+      await refused(service.refresh(renewed));
+      expect(jwt.signAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("refuses a buyer who became an administrator without an authenticator", async () => {
+      const { service, jwt, user, missed, renewed } = await renewOnce();
+      user.role = Role.ADMIN;
+      jest.mocked(jwt.signAccessToken).mockClear();
+
+      await refused(service.refresh(missed));
+      await refused(service.refresh(renewed));
+      expect(jwt.signAccessToken).not.toHaveBeenCalled();
+    });
+  });
 });
+
+type StoredToken = {
+  id: string;
+  userId: string;
+  familyId: string;
+  tokenHash: string;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  replacedByTokenId: string | null;
+  adminMfaBinding?: string;
+};
+
+// Keep refresh tokens in memory, and undo a transaction that throws, as the database does.
+function storeTokens(prisma: MockPrisma, user: ReturnType<typeof buildUser>) {
+  const tokens: StoredToken[] = [];
+  const find = (where: Record<string, unknown>) => tokens.filter((token) => Object.entries(where).every(([field, wanted]) => {
+    const value = token[field as keyof StoredToken];
+    return wanted && typeof wanted === "object" && "gt" in wanted ? (value as Date) > (wanted.gt as Date) : value === wanted;
+  }));
+
+  prisma.refreshToken.create.mockImplementation(async ({ data }) => {
+    tokens.push({ revokedAt: null, replacedByTokenId: null, ...data });
+  });
+  for (const read of [prisma.refreshToken.findUnique, prisma.refreshToken.findFirst]) {
+    read.mockImplementation(async ({ where }) => {
+      const [token] = find(where);
+      return token ? { ...token, user } : null;
+    });
+  }
+  prisma.refreshToken.updateMany.mockImplementation(async ({ where, data }) => {
+    const matches = find(where);
+    matches.forEach((token) => Object.assign(token, data));
+    return { count: matches.length };
+  });
+  prisma.$transaction.mockImplementation(async (callback) => {
+    const before = tokens.map((token) => ({ ...token }));
+    try {
+      return await callback(prisma);
+    } catch (error) {
+      tokens.splice(0, tokens.length, ...before);
+      throw error;
+    }
+  });
+
+  return tokens;
+}
 
 function buildPrisma() {
   return {
+    $queryRaw: jest.fn(),
     $transaction: jest.fn(),
     user: {
       findUnique: jest.fn(),
@@ -712,6 +930,7 @@ function buildPrisma() {
     refreshToken: {
       create: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn()
     }

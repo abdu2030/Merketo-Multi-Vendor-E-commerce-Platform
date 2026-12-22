@@ -16,8 +16,8 @@ Principles applied:
 | POST | `/auth/password-reset/request` | No | Public | Generic response prevents account enumeration | Reset token only in test env |
 | POST | `/auth/password-reset/confirm` | No | Public | Single-use reset token hash lookup | None |
 | POST | `/auth/password/change` | Yes | Any authenticated user | `user.id` from verified token | None |
-| POST | `/auth/refresh` | Refresh token/cookie | Session holder | Hash lookup, expiration, revocation, rotation, family reuse detection | New token pair |
-| POST | `/auth/logout` | Refresh token/cookie | Session holder | Hash-scoped session revocation | None; clears refresh cookie |
+| POST | `/auth/refresh` | Refresh token/cookie | Session holder | Hash lookup, expiration, revocation, rotation with a 60-second retry, family reuse detection | New token pair |
+| POST | `/auth/logout` | Refresh token/cookie | Session holder | Revokes the token family found by hash | None; clears refresh cookie |
 | POST | `/auth/logout-all` | Yes | Any authenticated user | Revokes all sessions for `user.id` from verified token | None; clears refresh cookie |
 | GET | `/auth/me` | Yes | Any authenticated user | Verified token subject only | Minimal token user claims |
 | GET | `/users/profile` | Yes | Any authenticated user | `user.id` from verified token | Own profile only; no password/session fields |

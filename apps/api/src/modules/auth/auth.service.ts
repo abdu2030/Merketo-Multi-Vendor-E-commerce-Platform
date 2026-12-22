@@ -5,8 +5,8 @@ import {
   UnauthorizedException
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { Prisma, Role, User } from "@prisma/client";
-import { createHash, randomBytes, randomUUID } from "crypto";
+import { Prisma, RefreshToken, Role, User } from "@prisma/client";
+import { createHash, createHmac, randomBytes, randomUUID } from "crypto";
 import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -36,10 +36,12 @@ type CreateSessionOptions = {
   adminMfaBinding?: string;
   tokenStore?: Prisma.TransactionClient;
   refreshToken?: string;
-  refreshTokenHash?: string;
   refreshTokenId?: string;
   familyId?: string;
 };
+
+// How long a replaced refresh token still works, for browsers that left before the reply arrived.
+const REPLACED_TOKEN_GRACE_MS = 60_000;
 
 const DUMMY_BCRYPT_HASH = "$2b$12$C7cD7YV6kzF5lz7K7n9zSOFZctq0pG6fMEx04lXtiAY7JUTbaYJTW";
 
@@ -334,12 +336,11 @@ export class AuthService {
 
   async refresh(refreshToken: string) {
     const tokenHash = this.hashRefreshToken(refreshToken);
-    const nextRefreshToken = this.generateRefreshToken();
-    const nextRefreshTokenHash = this.hashRefreshToken(nextRefreshToken);
-    const now = new Date();
-    const nextTokenId = randomUUID();
 
-    return this.prisma.$transaction(async (tx) => {
+    const session = await this.prisma.$transaction(async (tx) => {
+      await this.lockSessions(tx, tokenHash);
+
+      const now = new Date();
       const storedToken = await tx.refreshToken.findUnique({
         where: { tokenHash },
         include: { user: true }
@@ -349,29 +350,28 @@ export class AuthService {
         this.securityLogger.log("REFRESH_TOKEN_REUSE", {
           reason: "unknown_token_hash"
         });
-        throw new UnauthorizedException("Invalid refresh token.");
+        return null;
       }
 
-      if (storedToken.revokedAt || storedToken.replacedByTokenId) {
-        await tx.refreshToken.updateMany({
-          where: { familyId: storedToken.familyId, revokedAt: null },
-          data: { revokedAt: now }
-        });
+      const replacement = await this.findUnusedReplacement(tx, refreshToken, storedToken, now);
+
+      if (!replacement && (storedToken.revokedAt || storedToken.replacedByTokenId)) {
+        await this.revokeFamily(tx, storedToken.familyId, now);
         this.securityLogger.log("REFRESH_TOKEN_REUSE", {
           reason: storedToken.revokedAt ? "revoked_token" : "rotated_token",
           userId: storedToken.userId,
           refreshTokenId: storedToken.id,
           familyId: storedToken.familyId
         });
-        throw new UnauthorizedException("Invalid refresh token.");
+        return null;
       }
 
-      if (storedToken.expiresAt <= now) {
+      if (!replacement && storedToken.expiresAt <= now) {
         await tx.refreshToken.update({
           where: { id: storedToken.id },
           data: { revokedAt: now, lastUsedAt: now }
         });
-        throw new UnauthorizedException("Invalid refresh token.");
+        return null;
       }
 
       const adminMfaBinding = storedToken.user.role === Role.ADMIN ? storedToken.adminMfaBinding : null;
@@ -380,6 +380,16 @@ export class AuthService {
         throw new UnauthorizedException("Sign in with your administrator authenticator.");
       }
 
+      if (replacement) {
+        this.securityLogger.log("REFRESH_TOKEN_RETRY", {
+          userId: storedToken.userId,
+          refreshTokenId: storedToken.id,
+          familyId: storedToken.familyId
+        }, "log");
+        return this.buildSession(storedToken.user, replacement.id, replacement.refreshToken, adminMfaBinding ?? undefined);
+      }
+
+      const nextTokenId = randomUUID();
       const rotation = await tx.refreshToken.updateMany({
         where: {
           id: storedToken.id,
@@ -394,56 +404,105 @@ export class AuthService {
       });
 
       if (rotation.count !== 1) {
-        await tx.refreshToken.updateMany({
-          where: { familyId: storedToken.familyId, revokedAt: null },
-          data: { revokedAt: now }
-        });
+        await this.revokeFamily(tx, storedToken.familyId, now);
         this.securityLogger.log("REFRESH_TOKEN_REUSE", {
           reason: "rotation_race",
           userId: storedToken.userId,
           refreshTokenId: storedToken.id,
           familyId: storedToken.familyId
         });
-        throw new UnauthorizedException("Invalid refresh token.");
+        return null;
       }
 
       return this.createSession(storedToken.user, {
         tokenStore: tx,
         adminMfaBinding: adminMfaBinding ?? undefined,
-        refreshToken: nextRefreshToken,
-        refreshTokenHash: nextRefreshTokenHash,
+        refreshToken: this.nextRefreshToken(refreshToken, nextTokenId),
         refreshTokenId: nextTokenId,
         familyId: storedToken.familyId
       });
     });
+
+    // Throwing inside the transaction would undo the revocation.
+    if (!session) {
+      throw new UnauthorizedException("Invalid refresh token.");
+    }
+
+    return session;
   }
 
   async logout(refreshToken: string) {
     const tokenHash = this.hashRefreshToken(refreshToken);
 
-    await this.prisma.refreshToken.updateMany({
-      where: { tokenHash, revokedAt: null },
-      data: { revokedAt: new Date() }
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockSessions(tx, tokenHash);
+
+      const storedToken = await tx.refreshToken.findUnique({ where: { tokenHash }, select: { familyId: true } });
+
+      // The browser may still hold a replaced token, so end every token from this sign-in.
+      if (storedToken) {
+        await this.revokeFamily(tx, storedToken.familyId, new Date());
+      }
     });
 
     return { loggedOut: true };
   }
 
   async logoutAll(userId: string) {
-    await this.revokeUserRefreshTokens(userId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+      await this.revokeUserRefreshTokens(userId, tx);
+    });
 
     return { loggedOut: true };
   }
 
-  private async createSession(user: User, options: CreateSessionOptions = {}) {
-    const publicUser = this.toPublicUser(user);
-    const sessionId = options.refreshTokenId ?? randomUUID();
-    const accessToken = this.jwtTokenService.signAccessToken({
-      id: user.id,
-      role: user.role,
-      sessionId,
-      adminMfaBinding: options.adminMfaBinding
+  // Renewals and sign-outs for one person take turns. Otherwise a renewal that is still being
+  // saved could outlive a sign-out. Password changes take the same lock by updating the user.
+  private async lockSessions(tx: Prisma.TransactionClient, tokenHash: string) {
+    await tx.$queryRaw`
+      SELECT "users"."id" FROM "users"
+      JOIN "refresh_tokens" ON "refresh_tokens"."userId" = "users"."id"
+      WHERE "refresh_tokens"."tokenHash" = ${tokenHash}
+      FOR NO KEY UPDATE OF "users"`;
+  }
+
+  // A replaced token is accepted again only briefly, and only while nobody has used its replacement.
+  private async findUnusedReplacement(
+    tx: Prisma.TransactionClient,
+    refreshToken: string,
+    storedToken: RefreshToken,
+    now: Date
+  ) {
+    const { replacedByTokenId, revokedAt } = storedToken;
+
+    if (!replacedByTokenId || !revokedAt || now.getTime() - revokedAt.getTime() >= REPLACED_TOKEN_GRACE_MS) {
+      return null;
+    }
+
+    const nextRefreshToken = this.nextRefreshToken(refreshToken, replacedByTokenId);
+    const replacement = await tx.refreshToken.findFirst({
+      where: {
+        id: replacedByTokenId,
+        tokenHash: this.hashRefreshToken(nextRefreshToken),
+        revokedAt: null,
+        expiresAt: { gt: now }
+      },
+      select: { id: true }
     });
+
+    return replacement && { id: replacement.id, refreshToken: nextRefreshToken };
+  }
+
+  private revokeFamily(tx: Prisma.TransactionClient, familyId: string, revokedAt: Date) {
+    return tx.refreshToken.updateMany({
+      where: { familyId, revokedAt: null },
+      data: { revokedAt }
+    });
+  }
+
+  private async createSession(user: User, options: CreateSessionOptions = {}) {
+    const sessionId = options.refreshTokenId ?? randomUUID();
     const refreshToken = options.refreshToken ?? this.generateRefreshToken();
     const tokenStore = options.tokenStore ?? this.prisma;
     const refreshTokenTtlDays = Number(this.config.get("JWT_REFRESH_TOKEN_TTL_DAYS") ?? 30);
@@ -453,15 +512,24 @@ export class AuthService {
         id: sessionId,
         userId: user.id,
         adminMfaBinding: options.adminMfaBinding,
-        tokenHash: options.refreshTokenHash ?? this.hashRefreshToken(refreshToken),
+        tokenHash: this.hashRefreshToken(refreshToken),
         familyId: options.familyId ?? randomUUID(),
         expiresAt: new Date(Date.now() + refreshTokenTtlDays * 24 * 60 * 60 * 1000)
       }
     });
 
+    return this.buildSession(user, sessionId, refreshToken, options.adminMfaBinding);
+  }
+
+  private buildSession(user: User, sessionId: string, refreshToken: string, adminMfaBinding?: string) {
     return {
-      user: publicUser,
-      accessToken,
+      user: this.toPublicUser(user),
+      accessToken: this.jwtTokenService.signAccessToken({
+        id: user.id,
+        role: user.role,
+        sessionId,
+        adminMfaBinding
+      }),
       refreshToken
     };
   }
@@ -508,6 +576,14 @@ export class AuthService {
 
   private generateRefreshToken() {
     return randomBytes(48).toString("base64url");
+  }
+
+  // The same token always leads to the same replacement, so tabs and retries end up with one cookie
+  // whatever order the replies arrive in. Working it out needs the old token and the server secret.
+  private nextRefreshToken(refreshToken: string, nextTokenId: string) {
+    return createHmac("sha384", this.getSecret("JWT_REFRESH_SECRET"))
+      .update(`next-refresh-token:${nextTokenId}:${refreshToken}`)
+      .digest("base64url");
   }
 
   private generateResetToken() {

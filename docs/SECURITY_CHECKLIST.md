@@ -53,7 +53,7 @@ This checklist is the production deployment gate for the multi-vendor marketplac
 | Admin account protected | Partially verified | Admin bootstrap requires env credentials. After first login, rotate the bootstrap password and limit who has admin role. |
 | Privileged role assignment blocked in registration | Verified by tests | Registration forces buyer role. |
 | Resource ownership enforced | Verified by tests and authorization matrix | Resource-by-ID endpoints use verified token identity and backend ownership checks. |
-| Session rotation and reuse detection | Verified by tests | Refresh tokens are opaque, hashed, single-use, and revoke token families on reuse. |
+| Session rotation and reuse detection | Verified by tests | Refresh tokens are opaque and hashed, and each use replaces the token. For 60 seconds, a replaced token returns the same replacement if nobody has used it yet, so a browser that missed the reply stays signed in. Any other reuse revokes the token family. |
 
 ## Operations
 

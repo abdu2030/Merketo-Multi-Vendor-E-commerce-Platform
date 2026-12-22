@@ -23,7 +23,9 @@ class FixtureStripe extends Stripe {
   }
 }
 require.cache[require.resolve("stripe")].exports = FixtureStripe;
+// Every test shares one address, so leave room under the limit. tests/shared-limit.cjs checks the limit itself.
 Object.assign(process.env, {
+  RATE_LIMIT_MAX: "1000",
   NODE_ENV: "test", BIND_HOST: "127.0.0.1", PORT: new URL(api).port, FRONTEND_URL: web,
   CORS_ORIGIN: web, DATABASE_URL: database, REDIS_URL: "redis://127.0.0.1:16387",
   QUEUE_PREFIX: "marketobrowser", JWT_ACCESS_SECRET: "browser-local-access-only", JWT_REFRESH_SECRET: "browser-local-refresh-only",
