@@ -225,7 +225,7 @@ Use a Gmail app password from an account with 2-Step Verification enabled. Do no
 Backend webhook URL:
 
 ```text
-https://multi-vendor-ecommerce-api.onrender.com/api/checkout/webhooks/stripe
+https://multi-vendor-ecommerce-api-x27c.onrender.com/api/checkout/webhooks/stripe
 ```
 
 If the Render service URL changes, replace the hostname and keep the path `/api/checkout/webhooks/stripe`.
@@ -315,7 +315,7 @@ Vercel settings:
 Environment variables:
 
 ```text
-NEXT_PUBLIC_API_URL=https://multi-vendor-ecommerce-api.onrender.com/api
+NEXT_PUBLIC_API_URL=https://multi-vendor-ecommerce-api-x27c.onrender.com/api
 NEXT_PUBLIC_APP_NAME=MultiVendor Marketplace
 ```
 

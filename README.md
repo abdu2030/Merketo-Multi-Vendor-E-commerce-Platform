@@ -9,7 +9,7 @@ The Week 8 deployment and final polish track is complete through production back
 Current production backend health endpoint:
 
 ```text
-https://multi-vendor-ecommerce-api.onrender.com/api/health
+https://multi-vendor-ecommerce-api-x27c.onrender.com/api/health
 ```
 
 Expected response:
