@@ -16,7 +16,7 @@ describe("CartService", () => {
 
     return {
       cache: resolvedCache,
-      service: new CartService(prisma as never, resolvedCache)
+      service: new CartService({ payment: { findMany: jest.fn().mockResolvedValue([]) }, ...prisma } as never, resolvedCache)
     };
   }
 

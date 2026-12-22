@@ -1,4 +1,3 @@
-import { ConflictException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OrderStatus, PaymentStatus, ProductStatus, SellerStatus } from "@prisma/client";
 import { CartCacheService } from "../cart/cart-cache.service";
@@ -7,7 +6,7 @@ import { EmailQueueService } from "../jobs/email-queue.service";
 import { SellerOrdersService } from "../seller-orders/seller-orders.service";
 
 describe("Inventory and concurrency security", () => {
-  it("prevents two paid checkout sessions from buying the same final item", async () => {
+  it("gives the final item to one of two paid checkout sessions and owes the other a refund", async () => {
     let stockQuantity = 1;
     let ordersCreated = 0;
     const prisma = {
@@ -24,32 +23,35 @@ describe("Inventory and concurrency security", () => {
       )
     };
     const service = createCheckoutService(prisma);
+    const sendRefund = jest.fn().mockResolvedValue({ action: "payment_refunded" });
+    (service as unknown as { sendRefund: jest.Mock }).sendRefund = sendRefund;
     const firstSession = buildPaidSession("cs_final_item_a", "cart_a", "buyer_a");
     const secondSession = buildPaidSession("cs_final_item_b", "cart_b", "buyer_b");
 
     const first = await (service as unknown as CheckoutInternals).createOrderFromPaidCheckoutSession(firstSession, "evt_a");
-    const second = await Promise.allSettled([
-      (service as unknown as CheckoutInternals).createOrderFromPaidCheckoutSession(secondSession, "evt_b")
-    ]).then(([result]) => result);
+    const second = await (service as unknown as CheckoutInternals).createOrderFromPaidCheckoutSession(secondSession, "evt_b");
 
     expect(first).toMatchObject({ action: "order_created" });
-    expect(second.status).toBe("rejected");
-    if (second.status === "rejected") {
-      expect(second.reason).toBeInstanceOf(ConflictException);
-    }
+    expect(second).toEqual({ action: "payment_refunded" });
+    expect(sendRefund).toHaveBeenCalledTimes(1);
+    expect(sendRefund).toHaveBeenCalledWith(secondSession);
     expect(stockQuantity).toBe(0);
     expect(ordersCreated).toBe(1);
     expect(stockQuantity).toBeGreaterThanOrEqual(0);
   });
 
   it("does not reduce stock for failed payment events", async () => {
-    const prisma = {
+    const tx = {
       payment: {
-        findUnique: jest.fn().mockResolvedValue({ id: "payment_1" }),
-        update: jest.fn()
+        // The payment is marked as failed, and there is no hold to release.
+        updateMany: jest.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
       },
       product: { updateMany: jest.fn() },
       inventoryLog: { create: jest.fn() }
+    };
+    const prisma = {
+      payment: { findUnique: jest.fn().mockResolvedValue({ id: "payment_1", buyerId: "buyer_1", checkoutSnapshot: null }) },
+      $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx))
     };
     const service = createCheckoutService(prisma);
 
@@ -58,12 +60,12 @@ describe("Inventory and concurrency security", () => {
     }).updateCheckoutSessionPayment({ id: "cs_failed" }, PaymentStatus.FAILED, "evt_failed");
 
     expect(result).toMatchObject({ action: "payment_updated", paymentStatus: PaymentStatus.FAILED });
-    expect(prisma.payment.update).toHaveBeenCalledWith({
-      where: { id: "payment_1" },
+    expect(tx.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: "payment_1", orderId: null, refundReason: null },
       data: { status: PaymentStatus.FAILED, rawEventId: "evt_failed" }
     });
-    expect(prisma.product.updateMany).not.toHaveBeenCalled();
-    expect(prisma.inventoryLog.create).not.toHaveBeenCalled();
+    expect(tx.product.updateMany).not.toHaveBeenCalled();
+    expect(tx.inventoryLog.create).not.toHaveBeenCalled();
   });
 
   it("does not reduce stock twice for duplicate paid processing jobs", async () => {
@@ -183,8 +185,12 @@ function createCheckoutTx(state: {
         buyerId: where.providerRef.endsWith("a") ? "buyer_a" : "buyer_b",
         amountCents: 1000,
         currency: "USD",
-        status: PaymentStatus.PENDING
+        checkoutSnapshot: null,
+        holdStatus: null,
+        refundReason: null
       })),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "payment", checkoutSnapshot: null }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn()
     },
     cart: {
@@ -193,6 +199,11 @@ function createCheckoutTx(state: {
     },
     address: { findFirst: jest.fn().mockResolvedValue({ id: "address_1", label: "Home", line1: "1 Main", line2: null, city: "City", state: null, country: "US", postalCode: "10001" }) },
     product: {
+      findMany: jest.fn().mockResolvedValue([{
+        id: "product_final_item",
+        status: ProductStatus.APPROVED,
+        store: { status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } }
+      }]),
       updateMany: jest.fn(async ({ where, data }: { where: { stockQuantity: { gte: number } }; data: { stockQuantity: { decrement: number } } }) => {
         if (state.getStock() >= where.stockQuantity.gte) {
           state.decrementStock(data.stockQuantity.decrement);
@@ -209,7 +220,7 @@ function createCheckoutTx(state: {
         return buildOrderEmailRecord();
       })
     },
-    cartItem: { deleteMany: jest.fn() }
+    cartItem: { deleteMany: jest.fn(), updateMany: jest.fn() }
   };
 }
 

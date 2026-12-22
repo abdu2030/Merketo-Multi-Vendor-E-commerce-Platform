@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ValidationPipe } from "@nestjs/common";
+import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PaymentStatus, ProductStatus, SellerStatus } from "@prisma/client";
 import { createValidationException } from "../../common/validation/validation-errors";
@@ -104,10 +104,15 @@ describe("Checkout and pricing security", () => {
   it("creates Stripe line items and payment records from backend product prices only", async () => {
     const cart = buildCheckoutCart({ priceCents: 2500, quantity: 3 });
     const stripeCreate = jest.fn().mockResolvedValue({ id: "cs_backend_price", url: "https://stripe.example.test/session" });
+    const tx = {
+      product: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      payment: { create: jest.fn() }
+    };
     const prisma = {
       cart: { findFirst: jest.fn().mockResolvedValue(cart) },
       address: { findFirst: jest.fn().mockResolvedValue({ id: "cm12345678901234567890123" }) },
-      payment: { create: jest.fn() }
+      payment: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx))
     };
     const service = createCheckoutService(prisma, stripeCreate);
 
@@ -122,18 +127,21 @@ describe("Checkout and pricing security", () => {
         })
       })]
     }));
-    expect(prisma.payment.create).toHaveBeenCalledWith({
+    expect(tx.payment.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         buyerId: "buyer_1",
         amountCents: 7500,
         currency: "USD",
-        status: PaymentStatus.PENDING
+        status: PaymentStatus.PENDING,
+        checkoutSnapshot: expect.objectContaining({
+          items: [expect.objectContaining({ unitPriceCents: 2500, quantity: 3 })]
+        })
       })
     });
     expect(result).toMatchObject({ amountCents: 7500, currency: "USD" });
   });
 
-  it("refuses to create an order if the recorded payment total differs from the current backend cart total", async () => {
+  it("refuses to create an order, and records a refund, if the payment differs from the backend total", async () => {
     const cart = buildCheckoutCart({ priceCents: 2000, quantity: 2 });
     const tx = {
       payment: {
@@ -143,8 +151,12 @@ describe("Checkout and pricing security", () => {
           buyerId: "buyer_1",
           amountCents: 1,
           currency: "USD",
-          status: PaymentStatus.PENDING
-        })
+          checkoutSnapshot: null,
+          holdStatus: null,
+          refundReason: null
+        }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "payment_1", checkoutSnapshot: null }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 })
       },
       cart: { findFirst: jest.fn().mockResolvedValue(cart) },
       address: { findFirst: jest.fn().mockResolvedValue({ id: "address_1" }) },
@@ -156,6 +168,8 @@ describe("Checkout and pricing security", () => {
       $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx))
     };
     const service = createCheckoutService(prisma);
+    const sendRefund = jest.fn().mockResolvedValue({ action: "payment_refunded" });
+    (service as unknown as { sendRefund: jest.Mock }).sendRefund = sendRefund;
     const session = {
       id: "cs_tampered_total",
       client_reference_id: "cart_1",
@@ -164,7 +178,16 @@ describe("Checkout and pricing security", () => {
 
     await expect((service as unknown as {
       createOrderFromPaidCheckoutSession: (checkoutSession: typeof session, eventId: string) => Promise<unknown>;
-    }).createOrderFromPaidCheckoutSession(session, "evt_paid_1")).rejects.toBeInstanceOf(ConflictException);
+    }).createOrderFromPaidCheckoutSession(session, "evt_paid_1")).resolves.toEqual({ action: "payment_refunded" });
+    expect(tx.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: "payment_1", orderId: null, refundReason: null },
+      data: {
+        status: PaymentStatus.PAID,
+        refundReason: "The amount paid does not match the items.",
+        rawEventId: "evt_paid_1"
+      }
+    });
+    expect(sendRefund).toHaveBeenCalledWith(session);
     expect(tx.product.updateMany).not.toHaveBeenCalled();
     expect(tx.order.create).not.toHaveBeenCalled();
   });
@@ -175,7 +198,7 @@ describe("Checkout and pricing security", () => {
     const prisma = {
       cart: { findFirst: jest.fn().mockResolvedValue(cart) },
       address: { findFirst: jest.fn().mockResolvedValue({ id: "cm12345678901234567890123" }) },
-      payment: { create: jest.fn() }
+      payment: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn() }
     };
     const service = createCheckoutService(prisma, stripeCreate);
 

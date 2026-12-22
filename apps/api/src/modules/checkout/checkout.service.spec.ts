@@ -1,5 +1,5 @@
 import { ConfigService } from "@nestjs/config";
-import { CartStatus, OrderStatus, PaymentStatus, ProductStatus, SellerStatus } from "@prisma/client";
+import { OrderStatus, PaymentStatus, ProductStatus, SellerStatus, StockHoldStatus } from "@prisma/client";
 import { CartCacheService } from "../cart/cart-cache.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { CheckoutService } from "./checkout.service";
@@ -59,41 +59,19 @@ describe("CheckoutService webhook order handling", () => {
     expect(prisma.webhookEvent.update).not.toHaveBeenCalled();
   });
 
-  it("creates an order once, reduces stock, writes inventory logs, and clears the cart", async () => {
+  it("creates an order once from the saved purchase, logs the sale, and takes only bought items out of the cart", async () => {
     const invalidate = jest.fn();
     const enqueue = jest.fn().mockResolvedValue(true);
-    const cart = buildCheckoutCart();
-    const address = {
-      id: "address_1",
-      label: "Home",
-      line1: "123 Market Street",
-      line2: null,
-      city: "Addis Ababa",
-      state: null,
-      country: "ET",
-      postalCode: "1000"
-    };
     const tx = {
       payment: {
-        findUnique: jest.fn().mockResolvedValue({
-          id: "payment_1",
-          orderId: null,
-          buyerId: "buyer_1",
-          amountCents: 4000,
-          currency: "USD",
-          status: PaymentStatus.PENDING
-        }),
+        findUnique: jest.fn().mockResolvedValue(buildHeldPayment()),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn()
       },
-      cart: {
-        findFirst: jest.fn().mockResolvedValue(cart),
-        update: jest.fn()
-      },
-      address: {
-        findFirst: jest.fn().mockResolvedValue(address)
-      },
+      cart: { findFirst: jest.fn() },
       product: {
-        updateMany: jest.fn().mockResolvedValue({ count: 1 })
+        findMany: jest.fn().mockResolvedValue([buildSoldProduct()]),
+        updateMany: jest.fn()
       },
       inventoryLog: {
         create: jest.fn()
@@ -125,7 +103,8 @@ describe("CheckoutService webhook order handling", () => {
         })
       },
       cartItem: {
-        deleteMany: jest.fn()
+        deleteMany: jest.fn(),
+        updateMany: jest.fn()
       }
     };
     const prisma = {
@@ -152,15 +131,9 @@ describe("CheckoutService webhook order handling", () => {
       totalCents: 4000,
       sessionId: "cs_test_1"
     });
-    expect(tx.product.updateMany).toHaveBeenCalledWith({
-      where: {
-        id: "product_1",
-        stockQuantity: { gte: 2 }
-      },
-      data: {
-        stockQuantity: { decrement: 2 }
-      }
-    });
+    // The stock was taken when checkout started, and the live cart is not consulted.
+    expect(tx.product.updateMany).not.toHaveBeenCalled();
+    expect(tx.cart.findFirst).not.toHaveBeenCalled();
     expect(tx.inventoryLog.create).toHaveBeenCalledWith({
       data: {
         productId: "product_1",
@@ -186,18 +159,17 @@ describe("CheckoutService webhook order handling", () => {
         }
       })
     }));
-    expect(tx.payment.update).toHaveBeenCalledWith({
-      where: { id: "payment_1" },
-      data: {
-        orderId: "order_1",
-        status: PaymentStatus.PAID,
-        rawEventId: "evt_paid_1"
-      }
+    expect(tx.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: "payment_1", orderId: null, refundReason: null, holdStatus: StockHoldStatus.HELD },
+      data: { holdStatus: StockHoldStatus.USED, status: PaymentStatus.PAID, rawEventId: "evt_paid_1" }
     });
-    expect(tx.cartItem.deleteMany).toHaveBeenCalledWith({ where: { cartId: "cart_1" } });
-    expect(tx.cart.update).toHaveBeenCalledWith({
-      where: { id: "cart_1" },
-      data: { status: CartStatus.ACTIVE }
+    expect(tx.payment.update).toHaveBeenCalledWith({ where: { id: "payment_1" }, data: { orderId: "order_1" } });
+    expect(tx.cartItem.deleteMany).toHaveBeenCalledWith({
+      where: { cartId: "cart_1", productId: "product_1", quantity: { lte: 2 } }
+    });
+    expect(tx.cartItem.updateMany).toHaveBeenCalledWith({
+      where: { cartId: "cart_1", productId: "product_1", quantity: { gt: 2 } },
+      data: { quantity: { decrement: 2 } }
     });
     expect(invalidate).toHaveBeenCalledWith("buyer_1");
     expect(enqueue).toHaveBeenCalledWith(
@@ -222,92 +194,83 @@ describe("CheckoutService webhook order handling", () => {
     );
   });
 
-  it("rejects paid checkout when inventory cannot be decremented", async () => {
-    const invalidate = jest.fn();
+  it("refunds a paid checkout when its released stock has been sold to someone else", async () => {
     const enqueue = jest.fn();
-    const cart = buildCheckoutCart();
+    const refund = jest.fn().mockResolvedValue({ id: "re_1", status: "succeeded" });
     const tx = {
       payment: {
-        findUnique: jest.fn().mockResolvedValue({
-          id: "payment_1",
-          orderId: null,
-          buyerId: "buyer_1",
-          amountCents: 4000,
-          currency: "USD",
-          status: PaymentStatus.PENDING
-        })
-      },
-      cart: {
-        findFirst: jest.fn().mockResolvedValue(cart)
-      },
-      address: {
-        findFirst: jest.fn().mockResolvedValue({
-          id: "address_1",
-          label: "Home",
-          line1: "123 Market Street",
-          line2: null,
-          city: "Addis Ababa",
-          state: null,
-          country: "ET",
-          postalCode: "1000"
-        })
+        findUnique: jest.fn().mockResolvedValue(buildHeldPayment({ holdStatus: StockHoldStatus.RELEASED })),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "payment_1", checkoutSnapshot: null }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 })
       },
       product: {
+        findMany: jest.fn().mockResolvedValue([buildSoldProduct()]),
         updateMany: jest.fn().mockResolvedValue({ count: 0 })
       },
       inventoryLog: { create: jest.fn() },
       order: { create: jest.fn() },
-      cartItem: { deleteMany: jest.fn() }
+      cartItem: { deleteMany: jest.fn() },
+      notification: { create: jest.fn() }
     };
     const prisma = {
-      $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx))
+      $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)),
+      payment: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          id: "payment_1",
+          orderId: null,
+          amountCents: 4000,
+          currency: "USD",
+          refundReason: "Sold out: Test Shoes",
+          refundRef: null,
+          buyer: { id: "buyer_1", email: "buyer@example.com", fullName: "Buyer One" }
+        })
+      }
     };
-    const service = createService(prisma, { invalidate }, { enqueue });
+    const service = createService(prisma, {}, { enqueue });
+    (service as unknown as { stripe: unknown }).stripe = { refunds: { create: refund } };
     const session = {
       id: "cs_test_1",
       client_reference_id: "cart_1",
-      metadata: {
-        userId: "buyer_1",
-        addressId: "address_1"
-      }
+      payment_intent: "pi_1",
+      metadata: { userId: "buyer_1", addressId: "address_1" }
     };
 
     await expect((service as unknown as {
       createOrderFromPaidCheckoutSession: (checkoutSession: typeof session, eventId: string) => Promise<unknown>;
-    }).createOrderFromPaidCheckoutSession(session, "evt_paid_1")).rejects.toThrow("Insufficient inventory for Test Shoes.");
-    expect(tx.inventoryLog.create).not.toHaveBeenCalled();
+    }).createOrderFromPaidCheckoutSession(session, "evt_paid_1")).resolves.toMatchObject({ action: "payment_refunded" });
+
     expect(tx.order.create).not.toHaveBeenCalled();
-    expect(invalidate).not.toHaveBeenCalled();
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(tx.inventoryLog.create).not.toHaveBeenCalled();
+    expect(tx.cartItem.deleteMany).not.toHaveBeenCalled();
+    expect(refund).toHaveBeenCalledTimes(1);
+    expect(refund).toHaveBeenCalledWith(expect.objectContaining({ payment_intent: "pi_1" }));
+    expect(enqueue).toHaveBeenCalledWith("payment-refunded-payment_1", expect.objectContaining({ to: "buyer@example.com" }));
   });
 });
 
-function buildCheckoutCart() {
+function buildHeldPayment(overrides: { holdStatus?: StockHoldStatus } = {}) {
   return {
-    id: "cart_1",
-    user: {
-      email: "buyer@example.com"
+    id: "payment_1",
+    orderId: null,
+    buyerId: "buyer_1",
+    amountCents: 4000,
+    currency: "USD",
+    refundReason: null,
+    holdStatus: StockHoldStatus.HELD,
+    checkoutSnapshot: {
+      cartId: "cart_1",
+      currency: "USD",
+      items: [{ productId: "product_1", storeId: "store_1", title: "Test Shoes", image: null, unitPriceCents: 2000, quantity: 2 }],
+      shippingAddress: { line1: "123 Market Street", city: "Addis Ababa", country: "ET" }
     },
-    items: [
-      {
-        quantity: 2,
-        product: {
-          id: "product_1",
-          title: "Test Shoes",
-          priceCents: 2000,
-          currency: "USD",
-          stockQuantity: 5,
-          status: ProductStatus.APPROVED,
-          category: { isActive: true },
-          store: {
-            id: "store_1",
-            name: "Seller Store",
-            status: SellerStatus.APPROVED,
-            sellerProfile: { status: SellerStatus.APPROVED }
-          },
-          images: [{ url: "https://example.com/product.jpg" }]
-        }
-      }
-    ]
+    ...overrides
+  };
+}
+
+function buildSoldProduct() {
+  return {
+    id: "product_1",
+    status: ProductStatus.APPROVED,
+    store: { status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } }
   };
 }

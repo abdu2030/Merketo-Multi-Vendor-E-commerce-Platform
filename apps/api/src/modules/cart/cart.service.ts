@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { CartStatus, ProductStatus, SellerStatus } from "@prisma/client";
+import { CartStatus, ProductStatus, SellerStatus, StockHoldStatus } from "@prisma/client";
+import { readCheckoutSnapshot } from "../checkout/checkout-purchase";
 import { PrismaService } from "../prisma/prisma.service";
 import { CartCacheService } from "./cart-cache.service";
 import { AddCartItemDto } from "./dto/add-cart-item.dto";
@@ -52,9 +53,10 @@ export class CartService {
   }
 
   async addItem(userId: string, dto: AddCartItemDto) {
+    const held = await this.getHeldQuantities(userId);
     const [cart, product] = await Promise.all([
       this.getOrCreateActiveCart(userId),
-      this.findPurchasableProduct(dto.productId)
+      this.findPurchasableProduct(dto.productId, held)
     ]);
     const existingItem = await this.prisma.cartItem.findUnique({
       where: {
@@ -91,10 +93,14 @@ export class CartService {
 
   async updateItem(userId: string, itemId: string, dto: UpdateCartItemDto) {
     const cart = await this.getActiveCartOrThrow(userId);
-    const item = await this.findOwnedCartItem(cart.id, itemId);
+    const [item, held] = await Promise.all([
+      this.findOwnedCartItem(cart.id, itemId),
+      this.getHeldQuantities(userId)
+    ]);
+    const product = withHeldStock(item.product, held);
 
-    assertCartItemStillPurchasable(item.product);
-    assertStockAvailable(item.product.stockQuantity, dto.quantity);
+    assertCartItemStillPurchasable(product);
+    assertStockAvailable(product.stockQuantity, dto.quantity);
 
     await this.prisma.cartItem.update({
       where: { id: item.id },
@@ -168,8 +174,28 @@ export class CartService {
       .then((result) => result._sum.quantity ?? 0);
   }
 
-  private async findPurchasableProduct(productId: string) {
-    const product = await this.prisma.product.findFirst({
+  /**
+   * Starting a checkout takes its items out of stock. For the buyer who holds them they are still
+   * available, so a buyer who comes back from the payment page doesn't find their own cart sold out.
+   */
+  private async getHeldQuantities(userId: string) {
+    const payments = await this.prisma.payment.findMany({
+      where: { buyerId: userId, orderId: null, holdStatus: StockHoldStatus.HELD },
+      select: { checkoutSnapshot: true }
+    });
+    const held: HeldQuantities = new Map();
+
+    for (const payment of payments) {
+      for (const item of readCheckoutSnapshot(payment.checkoutSnapshot)?.items ?? []) {
+        held.set(item.productId, (held.get(item.productId) ?? 0) + item.quantity);
+      }
+    }
+
+    return held;
+  }
+
+  private async findPurchasableProduct(productId: string, held: HeldQuantities) {
+    const found = await this.prisma.product.findFirst({
       where: {
         id: productId,
         status: ProductStatus.APPROVED,
@@ -185,9 +211,11 @@ export class CartService {
       }
     });
 
-    if (!product) {
+    if (!found) {
       throw new NotFoundException("Product was not found or is not available for purchase.");
     }
+
+    const product = withHeldStock(found, held);
 
     if (product.stockQuantity < 1) {
       throw new ConflictException("Product is out of stock.");
@@ -206,6 +234,7 @@ export class CartService {
         id: true,
         product: {
           select: {
+            id: true,
             status: true,
             stockQuantity: true,
             category: {
@@ -236,8 +265,12 @@ export class CartService {
       where: { id: cartId },
       select: cartSelect
     });
+    const held = await this.getHeldQuantities(cart.userId);
 
-    return formatCart(cart);
+    return formatCart({
+      ...cart,
+      items: cart.items.map((item) => ({ ...item, product: withHeldStock(item.product, held) }))
+    });
   }
 }
 
@@ -332,6 +365,7 @@ type SelectedCart = {
   }>;
 };
 
+type HeldQuantities = Map<string, number>;
 type FormattedCart = ReturnType<typeof formatCart>;
 
 function formatCart(cart: SelectedCart) {
@@ -455,6 +489,10 @@ function getCartItemValidation(item: SelectedCart["items"][number]) {
     isPurchasable: issues.length === 0,
     issues
   };
+}
+
+function withHeldStock<T extends { id: string; stockQuantity: number }>(product: T, held: HeldQuantities): T {
+  return { ...product, stockQuantity: product.stockQuantity + (held.get(product.id) ?? 0) };
 }
 
 function assertStockAvailable(stockQuantity: number, requestedQuantity: number) {
