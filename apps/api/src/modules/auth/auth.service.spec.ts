@@ -328,13 +328,29 @@ describe("AuthService", () => {
         emailVerificationTokenExpiresAt: expect.any(Date)
       }
     });
-    expect(emailQueue.enqueue).toHaveBeenCalledWith(`email-verification-user_1`, expect.objectContaining({
+    expect(emailQueue.enqueue).toHaveBeenCalledWith(expect.stringMatching(/^email-verification-user_1-/), expect.objectContaining({
       kind: "email-verification",
       to: "buyer@example.com",
       actionUrl: expect.stringContaining("/verify-email?token="),
       expiresInHours: 24
     }));
     expect(emailActionRateLimit.assertCanSend).toHaveBeenCalledWith("email-verification", "buyer@example.com");
+  });
+
+  it("gives every verification email its own queue id so a repeat request is not dropped", async () => {
+    const { service, prisma, emailQueue } = createService();
+
+    prisma.user.findUnique.mockResolvedValueOnce(null);
+    prisma.user.create.mockResolvedValue(buildUser());
+    await service.register({ fullName: "Buyer One", email: "buyer@example.com", password: "StrongPass123" });
+
+    prisma.user.findUnique.mockResolvedValue(buildUser());
+    await service.requestEmailVerification("buyer@example.com");
+    await service.requestEmailVerification("buyer@example.com");
+
+    const queueIds = (emailQueue.enqueue as jest.Mock).mock.calls.map(([id]) => id);
+    expect(queueIds).toHaveLength(3);
+    expect(new Set(queueIds).size).toBe(3);
   });
 
   it("rejects expired email verification links", async () => {

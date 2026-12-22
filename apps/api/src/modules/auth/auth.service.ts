@@ -205,7 +205,9 @@ export class AuthService {
       }
     });
 
-    await this.emailQueue.enqueue(`email-verification-${user.id}`, {
+    // The queue drops an id it has already seen, so each new link needs an id of its own.
+    const queueId = `email-verification-${user.id}-${this.hashEmailVerificationToken(verificationToken).slice(0, 16)}`;
+    await this.emailQueue.enqueue(queueId, {
       kind: "email-verification",
       to: user.email,
       recipientName: user.fullName,
