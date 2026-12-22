@@ -13,7 +13,7 @@ export function ProductPurchaseActions({
   productId: string;
   stockQuantity: number;
 }) {
-  const { accessToken, isLoading } = useAuth();
+  const { accessToken, isLoading, isSessionUnknown, retrySession } = useAuth();
   const [isAdding, setIsAdding] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +52,23 @@ export function ProductPurchaseActions({
       >
         Checking session...
       </button>
+    );
+  }
+
+  if (isSessionUnknown) {
+    return (
+      <div className="grid gap-2">
+        <button
+          className="inline-flex h-12 items-center justify-center rounded-2xl bg-emerald-600 px-5 text-sm font-extrabold text-white transition hover:bg-emerald-700"
+          onClick={retrySession}
+          type="button"
+        >
+          Try again
+        </button>
+        <p className="text-xs font-bold text-red-700" role="alert">
+          We couldn’t check whether you’re signed in. Wait a minute, then try again.
+        </p>
+      </div>
     );
   }
 

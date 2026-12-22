@@ -11,7 +11,7 @@ export function MarketplaceHeader({
 }: {
   active?: "home" | "products" | "cart" | "checkout";
 }) {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, isSessionUnknown } = useAuth();
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/60 bg-white/85 shadow-sm backdrop-blur-xl">
@@ -47,9 +47,9 @@ export function MarketplaceHeader({
           ) : !user ? (
             <Link
               className="rounded-xl bg-slate-950 px-4 py-2 text-white shadow-lg shadow-slate-900/10 transition hover:bg-fuchsia-700"
-              href="/login"
+              href={isSessionUnknown ? "/dashboard" : "/login"}
             >
-              Sign in
+              {isSessionUnknown ? "Your account" : "Sign in"}
             </Link>
           ) : null}
           <ThemeToggle compact />

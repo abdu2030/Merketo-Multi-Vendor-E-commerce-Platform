@@ -4,6 +4,7 @@ import Link from "next/link";
 import { MarketplaceHeader } from "@/components/marketplace/marketplace-header";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { SessionRetryCard } from "@/components/auth/session-retry";
 import {
   AlertCircle,
   ArrowRight,
@@ -42,7 +43,7 @@ const emptyAddressForm: AddressFormState = {
 };
 
 export function CheckoutPageClient() {
-  const { accessToken, isLoading: authLoading } = useAuth();
+  const { accessToken, isLoading: authLoading, isSessionUnknown } = useAuth();
   const [cart, setCart] = useState<CartSummary | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>("");
@@ -86,10 +87,10 @@ export function CheckoutPageClient() {
   }, [accessToken]);
 
   useEffect(() => {
-    if (!authLoading) {
+    if (!authLoading && !isSessionUnknown) {
       void loadCheckout();
     }
-  }, [authLoading, loadCheckout]);
+  }, [authLoading, isSessionUnknown, loadCheckout]);
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
@@ -184,6 +185,14 @@ export function CheckoutPageClient() {
       setIsRedirecting(false);
     }
   };
+
+  if (isSessionUnknown) {
+    return (
+      <CheckoutShell>
+        <SessionRetryCard title="We couldn’t load your checkout" />
+      </CheckoutShell>
+    );
+  }
 
   if (authLoading || isLoading) {
     return (

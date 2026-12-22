@@ -5,6 +5,7 @@ import { MarketplaceHeader } from "@/components/marketplace/marketplace-header";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { SessionRetryCard } from "@/components/auth/session-retry";
 import {
   AlertCircle,
   ArrowRight,
@@ -21,7 +22,7 @@ import { CartItem, CartSummary, getCartSummary, removeCartItem, updateCartItem }
 
 export function CartPageClient() {
   const router = useRouter();
-  const { accessToken, isLoading: authLoading } = useAuth();
+  const { accessToken, isLoading: authLoading, isSessionUnknown } = useAuth();
   const [cart, setCart] = useState<CartSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -47,10 +48,10 @@ export function CartPageClient() {
   }, [accessToken]);
 
   useEffect(() => {
-    if (!authLoading) {
+    if (!authLoading && !isSessionUnknown) {
       void loadCart();
     }
-  }, [authLoading, loadCart]);
+  }, [authLoading, isSessionUnknown, loadCart]);
 
   const canCheckout = useMemo(() => {
     return Boolean(cart && cart.items.length > 0 && cart.totals.invalidItemCount === 0 && !cart.totals.hasStockIssues);
@@ -103,6 +104,14 @@ export function CartPageClient() {
 
     router.push("/checkout");
   };
+
+  if (isSessionUnknown) {
+    return (
+      <CartShell>
+        <SessionRetryCard title="We couldn’t load your cart" />
+      </CartShell>
+    );
+  }
 
   if (authLoading || isLoading) {
     return (

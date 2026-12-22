@@ -137,3 +137,29 @@ test("a late answer to an old renewal does not undo a new sign-in", async ({ pag
   await page.waitForTimeout(500);
   await expectSignedIn(page);
 });
+
+test("shop pages offer another try instead of asking a signed-in buyer to sign in", async ({ page }) => {
+  const category = await db.category.create({ data: { name: "Renewals", slug: userId } });
+  const profile = await db.sellerProfile.create({ data: { userId, status: "APPROVED" } });
+  const store = await db.store.create({ data: { sellerProfileId: profile.id, name: "Renewal store", slug: userId, description: "Fixture" } });
+  await db.product.create({ data: { storeId: store.id, categoryId: category.id, title: "Renewal product", slug: userId,
+    description: "Fixture", priceCents: 1250, stockQuantity: 4, status: "APPROVED" } });
+  await signIn(page);
+
+  const pages = [
+    { path: "/cart", message: "We couldn’t load your cart", loaded: page.getByRole("heading", { name: "Your cart is empty" }) },
+    { path: "/checkout", message: "We couldn’t load your checkout", loaded: page.getByRole("heading", { name: "Shipping and payment" }) },
+    { path: "/checkout/success?session_id=cs_test_unknown", message: "We couldn’t check your order", loaded: page.getByRole("heading", { name: "Confirming your payment" }) },
+    { path: "/products/" + userId, message: "We couldn’t check whether you’re signed in.", loaded: page.getByRole("button", { name: "Add to cart" }) }
+  ];
+  for (const { path, message, loaded } of pages) {
+    await answerRenewals(page, always(failures["an unavailable service"]));
+    await page.goto(path);
+    await expect(page.getByText(message).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: /sign in/i })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Your account" })).toHaveAttribute("href", "/dashboard");
+    await answerRenewals(page, []);
+    await page.getByRole("button", { name: "Try again" }).first().click();
+    await expect(loaded).toBeVisible();
+  }
+});
