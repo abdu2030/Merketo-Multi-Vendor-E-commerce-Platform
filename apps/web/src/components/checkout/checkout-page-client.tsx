@@ -352,6 +352,7 @@ export function CheckoutPageClient() {
             {isRedirecting ? "Redirecting..." : "Continue to Stripe"}
             <ArrowRight className="h-4 w-4" />
           </button>
+          <p className="mt-3 text-center text-sm text-stone-500">We hold your items for 30 minutes while you pay.</p>
 
           <div className="mt-5 grid gap-3 border-t border-stone-100 pt-5">
             {[
