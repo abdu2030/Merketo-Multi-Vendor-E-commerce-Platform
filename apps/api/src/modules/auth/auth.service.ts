@@ -264,6 +264,7 @@ export class AuthService {
       where: { resetTokenHash: tokenHash },
       select: {
         id: true,
+        email: true,
         resetTokenExpiresAt: true
       }
     });
@@ -294,6 +295,9 @@ export class AuthService {
 
       await this.revokeUserRefreshTokens(user.id, tx);
     });
+
+    // Wrong guesses before the reset shouldn't keep the owner out with the new password.
+    this.loginRateLimit.clear(user.email);
 
     return { reset: true };
   }

@@ -453,6 +453,24 @@ describe("AuthService", () => {
     });
   });
 
+  it("lets a locked-out buyer sign in as soon as the password is reset", async () => {
+    const { service, prisma, loginRateLimit } = createService();
+
+    prisma.user.findFirst.mockResolvedValue({
+      id: "user_1",
+      email: "buyer@example.com",
+      resetTokenExpiresAt: new Date(Date.now() + 60_000)
+    });
+    prisma.user.updateMany.mockResolvedValue({ count: 1 });
+
+    await service.resetPassword({
+      token: "valid_reset_token_1234567890123456789012",
+      newPassword: "NewStrongPass123"
+    });
+
+    expect(loginRateLimit.clear).toHaveBeenCalledWith("buyer@example.com");
+  });
+
   it("rejects a used reset token that no longer updates a row", async () => {
     const { service, prisma } = createService();
 
