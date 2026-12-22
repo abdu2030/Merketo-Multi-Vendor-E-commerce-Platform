@@ -336,10 +336,12 @@ export class AuthService {
     const tokenHash = this.hashRefreshToken(refreshToken);
     const nextRefreshToken = this.generateRefreshToken();
     const nextRefreshTokenHash = this.hashRefreshToken(nextRefreshToken);
-    const now = new Date();
     const nextTokenId = randomUUID();
 
     const session = await this.prisma.$transaction(async (tx) => {
+      await this.lockSessions(tx, tokenHash);
+
+      const now = new Date();
       const storedToken = await tx.refreshToken.findUnique({
         where: { tokenHash },
         include: { user: true }
@@ -422,18 +424,37 @@ export class AuthService {
   async logout(refreshToken: string) {
     const tokenHash = this.hashRefreshToken(refreshToken);
 
-    await this.prisma.refreshToken.updateMany({
-      where: { tokenHash, revokedAt: null },
-      data: { revokedAt: new Date() }
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockSessions(tx, tokenHash);
+
+      const storedToken = await tx.refreshToken.findUnique({ where: { tokenHash }, select: { familyId: true } });
+
+      // The browser may still hold a replaced token, so end every token from this sign-in.
+      if (storedToken) {
+        await this.revokeFamily(tx, storedToken.familyId, new Date());
+      }
     });
 
     return { loggedOut: true };
   }
 
   async logoutAll(userId: string) {
-    await this.revokeUserRefreshTokens(userId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+      await this.revokeUserRefreshTokens(userId, tx);
+    });
 
     return { loggedOut: true };
+  }
+
+  // Renewals and sign-outs for one person take turns. Otherwise a renewal that is still being
+  // saved could outlive a sign-out. Password changes take the same lock by updating the user.
+  private async lockSessions(tx: Prisma.TransactionClient, tokenHash: string) {
+    await tx.$queryRaw`
+      SELECT "users"."id" FROM "users"
+      JOIN "refresh_tokens" ON "refresh_tokens"."userId" = "users"."id"
+      WHERE "refresh_tokens"."tokenHash" = ${tokenHash}
+      FOR NO KEY UPDATE OF "users"`;
   }
 
   private revokeFamily(tx: Prisma.TransactionClient, familyId: string, revokedAt: Date) {

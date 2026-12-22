@@ -31,6 +31,22 @@ async function renew(request: APIRequestContext, refreshToken: string) {
   return { status: response.status(), refreshToken: (await response.json()).data?.refreshToken as string };
 }
 
+// Hold the session row so the API stops halfway through a renewal, for as long as `during` runs.
+async function pauseRenewals(during: () => Promise<void>) {
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "refresh_tokens" WHERE "userId" = ${userId} FOR UPDATE`;
+    await during();
+  }, { timeout: 20000 });
+}
+
+async function waitUntilPaused(requests: number) {
+  await expect.poll(async () => {
+    const [row] = await db.$queryRaw<{ waiting: number }[]>`SELECT count(*)::int AS "waiting" FROM pg_stat_activity
+      WHERE "datname" = current_database() AND "wait_event_type" = 'Lock'`;
+    return row.waiting;
+  }, { intervals: [50] }).toBe(requests);
+}
+
 const activeTokens = () => db.refreshToken.count({ where: { userId, revokedAt: null } });
 
 test("a replaced token ends the whole session once its replacement has been used", async ({ request }) => {
@@ -52,3 +68,33 @@ test("a replaced token ends the whole session when it comes back later", async (
   expect(await activeTokens()).toBe(0);
   expect((await renew(request, second.refreshToken)).status).toBe(401);
 });
+
+type Session = Awaited<ReturnType<typeof openSession>>;
+const endings: Record<string, (request: APIRequestContext, session: Session) => Promise<() => ReturnType<typeof post>>> = {
+  "signing out": async (request, session) => () => post(request, "/auth/logout", { refreshToken: session.refreshToken }),
+  "signing out everywhere": async (request, session) => () => post(request, "/auth/logout-all", {}, session.accessToken),
+  "resetting the password": async (request) => {
+    const { resetToken: token } = (await (await post(request, "/auth/password-reset/request", { email })).json()).data;
+    return () => post(request, "/auth/password-reset/confirm", { token, newPassword: "Aa1" + randomUUID() });
+  }
+};
+for (const [name, prepare] of Object.entries(endings)) {
+  test(name + " during a sign-in renewal ends the session", async ({ request }) => {
+    const session = await openSession(request);
+    const end = await prepare(request, session);
+    let renewal!: ReturnType<typeof renew>;
+    let ending!: ReturnType<typeof post>;
+    await pauseRenewals(async () => {
+      renewal = renew(request, session.refreshToken);
+      await waitUntilPaused(1);
+      ending = end();
+      await waitUntilPaused(2);
+    });
+    const renewed = await renewal;
+    expect(renewed.status).toBe(201);
+    expect((await ending).ok()).toBeTruthy();
+    expect(await activeTokens()).toBe(0);
+    expect((await renew(request, session.refreshToken)).status).toBe(401);
+    expect((await renew(request, renewed.refreshToken)).status).toBe(401);
+  });
+}

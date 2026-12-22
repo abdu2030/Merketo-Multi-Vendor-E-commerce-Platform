@@ -675,17 +675,29 @@ describe("AuthService", () => {
     expect(JSON.stringify(tokenData)).not.toContain(result.refreshToken);
   });
 
-  it("invalidates a single refresh session during logout", async () => {
+  it("invalidates every refresh token from the same sign-in during logout", async () => {
     const { service, prisma } = createService();
 
+    prisma.refreshToken.findUnique.mockResolvedValue({ familyId: "family_1" });
+
     await expect(service.logout("refresh_token")).resolves.toEqual({ loggedOut: true });
+    expect(prisma.refreshToken.findUnique).toHaveBeenCalledWith({
+      where: { tokenHash: hashSecretToken("refresh_token", "refresh_secret") },
+      select: { familyId: true }
+    });
     expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
-      where: {
-        tokenHash: hashSecretToken("refresh_token", "refresh_secret"),
-        revokedAt: null
-      },
+      where: { familyId: "family_1", revokedAt: null },
       data: { revokedAt: expect.any(Date) }
     });
+  });
+
+  it("ignores logout for an unknown refresh token", async () => {
+    const { service, prisma } = createService();
+
+    prisma.refreshToken.findUnique.mockResolvedValue(null);
+
+    await expect(service.logout("refresh_token")).resolves.toEqual({ loggedOut: true });
+    expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
   });
 
   it("invalidates all active refresh sessions during logout-all", async () => {
@@ -701,6 +713,7 @@ describe("AuthService", () => {
 
 function buildPrisma() {
   return {
+    $queryRaw: jest.fn(),
     $transaction: jest.fn(),
     user: {
       findUnique: jest.fn(),
