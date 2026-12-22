@@ -49,6 +49,33 @@ export function refreshSession() {
   });
 }
 
+const RENEWAL_PAUSES_MS = [1000, 4000];
+const LONGEST_PAUSE_MS = 10_000;
+
+/** Renews the session, trying again for a few seconds if the API can’t say whether it is still valid. */
+export async function restoreSession(signal: AbortSignal) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await refreshSession();
+    } catch (error) {
+      const pause = RENEWAL_PAUSES_MS[attempt];
+      const requested = error instanceof ApiError ? error.retryAfterMs : 0;
+
+      if (pause === undefined || requested > LONGEST_PAUSE_MS || isSessionRejected(error)) {
+        throw error;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, Math.max(pause, requested)));
+      signal.throwIfAborted();
+    }
+  }
+}
+
+/** Only a 401 means the person is signed out. Any other failure says nothing about the session. */
+export function isSessionRejected(error: unknown) {
+  return error instanceof ApiError && error.status === 401;
+}
+
 export function logout() {
   return apiRequest<{ loggedOut: boolean }>("/auth/logout", {
     method: "POST",

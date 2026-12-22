@@ -11,7 +11,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly fields: FieldErrorDetail[] = []
+    readonly fields: FieldErrorDetail[] = [],
+    readonly retryAfterMs = 0
   ) {
     super(message);
   }
@@ -54,8 +55,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}) 
       ? payload.message.join(" ")
       : payload.message ?? "Something went wrong.";
 
-    throw new ApiError(message, response.status, payload.errors);
+    throw new ApiError(message, response.status, payload.errors, readRetryAfter(response));
   }
 
   return payload.data as T;
+}
+
+// The header holds seconds or a date. Browsers hide it unless the API exposes it to this site.
+function readRetryAfter(response: Response) {
+  const value = response.headers.get("Retry-After") ?? "";
+  const wait = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+
+  return wait > 0 ? wait : 0;
 }
