@@ -124,7 +124,7 @@ export function ProtectedDashboardLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, accessToken, isLoading, isSessionUnknown, signOut } = useAuth();
+  const { user, accessToken, isLoading, isSessionUnknown, isSigningOut, signOut } = useAuth();
   const [sideMenuOpen, setSideMenuOpen] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
 
@@ -179,8 +179,8 @@ export function ProtectedDashboardLayout({
 
   if (isSessionUnknown) {
     return (
-      <AccountCard title="We couldn’t load your account">
-        <SessionRetry />
+      <AccountCard title={isSigningOut ? "We couldn’t finish signing you out" : "We couldn’t load your account"}>
+        <SessionRetry lead={isSigningOut ? "You may still be signed in on this device." : undefined} />
       </AccountCard>
     );
   }
@@ -189,7 +189,7 @@ export function ProtectedDashboardLayout({
     return (
       <main className="flex min-h-screen items-center justify-center bg-stone-100 px-6">
         <div className="rounded-2xl border border-stone-200 bg-white px-5 py-4 text-sm font-bold text-stone-600 shadow-sm">
-          Loading your workspace...
+          {isSigningOut ? "Signing you out..." : "Loading your workspace..."}
         </div>
       </main>
     );
@@ -212,9 +212,7 @@ export function ProtectedDashboardLayout({
         onProfileNavigate={() => {
           if (!window.matchMedia("(min-width: 1024px)").matches) setSideMenuOpen(false);
         }}
-        onSignOut={() => {
-          void signOut().finally(() => router.replace("/login"));
-        }}
+        onSignOut={() => void signOut()}
         pathname={pathname}
         unreadNotifications={unreadNotifications}
         user={user}

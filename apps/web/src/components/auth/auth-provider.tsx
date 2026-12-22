@@ -18,7 +18,7 @@ import {
   isSessionRejected,
   logout,
   refreshSession as requestRefreshSession,
-  restoreSession,
+  requestWithRetries,
   login,
   register
 } from "@/lib/auth";
@@ -30,6 +30,8 @@ type AuthState = {
   isLoading: boolean;
   /** The API couldn’t say whether the session is still valid, so nobody is shown as signed in or out. */
   isSessionUnknown: boolean;
+  /** The person asked to sign out, and the API hasn’t confirmed it yet. */
+  isSigningOut: boolean;
   retrySession: () => void;
   signIn: (input: LoginInput) => Promise<void>;
   signUp: (input: RegisterInput) => Promise<void>;
@@ -40,6 +42,8 @@ type AuthState = {
 const LEGACY_ACCESS_TOKEN_KEY = "multivendor.accessToken";
 const LEGACY_REFRESH_TOKEN_KEY = "multivendor.refreshToken";
 const USER_KEY = "multivendor.user";
+// Only the API can end a session. This remembers to finish a sign-out after a reload or on a later visit.
+const SIGNING_OUT_KEY = "multivendor.signingOut";
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
 
@@ -48,14 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSessionUnknown, setIsSessionUnknown] = useState(false);
-  const restoring = useRef<AbortController | null>(null);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const checking = useRef<AbortController | null>(null);
 
   const settleSession = useCallback((nextUser: AuthUser | null, nextAccessToken: string | null) => {
-    // Signing in or out answers the question, so a renewal that is still trying must not undo it.
-    restoring.current?.abort();
+    // Signing in or out answers the question, so a request that is still trying must not undo it.
+    checking.current?.abort();
     setAccessToken(nextAccessToken);
     setUser(nextUser);
     setIsSessionUnknown(false);
+    setIsSigningOut(false);
     setIsLoading(false);
   }, []);
 
@@ -70,30 +76,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(LEGACY_ACCESS_TOKEN_KEY);
     localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(SIGNING_OUT_KEY);
     settleSession(null, null);
   }, [settleSession]);
 
   const refreshCurrentSession = useCallback(async () => {
+    const check = checking.current;
     const session = await requestRefreshSession();
+
+    // Signing out meanwhile starts a new check, and must win.
+    if (checking.current !== check) {
+      return null;
+    }
+
     persistSession(session);
 
     return session;
   }, [persistSession]);
 
-  const restoreCurrentSession = useCallback(async () => {
-    const attempt = new AbortController();
-    restoring.current?.abort();
-    restoring.current = attempt;
+  const checkSession = useCallback(async () => {
+    const check = new AbortController();
+    checking.current?.abort();
+    checking.current = check;
+    const mustSignOut = localStorage.getItem(SIGNING_OUT_KEY) !== null;
+    setIsSigningOut(mustSignOut);
     setIsLoading(true);
 
     try {
-      const session = await restoreSession(attempt.signal);
+      if (mustSignOut) {
+        await requestWithRetries(logout, check.signal);
 
-      if (!attempt.signal.aborted) {
+        if (!check.signal.aborted) {
+          clearSession();
+        }
+
+        return;
+      }
+
+      const session = await requestWithRetries(requestRefreshSession, check.signal);
+
+      if (!check.signal.aborted) {
         persistSession(session);
       }
     } catch (error) {
-      if (attempt.signal.aborted) {
+      if (check.signal.aborted) {
         return;
       }
 
@@ -122,29 +148,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem(USER_KEY);
     }
 
-    void restoreCurrentSession();
-  }, [restoreCurrentSession]);
+    void checkSession();
+  }, [checkSession]);
 
-  const retrySession = useCallback(() => void restoreCurrentSession(), [restoreCurrentSession]);
+  const retrySession = useCallback(() => void checkSession(), [checkSession]);
+
+  const startSession = useCallback(
+    (session: AuthSession) => {
+      // The new cookie has replaced the one an unfinished sign-out was about.
+      localStorage.removeItem(SIGNING_OUT_KEY);
+      persistSession(session);
+    },
+    [persistSession]
+  );
 
   const signIn = useCallback(
     async (input: LoginInput) => {
-      persistSession(await login(input));
+      startSession(await login(input));
     },
-    [persistSession]
+    [startSession]
   );
 
   const signUp = useCallback(
     async (input: RegisterInput) => {
-      persistSession(await register(input));
+      startSession(await register(input));
     },
-    [persistSession]
+    [startSession]
   );
 
   const signOut = useCallback(async () => {
-    clearSession();
-    await logout().catch(() => undefined);
-  }, [clearSession]);
+    localStorage.setItem(SIGNING_OUT_KEY, "true");
+    localStorage.removeItem(USER_KEY);
+    setAccessToken(null);
+    setUser(null);
+    await checkSession();
+  }, [checkSession]);
 
   const value = useMemo(
     () => ({
@@ -153,6 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshToken: null,
       isLoading,
       isSessionUnknown,
+      isSigningOut,
       retrySession,
       signIn,
       signUp,
@@ -163,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       accessToken,
       isLoading,
       isSessionUnknown,
+      isSigningOut,
       refreshCurrentSession,
       retrySession,
       signIn,

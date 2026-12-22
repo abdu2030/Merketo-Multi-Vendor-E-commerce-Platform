@@ -16,10 +16,10 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => db.$disconnect());
 
-async function signIn(page: Page) {
+async function signIn(page: Page, currentPassword = password) {
   await page.goto("/login");
   await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(currentPassword);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expectSignedIn(page);
 }
@@ -42,11 +42,11 @@ const failures: Record<string, Answer> = {
   "an unavailable service": answer(503)
 };
 
-// Give these answers to the next renewals, then let the API answer. Returns the time of each renewal.
-async function answerRenewals(page: Page, answers: Answer[]) {
+// Give these answers to the next requests, then let the API answer. Returns the time of each request.
+async function answerRequests(page: Page, path: string, answers: Answer[]) {
   const times: number[] = [];
-  await page.unroute(api + "/auth/refresh");
-  await page.route(api + "/auth/refresh", async (route) => {
+  await page.unroute(api + path);
+  await page.route(api + path, async (route) => {
     times.push(Date.now());
     const next = answers[times.length - 1];
     await (next ? next(route) : route.continue());
@@ -54,6 +54,8 @@ async function answerRenewals(page: Page, answers: Answer[]) {
   return times;
 }
 
+const answerRenewals = (page: Page, answers: Answer[]) => answerRequests(page, "/auth/refresh", answers);
+const answerSignOuts = (page: Page, answers: Answer[]) => answerRequests(page, "/auth/logout", answers);
 const always = (failure: Answer) => Array<Answer>(50).fill(failure);
 const problem = (page: Page) => page.getByRole("heading", { name: "We couldn’t load your account" });
 
@@ -162,4 +164,90 @@ test("shop pages offer another try instead of asking a signed-in buyer to sign i
     await page.getByRole("button", { name: "Try again" }).first().click();
     await expect(loaded).toBeVisible();
   }
+});
+
+const unfinished = (page: Page) => page.getByRole("heading", { name: "We couldn’t finish signing you out" });
+const activeSessions = () => db.refreshToken.count({ where: { userId, revokedAt: null } });
+
+async function expectSignedOut(page: Page) {
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await activeSessions()).toBe(0);
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/login$/);
+}
+
+test.describe("signing out while the API can’t be reached", () => {
+  test.beforeEach(async ({ page }) => {
+    await db.refreshToken.deleteMany({ where: { userId } });
+    await signIn(page);
+  });
+
+  for (const [name, failure] of Object.entries(failures)) {
+    test(name + " does not stop the sign-out", async ({ page }) => {
+      const signOuts = await answerSignOuts(page, [failure]);
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await expectSignedOut(page);
+      expect(signOuts).toHaveLength(2);
+    });
+  }
+
+  test("a longer outage says so, and a later visit finishes the sign-out", async ({ page }) => {
+    const signOuts = await answerSignOuts(page, always(failures["a failed connection"]));
+    const renewals = await answerRenewals(page, []);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(unfinished(page)).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByText(email)).toHaveCount(0);
+
+    // It must stop asking by itself.
+    const asked = signOuts.length;
+    expect(asked).toBeLessThanOrEqual(4);
+    await page.waitForTimeout(6000);
+    expect(signOuts).toHaveLength(asked);
+
+    // Coming back must not sign the person in again, even though the cookie still works.
+    await page.goto("/cart");
+    await expect(page.getByRole("heading", { name: "We couldn’t load your cart" })).toBeVisible();
+    await page.goto("/dashboard");
+    await expect(unfinished(page)).toBeVisible();
+    expect(renewals).toHaveLength(0);
+    expect(await activeSessions()).toBe(1);
+
+    await answerSignOuts(page, []);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expectSignedOut(page);
+  });
+
+  test("reloading before the API answers still finishes the sign-out", async ({ page }) => {
+    const noAnswer: Answer = () => Promise.resolve();
+    const signOuts = await answerSignOuts(page, [noAnswer]);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect.poll(() => signOuts.length).toBe(1);
+    await expect(page.getByText("Signing you out...")).toBeVisible();
+    await page.reload();
+    await expectSignedOut(page);
+  });
+
+  test("signing in again replaces an unfinished sign-out", async ({ page }) => {
+    await answerSignOuts(page, always(failures["a failed connection"]));
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(unfinished(page)).toBeVisible();
+    await signIn(page);
+    await page.reload();
+    await expectSignedIn(page);
+  });
+
+  test("a password reset still works, and ends every session", async ({ page, request }) => {
+    const reset = await request.post(api + "/auth/password-reset/request", { headers: { Origin: web }, data: { email } });
+    await answerSignOuts(page, always(failures["a failed connection"]));
+    await page.goto("/password-reset?token=" + (await reset.json()).data.resetToken);
+    await page.getByLabel("New password").fill("Aa1" + password);
+    await page.getByRole("button", { name: "Save new password" }).click();
+    await expect(page.getByRole("heading", { name: "Your password is changed" })).toBeVisible();
+    expect(await activeSessions()).toBe(0);
+    await page.getByRole("link", { name: "Sign in" }).click();
+    await signIn(page, "Aa1" + password);
+    await page.reload();
+    await expectSignedIn(page);
+  });
 });
