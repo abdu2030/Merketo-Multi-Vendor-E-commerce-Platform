@@ -339,7 +339,7 @@ export class AuthService {
     const now = new Date();
     const nextTokenId = randomUUID();
 
-    return this.prisma.$transaction(async (tx) => {
+    const session = await this.prisma.$transaction(async (tx) => {
       const storedToken = await tx.refreshToken.findUnique({
         where: { tokenHash },
         include: { user: true }
@@ -349,21 +349,18 @@ export class AuthService {
         this.securityLogger.log("REFRESH_TOKEN_REUSE", {
           reason: "unknown_token_hash"
         });
-        throw new UnauthorizedException("Invalid refresh token.");
+        return null;
       }
 
       if (storedToken.revokedAt || storedToken.replacedByTokenId) {
-        await tx.refreshToken.updateMany({
-          where: { familyId: storedToken.familyId, revokedAt: null },
-          data: { revokedAt: now }
-        });
+        await this.revokeFamily(tx, storedToken.familyId, now);
         this.securityLogger.log("REFRESH_TOKEN_REUSE", {
           reason: storedToken.revokedAt ? "revoked_token" : "rotated_token",
           userId: storedToken.userId,
           refreshTokenId: storedToken.id,
           familyId: storedToken.familyId
         });
-        throw new UnauthorizedException("Invalid refresh token.");
+        return null;
       }
 
       if (storedToken.expiresAt <= now) {
@@ -371,7 +368,7 @@ export class AuthService {
           where: { id: storedToken.id },
           data: { revokedAt: now, lastUsedAt: now }
         });
-        throw new UnauthorizedException("Invalid refresh token.");
+        return null;
       }
 
       const adminMfaBinding = storedToken.user.role === Role.ADMIN ? storedToken.adminMfaBinding : null;
@@ -394,17 +391,14 @@ export class AuthService {
       });
 
       if (rotation.count !== 1) {
-        await tx.refreshToken.updateMany({
-          where: { familyId: storedToken.familyId, revokedAt: null },
-          data: { revokedAt: now }
-        });
+        await this.revokeFamily(tx, storedToken.familyId, now);
         this.securityLogger.log("REFRESH_TOKEN_REUSE", {
           reason: "rotation_race",
           userId: storedToken.userId,
           refreshTokenId: storedToken.id,
           familyId: storedToken.familyId
         });
-        throw new UnauthorizedException("Invalid refresh token.");
+        return null;
       }
 
       return this.createSession(storedToken.user, {
@@ -416,6 +410,13 @@ export class AuthService {
         familyId: storedToken.familyId
       });
     });
+
+    // Throwing inside the transaction would undo the revocation.
+    if (!session) {
+      throw new UnauthorizedException("Invalid refresh token.");
+    }
+
+    return session;
   }
 
   async logout(refreshToken: string) {
@@ -433,6 +434,13 @@ export class AuthService {
     await this.revokeUserRefreshTokens(userId);
 
     return { loggedOut: true };
+  }
+
+  private revokeFamily(tx: Prisma.TransactionClient, familyId: string, revokedAt: Date) {
+    return tx.refreshToken.updateMany({
+      where: { familyId, revokedAt: null },
+      data: { revokedAt }
+    });
   }
 
   private async createSession(user: User, options: CreateSessionOptions = {}) {
