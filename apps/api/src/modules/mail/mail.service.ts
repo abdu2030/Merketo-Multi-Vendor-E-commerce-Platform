@@ -105,6 +105,7 @@ export class MailService implements OnModuleDestroy {
         return renderOrderConfirmationEmail({
           recipientName: job.recipientName,
           orderNumber: job.orderNumber,
+          items: job.items,
           itemCount: job.itemCount,
           totalCents: job.totalCents,
           currency: job.currency,
@@ -115,6 +116,7 @@ export class MailService implements OnModuleDestroy {
           recipientName: job.recipientName,
           storeName: job.storeName,
           orderNumber: job.orderNumber,
+          items: job.items,
           itemCount: job.itemCount,
           totalCents: job.totalCents,
           currency: job.currency,

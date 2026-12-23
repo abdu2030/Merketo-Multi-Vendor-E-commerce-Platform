@@ -21,7 +21,7 @@ import { SecurityLoggerService } from "../../common/logging/security-logger.serv
 import { CartCacheService } from "../cart/cart-cache.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { PrismaService } from "../prisma/prisma.service";
-import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
+import { chosenVariantSelect, nameWithOption, withChosenVariant } from "../products/product-options";
 import { takeStock } from "../products/product-stock";
 import {
   CHECKOUT_HOLD_MS,
@@ -140,7 +140,7 @@ export class CheckoutService {
         const soldOut = await takeStock(tx, snapshot.items);
 
         if (soldOut) {
-          throw new ConflictException(`There are not enough of "${nameWithOption(soldOut)}" left. Update your cart and try again.`);
+          throw new ConflictException(`There are not enough of "${nameWithOption(soldOut.title, soldOut.optionLabel)}" left. Update your cart and try again.`);
         }
 
         await tx.payment.create({
@@ -633,7 +633,7 @@ export class CheckoutService {
       const soldOut = await takeStock(tx, purchase.items);
 
       if (soldOut) {
-        throw new CannotFulfilError(`Sold out: ${nameWithOption(soldOut)}`);
+        throw new CannotFulfilError(`Sold out: ${nameWithOption(soldOut.title, soldOut.optionLabel)}`);
       }
     }
 
@@ -829,6 +829,7 @@ export class CheckoutService {
         recipientName: context.buyer.fullName,
         orderId: context.orderId,
         orderNumber: context.orderNumber,
+        items: context.items,
         itemCount: context.itemCount,
         totalCents: context.totalCents,
         currency: context.currency
@@ -841,6 +842,7 @@ export class CheckoutService {
           orderId: context.orderId,
           orderNumber: context.orderNumber,
           storeName: seller.storeName,
+          items: seller.items,
           itemCount: seller.itemCount,
           totalCents: seller.totalCents,
           currency: context.currency
@@ -907,6 +909,8 @@ const orderEmailSelect = {
   items: {
     select: {
       id: true,
+      productTitle: true,
+      optionLabel: true,
       quantity: true,
       totalCents: true,
       store: {
@@ -998,6 +1002,7 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
     storeName: string;
     fullName: string;
     email: string;
+    items: string[];
     itemCount: number;
     totalCents: number;
   }>();
@@ -1007,6 +1012,7 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
     const existing = sellers.get(store.id);
 
     if (existing) {
+      existing.items.push(describeItem(item));
       existing.itemCount += item.quantity;
       existing.totalCents += item.totalCents;
       continue;
@@ -1017,6 +1023,7 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
       storeName: store.name,
       fullName: store.sellerProfile.user.fullName,
       email: store.sellerProfile.user.email,
+      items: [describeItem(item)],
       itemCount: item.quantity,
       totalCents: item.totalCents
     });
@@ -1027,10 +1034,15 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
     orderNumber: order.orderNumber,
     totalCents: order.totalCents,
     currency,
+    items: order.items.map(describeItem),
     itemCount: order.items.reduce((total, item) => total + item.quantity, 0),
     buyer: order.buyer,
     sellers: [...sellers.values()]
   };
+}
+
+function describeItem({ optionLabel, productTitle, quantity }: OrderEmailRecord["items"][number]) {
+  return `${quantity} × ${nameWithOption(productTitle, optionLabel)}`;
 }
 
 function isPurchasableCartItem(item: CheckoutCartItem) {
@@ -1110,10 +1122,6 @@ async function removePurchasedFromCart(tx: Prisma.TransactionClient, cartId: str
       data: { quantity: { decrement: quantity } }
     });
   }
-}
-
-function nameWithOption({ title, optionLabel }: PurchasedItem) {
-  return optionLabel ? `${title} (${optionLabel})` : title;
 }
 
 function describeCheckout(payment: {

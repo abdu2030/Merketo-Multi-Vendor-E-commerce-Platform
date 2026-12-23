@@ -177,6 +177,7 @@ const adminOrderDetailSelect = {
       id: true,
       productId: true,
       productTitle: true,
+      optionLabel: true,
       productImage: true,
       unitPriceCents: true,
       quantity: true,
@@ -243,6 +244,7 @@ type AdminOrderDetailRecord = AdminOrderListRecord & {
     id: string;
     productId: string;
     productTitle: string;
+    optionLabel: string | null;
     productImage: string | null;
     unitPriceCents: number;
     quantity: number;

@@ -87,6 +87,8 @@ describe("CheckoutService webhook order handling", () => {
           },
           items: [{
             id: "order_item_1",
+            productTitle: "Test Shoes",
+            optionLabel: "Size: 42",
             quantity: 2,
             totalCents: 4000,
             store: {
@@ -179,6 +181,7 @@ describe("CheckoutService webhook order handling", () => {
         kind: "order-confirmation",
         to: "buyer@example.com",
         orderNumber: "ORD-TEST",
+        items: ["2 × Test Shoes (Size: 42)"],
         itemCount: 2,
         totalCents: 4000
       })
@@ -189,6 +192,7 @@ describe("CheckoutService webhook order handling", () => {
         kind: "seller-new-order",
         to: "seller@example.com",
         storeName: "Seller Store",
+        items: ["2 × Test Shoes (Size: 42)"],
         itemCount: 2,
         totalCents: 4000
       })
