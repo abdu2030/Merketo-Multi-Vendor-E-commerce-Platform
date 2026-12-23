@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { findOptionsProblem, hasNewWords, noOptions, OptionEditor, OptionsForm, readOptionsForm, toOptionsInput } from "@/components/sellers/option-editor";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
 import { Photo } from "@/components/ui/photo";
@@ -56,6 +57,7 @@ export function SellerProductManager() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<SellerProduct | null>(null);
   const [form, setForm] = useState<ProductFormState>(emptyForm);
+  const [options, setOptions] = useState<OptionsForm>(noOptions);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -157,6 +159,7 @@ export function SellerProductManager() {
     setSelectedProduct(product);
     setIsFormOpen(true);
     setImageFiles([]);
+    setOptions(readOptionsForm(product));
     setForm({
       categoryId: product.categoryId,
       title: product.title,
@@ -179,7 +182,8 @@ export function SellerProductManager() {
       form.categoryId !== selectedProduct?.categoryId ||
       form.title.trim() !== selectedProduct.title ||
       form.description.trim() !== (selectedProduct.description ?? "") ||
-      form.tags !== (selectedProduct.tags?.join(", ") ?? "")
+      form.tags !== (selectedProduct.tags?.join(", ") ?? "") ||
+      hasNewWords(options, selectedProduct)
     );
   }
 
@@ -189,6 +193,7 @@ export function SellerProductManager() {
     setImageFiles([]);
     setError("");
     setSuccess("");
+    setOptions(noOptions);
     setForm({
       ...emptyForm,
       categoryId: categories[0]?.id || "",
@@ -216,7 +221,7 @@ export function SellerProductManager() {
     setError("");
     setSuccess("");
 
-    const validationError = validateProductForm(form);
+    const validationError = validateProductForm(form) || findOptionsProblem(options);
 
     if (validationError) {
       setError(validationError);
@@ -231,15 +236,20 @@ export function SellerProductManager() {
     // Shoppers saw what we approved, so new words or photos are checked again. New stock and prices aren’t.
     const status = form.status !== "KEEP" ? form.status : changesWhatWeChecked() ? "PENDING_REVIEW" : undefined;
 
+    // Stock the seller didn’t touch is left out, so that saving doesn’t undo a sale made in the meantime.
+    const stockQuantity = Number(form.stockQuantity);
+    const isStockChanged = Boolean(selectedProduct?.optionNames?.length) || stockQuantity !== selectedProduct?.stockQuantity;
+
     setIsSaving(true);
 
     try {
+      const priceCents = priceToCents(form.price);
       const payload = {
         categoryId: form.categoryId,
         title: form.title.trim(),
         description: form.description.trim(),
-        priceCents: priceToCents(form.price),
-        stockQuantity: Number(form.stockQuantity),
+        priceCents,
+        ...toOptionsInput(options, priceCents, selectedProduct),
         status,
         tags: form.tags
           .split(",")
@@ -247,8 +257,8 @@ export function SellerProductManager() {
           .filter(Boolean),
       };
       const savedProduct = selectedProduct
-        ? await updateSellerProduct(selectedProduct.id, payload, accessToken)
-        : await createSellerProduct(payload, accessToken);
+        ? await updateSellerProduct(selectedProduct.id, isStockChanged ? { ...payload, stockQuantity } : payload, accessToken)
+        : await createSellerProduct({ ...payload, stockQuantity }, accessToken);
 
       for (let index = 0; index < imageFiles.length; index += 1) {
         const file = imageFiles[index];
@@ -341,9 +351,11 @@ export function SellerProductManager() {
             <Field label="Price in US dollars">
               <input {...field("price")} inputMode="decimal" placeholder="19.99" />
             </Field>
-            <Field label="How many you have">
-              <input {...field("stockQuantity")} inputMode="numeric" />
-            </Field>
+            {options.options.length ? null : (
+              <Field label="How many you have">
+                <input {...field("stockQuantity")} inputMode="numeric" />
+              </Field>
+            )}
             <Field label="Category">
               <select {...field("categoryId")}>
                 <option value="">Choose one</option>
@@ -355,6 +367,7 @@ export function SellerProductManager() {
               </select>
             </Field>
           </div>
+          <OptionEditor form={options} onChange={setOptions} usualPrice={form.price} />
           <Field hint="Separate them with commas. Shoppers can search for these." label="Search words (optional)">
             <input {...field("tags")} placeholder="mug, ceramic, gift" />
           </Field>
