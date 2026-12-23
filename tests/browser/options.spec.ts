@@ -116,7 +116,7 @@ test("a seller gives each colour its photo, one of them new, and shoppers see it
   await page.locator("label", { hasText: /^Red/ }).click();
   await expect(photos.first()).toHaveAttribute("src", red);
   await page.locator("label", { hasText: /^42/ }).click();
-  await expect(page.getByText("Sold out. Look again soon.")).toBeVisible();
+  await expect(page.getByText("The stall doesn’t sell this combination.")).toBeVisible();
   await expect(photos.first()).toHaveAttribute("src", red);
 });
 
