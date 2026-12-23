@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { OptionPicker, ProductChoice, ProductPhotos, ProductPrice } from "@/components/products/product-choice";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
+import { RecentlyViewed } from "@/components/products/recently-viewed";
 import { SaveButton } from "@/components/saved/save-button";
 import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
 import { ProductRow } from "@/components/shop/product-row";
@@ -154,6 +155,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
             title={`More from ${store.name}`}
           />
         ) : null}
+        <RecentlyViewed key={id} productId={id} />
       </div>
     </ShopFrame>
   );

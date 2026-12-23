@@ -23,6 +23,7 @@ import {
   login,
   register
 } from "@/lib/auth";
+import { forgetViewed } from "@/lib/viewed";
 
 type AuthState = {
   user: AuthUser | null;
@@ -209,6 +210,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     localStorage.setItem(SIGNING_OUT_KEY, "true");
     localStorage.removeItem(USER_KEY);
+    // The next person on this device shouldn't see what this one looked at.
+    forgetViewed();
     replaceToken(null);
     setUser(null);
     await checkSession();
