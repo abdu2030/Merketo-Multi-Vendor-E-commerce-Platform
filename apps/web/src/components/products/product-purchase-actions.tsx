@@ -74,13 +74,16 @@ export function ProductPurchaseActions({
 
   if (!accessToken) {
     return (
-      <Link
-        className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 text-sm font-extrabold text-white transition hover:bg-emerald-700"
-        href="/login"
-      >
-        Sign in to buy
-        <ShoppingBag className="h-4 w-4" />
-      </Link>
+      <div className="grid gap-2">
+        <Link
+          className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 text-sm font-extrabold text-white transition hover:bg-emerald-700"
+          href="/login"
+        >
+          Sign in to buy
+          <ShoppingBag className="h-4 w-4" />
+        </Link>
+        {error ? <p className="text-xs font-bold text-red-700">{error}</p> : null}
+      </div>
     );
   }
 

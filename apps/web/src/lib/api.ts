@@ -18,6 +18,24 @@ export class ApiError extends Error {
   }
 }
 
+/** Keeps the access token fresh while someone is signed in. Only the browser has one, set by AuthProvider. */
+export type TokenKeeper = {
+  /** The newest token of the same sign-in. Pages keep using the first one, so that a renewal doesn’t reload them. */
+  latest: (token: string) => string;
+  /** Gives a token to send the request again with, or throws what the person should know. */
+  renew: (token: string, refused: string) => Promise<string>;
+};
+
+// The API answers with these before it does anything, so sending the request again is safe.
+// Other 401 answers, such as a wrong password, are about the request itself.
+const REFUSED_TOKEN_MESSAGES = ["Authentication token has expired.", "Invalid authentication token."];
+
+let tokenKeeper: TokenKeeper | null = null;
+
+export function setTokenKeeper(keeper: TokenKeeper | null) {
+  tokenKeeper = keeper;
+}
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
 
 type RequestOptions = RequestInit & {
@@ -35,20 +53,31 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}) 
     headers.set("Content-Type", "application/json");
   }
 
-  if (options.token) {
-    headers.set("Authorization", `Bearer ${options.token}`);
-  }
+  const send = async (token?: string | null) => {
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
 
-  const response = await fetch(`${API_URL}${path}`, {
-    credentials: options.credentials ?? "include",
-    cache: options.cache ?? "no-store",
-    next: options.next ?? { revalidate: 0 },
-    ...options,
-    headers
-  }).catch(() => {
-    throw new Error("Couldn’t reach the marketplace. Check your connection and try again.");
-  });
-  const payload = (await response.json().catch(() => ({}))) as ApiResult<T>;
+    const response = await fetch(`${API_URL}${path}`, {
+      credentials: options.credentials ?? "include",
+      cache: options.cache ?? "no-store",
+      next: options.next ?? { revalidate: 0 },
+      ...options,
+      headers
+    }).catch(() => {
+      throw new Error("Couldn’t reach the marketplace. Check your connection and try again.");
+    });
+
+    return { payload: (await response.json().catch(() => ({}))) as ApiResult<T>, response };
+  };
+
+  const { token } = options;
+  const latest = token && tokenKeeper ? tokenKeeper.latest(token) : token;
+  let { payload, response } = await send(latest);
+
+  if (token && latest && tokenKeeper && response.status === 401 && REFUSED_TOKEN_MESSAGES.includes(String(payload.message))) {
+    ({ payload, response } = await send(await tokenKeeper.renew(token, latest)));
+  }
 
   if (!response.ok || payload.success === false) {
     const message = Array.isArray(payload.message)
