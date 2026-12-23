@@ -1,3 +1,156 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html {
+    scroll-padding-top: 1rem;
+  }
+
+  body {
+    @apply bg-paper font-sans text-base text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: break-word;
+  }
+
+  /* Let long names wrap or shorten instead of pushing the page sideways. */
+  :where(.grid) > * {
+    min-width: 0;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display font-semibold;
+    letter-spacing: -0.018em;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-ink;
+  }
+
+  .on-dark :focus-visible {
+    @apply outline-paper;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}
+
+@layer components {
+  .page {
+    @apply mx-auto w-full max-w-page px-4 sm:px-6 lg:px-12;
+  }
+
+  /* Large prices and figures share the heading letters. */
+  .figure {
+    @apply font-display font-semibold;
+    letter-spacing: -0.018em;
+  }
+
+  .btn {
+    @apply inline-flex h-[52px] items-center justify-center gap-2 whitespace-nowrap rounded bg-green px-6 font-semibold text-paper transition-colors hover:bg-ink disabled:cursor-not-allowed disabled:bg-line disabled:text-muted;
+  }
+
+  .btn-outline {
+    @apply border-[1.5px] border-ink bg-paper text-ink hover:bg-linen disabled:border-edge disabled:bg-paper;
+  }
+
+  .btn-marigold {
+    @apply bg-marigold text-ink hover:bg-paper;
+  }
+
+  .btn-small {
+    @apply h-11 px-4 text-sm sm:h-[38px];
+  }
+
+  .link {
+    @apply py-1 font-semibold underline decoration-[1.5px] underline-offset-4 hover:decoration-[3px] disabled:cursor-not-allowed disabled:text-muted;
+  }
+
+  .field {
+    @apply block h-[50px] w-full rounded border border-edge bg-paper px-3.5 text-ink placeholder:text-muted disabled:bg-linen;
+  }
+
+  textarea.field {
+    @apply h-auto py-3;
+  }
+
+  .field[aria-invalid="true"] {
+    @apply border-2 border-tomato;
+  }
+
+  .tick {
+    @apply h-[18px] w-[18px] flex-none accent-green;
+  }
+
+  .chip {
+    @apply inline-flex h-11 items-center whitespace-nowrap rounded border border-edge px-4 text-sm font-medium hover:border-ink sm:h-[38px];
+  }
+
+  .chip[aria-current="page"] {
+    @apply border-green bg-green font-semibold text-paper;
+  }
+}
+
+/* The awning over a stall. Its stripes and scalloped edge are drawn here, so any stall colour works. */
+.awning {
+  --stripe: 20px;
+  --drop: 26px;
+  --awning: theme(colors.green);
+  display: block;
+  height: var(--drop);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--awning) 0 var(--stripe),
+    color-mix(in srgb, var(--awning) 22%, theme(colors.paper)) var(--stripe) calc(var(--stripe) * 2)
+  );
+  mask:
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - var(--stripe) / 2) no-repeat,
+    radial-gradient(circle calc(var(--stripe) / 2) at 50% 0, #000 97%, transparent) 0 100% / var(--stripe) calc(var(--stripe) / 2) repeat-x;
+}
+
+.awning-small {
+  --stripe: 6px;
+  --drop: 13px;
+  display: inline-block;
+  flex: none;
+  width: 24px;
+}
+
+.awning-large {
+  --stripe: 40px;
+  --drop: 64px;
+}
+
+.awning-ink {
+  --awning: theme(colors.ink);
+}
+.awning-tomato {
+  --awning: theme(colors.tomato);
+}
+.awning-cobalt {
+  --awning: theme(colors.cobalt);
+}
+.awning-marigold {
+  --awning: theme(colors.marigold);
+}
+.awning-sky {
+  --awning: theme(colors.sky);
+}
+
+@media (max-width: 639px) {
+  .awning-large {
+    --stripe: 26px;
+    --drop: 40px;
+  }
+}
+
+dialog::backdrop {
+  background: theme(colors.ink / 55%);
+}
