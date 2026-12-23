@@ -1,11 +1,19 @@
-export const chosenVariantSelect = { id: true, optionValues: true, priceDeltaCents: true, stockQuantity: true } as const;
+import { Prisma } from "@prisma/client";
+
+export const chosenVariantSelect = {
+  id: true,
+  optionValues: true,
+  priceDeltaCents: true,
+  stockQuantity: true,
+  image: { select: { id: true, url: true, altText: true, sortOrder: true } }
+} as const;
 
 type CartLine = {
   product: { optionNames: string[]; priceCents: number; stockQuantity: number };
-  variant: { id: string; optionValues: string[]; priceDeltaCents: number; stockQuantity: number } | null;
+  variant: Prisma.ProductVariantGetPayload<{ select: typeof chosenVariantSelect }> | null;
 };
 
-/** Gives something in a cart the price and stock of the option its buyer chose. */
+/** Gives something in a cart the price, stock and photo of the option its buyer chose. */
 export function withChosenVariant<Line extends CartLine>({ product, variant, ...line }: Line) {
   return {
     ...line,
@@ -15,6 +23,7 @@ export function withChosenVariant<Line extends CartLine>({ product, variant, ...
     needsChoice: !variant && product.optionNames.length > 0,
     product: {
       ...(product as Line["product"]),
+      ...(variant?.image ? { images: [variant.image] } : {}),
       priceCents: product.priceCents + (variant?.priceDeltaCents ?? 0),
       stockQuantity: (variant ?? product).stockQuantity
     }

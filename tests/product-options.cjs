@@ -46,7 +46,7 @@ test("shoppers see each option with its own price and stock", async () => {
   const seen = await shop.getOneBySlug(slug);
   assert.equal(seen.hasSeveralPrices, true);
   assert.deepEqual(seen.optionNames, ["Colour", "Size"]);
-  assert.deepEqual(seen.variants[0], { id: seen.variants[0].id, optionValues: ["Blue", "42"], priceCents: 4500, stockQuantity: 2 });
+  assert.deepEqual(seen.variants[0], { id: seen.variants[0].id, imageId: null, optionValues: ["Blue", "42"], priceCents: 4500, stockQuantity: 2 });
   const listed = (await shop.getAll({ storeSlug: seen.store.slug })).items.find((item) => item.id === id);
   assert.equal(listed.hasSeveralPrices, true);
   assert.equal(listed.variants, undefined);
@@ -82,6 +82,19 @@ test("the price and stock of a product with options can't be changed on their ow
   await assert.rejects(sellerProducts.update(sellerId, product.id, { stockQuantity: 50 }), { status: 400 });
   await assert.rejects(sellerProducts.update(sellerId, product.id, { priceCents: 100 }), { status: 400 });
   assert.equal((await sellerProducts.update(sellerId, product.id, { title: "New name" })).stockQuantity, 5);
+});
+
+test("an option can have its own photo, but only one of the product's", async () => {
+  const [product, other] = [await createShoe(), await createShoe()];
+  const addPhoto = ({ id }) => db.productImage.create({ data: { productId: id, url: "https://example.invalid/shoe.webp" } });
+  const [photo, foreign] = [await addPhoto(product), await addPhoto(other)];
+  const save = (imageId) => sellerProducts.update(sellerId, product.id, { optionNames: product.optionNames,
+    variants: product.variants.map(({ optionValues, priceCents }) => ({ optionValues, priceCents, imageId })) });
+
+  assert.deepEqual((await save(photo.id)).variants.map(({ imageId }) => imageId), [photo.id, photo.id, photo.id]);
+  assert.equal((await save(undefined)).variants[0].imageId, photo.id);
+  await assert.rejects(save(foreign.id), { status: 400 });
+  assert.equal((await save(null)).variants[0].imageId, null);
 });
 
 test("a seller can take the options away again", async () => {

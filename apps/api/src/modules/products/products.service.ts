@@ -140,6 +140,7 @@ const publicProductDetailSelect = {
     select: {
       id: true,
       optionValues: true,
+      imageId: true,
       priceDeltaCents: true,
       stockQuantity: true
     }

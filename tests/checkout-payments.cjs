@@ -312,11 +312,14 @@ test("payments started before this change become an order, or a refund if the ca
 test("each option in the cart is bought at its own price and from its own stock", async () => {
   const shoe = await createShoe({ Blue: 3, Red: 2 });
   const buyer = await createBuyer([]);
+  const [front, red] = await db.productImage.createManyAndReturn({ data: ["front", "red"].map((url, sortOrder) => ({ productId: shoe.id, url, sortOrder })) });
+  await db.productVariant.update({ where: { id: shoe.Red }, data: { imageId: red.id } });
   await cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 });
   await cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Red, quantity: 1 });
   const { items, totals } = await cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 });
   assert.deepEqual(items.map(({ optionLabel, quantity, pricing, stock }) => [optionLabel, quantity, pricing.unitPriceCents, stock.availableQuantity]),
     [["Colour: Blue", 2, 1000, 3], ["Colour: Red", 1, 1500, 2]]);
+  assert.deepEqual(items.map(({ product }) => product.image.url), [front.url, red.url]);
   assert.equal(totals.subtotalCents, 3500);
 
   const session = await startCheckout(buyer);
@@ -327,8 +330,8 @@ test("each option in the cart is bought at its own price and from its own stock"
   await payAndNotify(session);
 
   const [order] = await ordersOf(buyer);
-  assert.deepEqual(order.items.map(({ optionLabel, variantId, totalCents }) => [optionLabel, variantId, totalCents]).sort(),
-    [["Colour: Blue", shoe.Blue, 2000], ["Colour: Red", shoe.Red, 1500]]);
+  assert.deepEqual(order.items.map(({ optionLabel, variantId, productImage, totalCents }) => [optionLabel, variantId, productImage, totalCents]).sort(),
+    [["Colour: Blue", shoe.Blue, "front", 2000], ["Colour: Red", shoe.Red, "red", 1500]]);
   assert.deepEqual(await stockLeft(shoe), { Blue: 1, Red: 1, total: 2 });
   assert.equal(await db.cartItem.count({ where: { cart: { userId: buyer.id } } }), 0);
 });

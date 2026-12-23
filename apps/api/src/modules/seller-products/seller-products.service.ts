@@ -353,6 +353,7 @@ export class SellerProductsService {
 async function saveVariants(tx: Prisma.TransactionClient, productId: string, { priceCents = 0, variants }: SellerOptions, actorUserId: string) {
   const existing = await tx.productVariant.findMany({ where: { productId } });
   const existingByKey = new Map(existing.map((variant) => [optionKey(variant.optionValues), variant]));
+  const imageIds = [...new Set(variants.flatMap(({ imageId }) => imageId ?? []))];
   const kept = new Set<string>();
   const added: Prisma.ProductVariantCreateManyInput[] = [];
   const stockChanges: Prisma.InventoryLogCreateManyInput[] = [];
@@ -362,11 +363,16 @@ async function saveVariants(tx: Prisma.TransactionClient, productId: string, { p
     }
   };
 
+  if (imageIds.length && (await tx.productImage.count({ where: { productId, id: { in: imageIds } } })) !== imageIds.length) {
+    throw new BadRequestException("Choose one of this product's own photos.");
+  }
+
   for (const [sortOrder, variant] of variants.entries()) {
     const old = existingByKey.get(optionKey(variant.optionValues));
     const next = {
       optionValues: variant.optionValues,
       sku: variant.sku,
+      imageId: typeof variant.imageId === "undefined" ? old?.imageId ?? null : variant.imageId,
       sortOrder,
       priceDeltaCents: variant.priceCents - priceCents,
       stockQuantity: variant.stockQuantity ?? old?.stockQuantity ?? 0
@@ -488,6 +494,7 @@ const productDetailSelect = {
       id: true,
       optionValues: true,
       sku: true,
+      imageId: true,
       priceDeltaCents: true,
       stockQuantity: true
     }
