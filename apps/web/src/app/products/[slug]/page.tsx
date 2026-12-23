@@ -1,246 +1,188 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { unstable_noStore as noStore } from "next/cache";
-import { MarketplaceHeader } from "@/components/marketplace/marketplace-header";
+import { notFound } from "next/navigation";
+import { cache } from "react";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
 import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
-import { notFound } from "next/navigation";
-import {
-  ArrowRight,
-  BadgeCheck,
-  Package,
-  Shield,
-  Star,
-  Tag,
-  Truck,
-} from "@/components/imported/design-icons";
-import { getPublicProduct } from "@/lib/public-products";
+import { ProductGrid } from "@/components/shop/product-card";
+import { ShopFrame } from "@/components/shop/shop-frame";
+import { StallName } from "@/components/ui/awning";
+import { Card, Star, Truck } from "@/components/ui/icons";
+import { Photo } from "@/components/ui/photo";
+import { ApiError } from "@/lib/api";
+import { getCategories } from "@/lib/categories";
+import { formatMoney, plural } from "@/lib/format";
+import { getPublicProduct, getPublicProducts } from "@/lib/public-products";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
-type ProductDetailPageProps = {
-  params: Promise<{ slug: string }>;
-};
+type ProductPageProps = { params: Promise<{ slug: string }> };
 
-export default async function ProductDetailPage({
-  params,
-}: ProductDetailPageProps) {
-  noStore();
-  const { slug } = await params;
-  const product = await getProductOrNotFound(slug);
-  const mainImage = product.images[0] ?? product.image;
-
-  return (
-    <main className="min-h-screen bg-stone-50 text-stone-900">
-      <MarketplaceHeader active="products" />
-
-      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <Link
-          className="inline-flex items-center gap-2 text-sm font-extrabold text-stone-500 transition hover:text-stone-950"
-          href="/products"
-        >
-          Back to products
-        </Link>
-
-        <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_460px]">
-          <div className="space-y-4">
-            <div className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm">
-              <div className="aspect-[4/3] bg-stone-100">
-                {mainImage ? (
-                  <img
-                    alt={mainImage.altText ?? product.title}
-                    className="h-full w-full object-cover"
-                    src={mainImage.url}
-                  />
-                ) : (
-                  <div className="flex h-full items-center justify-center">
-                    <Package className="h-16 w-16 text-stone-300" />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {product.images.length > 1 ? (
-              <div className="grid grid-cols-4 gap-3">
-                {product.images.slice(0, 4).map((image) => (
-                  <div
-                    className="aspect-square overflow-hidden rounded-2xl border border-stone-200 bg-white"
-                    key={image.id}
-                  >
-                    <img
-                      alt={image.altText ?? product.title}
-                      className="h-full w-full object-cover"
-                      src={image.url}
-                    />
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </div>
-
-          <aside className="h-fit rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-700">
-                {product.category.name}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 text-xs font-extrabold text-amber-700">
-                <Star className="h-3.5 w-3.5" />
-                {product.averageRating.toFixed(1)} ({product.reviewCount})
-              </span>
-            </div>
-
-            <h1 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight text-stone-950 sm:text-4xl">
-              {product.title}
-            </h1>
-            <p className="mt-4 text-sm leading-7 text-stone-500">
-              {product.description}
-            </p>
-
-            <div className="mt-6 flex items-end justify-between gap-4 border-y border-stone-100 py-5">
-              <div>
-                <p className="text-xs font-extrabold uppercase tracking-widest text-stone-400">
-                  Price
-                </p>
-                <p className="mt-1 text-3xl font-extrabold text-emerald-700">
-                  {formatMoney(product.priceCents, product.currency)}
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="text-xs font-extrabold uppercase tracking-widest text-stone-400">
-                  Stock
-                </p>
-                <p className="mt-1 text-sm font-extrabold text-stone-900">
-                  {product.stockQuantity > 0
-                    ? `${product.stockQuantity} available`
-                    : "Out of stock"}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-5 rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
-              <div className="flex items-start gap-3">
-                <BadgeCheck className="mt-0.5 h-5 w-5 flex-shrink-0 text-emerald-600" />
-                <div>
-                  <p className="text-sm font-extrabold text-stone-950">
-                    {product.store.name}
-                  </p>
-                  <p className="mt-1 text-xs font-semibold leading-relaxed text-emerald-800">
-                    Verified seller. This product is public because the product,
-                    store, seller profile, and category passed approval checks.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {product.variants.length ? (
-              <div className="mt-5">
-                <p className="text-sm font-extrabold text-stone-950">
-                  Available options
-                </p>
-                <div className="mt-3 grid gap-2">
-                  {product.variants.map((variant) => (
-                    <div
-                      className="flex items-center justify-between rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3"
-                      key={variant.id}
-                    >
-                      <span className="text-sm font-bold text-stone-800">
-                        {variant.name}: {variant.value}
-                      </span>
-                      <span className="text-xs font-bold text-stone-500">
-                        {variant.stockQuantity} left
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {product.tags.length ? (
-              <div className="mt-5 flex flex-wrap gap-2">
-                {product.tags.map((tag) => (
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-bold text-stone-500"
-                    key={tag}
-                  >
-                    <Tag className="h-3 w-3" />
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-
-            <div className="mt-6 grid gap-3 sm:grid-cols-2">
-              <ProductPurchaseActions
-                productId={product.id}
-                stockQuantity={product.stockQuantity}
-              />
-              <Link
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 text-sm font-extrabold text-stone-800 transition hover:border-stone-300"
-                href={`/products?categorySlug=${product.category.slug}`}
-              >
-                More like this
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-          </aside>
-        </div>
-
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
-          {[
-            {
-              Icon: Shield,
-              title: "Approved listing",
-              body: "Only approved products are visible on public pages.",
-            },
-            {
-              Icon: Truck,
-              title: "Seller managed",
-              body: "Stores control product details, stock, and fulfillment.",
-            },
-            {
-              Icon: BadgeCheck,
-              title: "Verified store",
-              body: "Seller approval is required before public visibility.",
-            },
-          ].map(({ Icon, title, body }) => (
-            <div
-              className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm"
-              key={title}
-            >
-              <Icon className="h-5 w-5 text-emerald-600" />
-              <h2 className="mt-4 text-sm font-extrabold text-stone-950">
-                {title}
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-stone-500">
-                {body}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-8">
-          <ProductReviewsPanel
-            productId={product.id}
-            productTitle={product.title}
-          />
-        </div>
-      </section>
-    </main>
-  );
-}
-
-async function getProductOrNotFound(slug: string) {
+const findProduct = cache(async (slug: string) => {
   try {
     return await getPublicProduct(slug);
-  } catch {
-    notFound();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      notFound();
+    }
+
+    throw error;
   }
+});
+
+export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
+  const product = await findProduct((await params).slug);
+
+  return { title: product.title, description: product.description.slice(0, 160) };
 }
 
-function formatMoney(cents: number, currency: string) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-  }).format(cents / 100);
+export default async function ProductPage({ params }: ProductPageProps) {
+  const product = await findProduct((await params).slug);
+  const [categories, sameStall] = await Promise.all([
+    getCategories().catch(() => []),
+    getPublicProducts({ storeSlug: product.store.slug, limit: 5 }).catch(() => null)
+  ]);
+  const { category, currency, priceCents, store, title } = product;
+  const mainCategoryId = categories.find(({ id }) => id === category.id)?.parentId;
+  const mainCategory = categories.find(({ id }) => id === mainCategoryId) ?? category;
+  const photos = product.images.length ? product.images : product.image ? [product.image] : [];
+  const more = sameStall?.items.filter(({ id }) => id !== product.id).slice(0, 4) ?? [];
+  const stallHref = `/products?storeSlug=${store.slug}`;
+
+  return (
+    <ShopFrame active={mainCategory.slug} categories={categories}>
+      <div className="page pb-24 lg:pb-0">
+        <nav aria-label="Breadcrumb" className="py-4 text-sm text-muted lg:py-[22px]">
+          <Link className="py-1 hover:underline" href="/">
+            Shop
+          </Link>
+          {" / "}
+          <Link className="py-1 hover:underline" href={`/products?categorySlug=${mainCategory.slug}`}>
+            {mainCategory.name}
+          </Link>
+          {mainCategory.id !== category.id ? (
+            <>
+              {" / "}
+              <Link className="py-1 hover:underline" href={`/products?categorySlug=${category.slug}`}>
+                {category.name}
+              </Link>
+            </>
+          ) : null}
+          {" / "}
+          <span>{title}</span>
+        </nav>
+
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:gap-14">
+          <div className="-mx-4 flex snap-x snap-mandatory gap-1 overflow-x-auto sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-3.5 sm:overflow-visible">
+            {photos.length ? (
+              photos.map((photo, index) => (
+                <Photo
+                  alt={photo.altText ?? title}
+                  className={`w-full flex-none snap-center ${index === 0 || (index === photos.length - 1 && photos.length % 2 === 0) ? "aspect-square sm:col-span-2 sm:aspect-[5/4]" : "aspect-square"}`}
+                  eager={index === 0}
+                  key={photo.id}
+                  src={photo.url}
+                />
+              ))
+            ) : (
+              <span className="flex aspect-square w-full items-center justify-center bg-linen text-muted sm:col-span-2 sm:aspect-[5/4]">
+                The stall hasn’t added a photo yet
+              </span>
+            )}
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-4">
+              <StallName className="font-medium" store={store} />
+              <Link className="link whitespace-nowrap text-sm" href={stallHref}>
+                Visit stall
+              </Link>
+            </div>
+            <h1 className="mt-4 break-words text-3xl lg:text-5xl">{title}</h1>
+            <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-1">
+              <p className="figure text-3xl">{formatMoney(priceCents, currency)}</p>
+              {product.reviewCount ? (
+                <p className="flex items-center gap-1.5">
+                  <Star size={16} />
+                  <span className="font-semibold">{product.averageRating.toFixed(1)}</span>
+                  <a className="ml-1 text-sm underline underline-offset-4" href="#reviews">
+                    {plural(product.reviewCount, "review")}
+                  </a>
+                </p>
+              ) : null}
+            </div>
+            <p className="mt-4 whitespace-pre-line break-words text-lg">{product.description}</p>
+
+            {product.variants.length ? (
+              <div className="mt-6">
+                <h2 className="font-sans text-base font-semibold tracking-normal">Comes in</h2>
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {product.variants.map((variant) => (
+                    <li
+                      className={`rounded border px-3.5 py-2.5 text-sm font-medium ${variant.stockQuantity > 0 ? "border-edge" : "border-dashed border-edge text-muted"}`}
+                      key={variant.id}
+                    >
+                      {variant.name}: {variant.value}
+                      {variant.stockQuantity > 0 ? null : ", sold out"}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <ProductPurchaseActions price={formatMoney(priceCents, currency)} productId={product.id} stockQuantity={product.stockQuantity} />
+
+            <div className="mt-5 grid gap-3 bg-linen px-5 py-[18px]">
+              <div className="flex gap-3">
+                <Truck size={24} />
+                <p>
+                  <strong className="font-semibold">Sent by {store.name}</strong>
+                  <span className="block text-sm text-muted">The stall packs your parcel. Follow it from your orders.</span>
+                </p>
+              </div>
+              <div className="flex gap-3">
+                <Card size={24} />
+                <p>
+                  <strong className="font-semibold">Pay once for every stall</strong>
+                  <span className="block text-sm text-muted">You pay on Stripe’s secure page. We never see your card number.</span>
+                </p>
+              </div>
+            </div>
+
+            {product.tags.length ? (
+              <p className="mt-5 text-sm text-muted">
+                See more:{" "}
+                {product.tags.map((tag, index) => (
+                  <span key={tag}>
+                    {index ? ", " : null}
+                    <Link className="text-ink underline underline-offset-4" href={`/products?q=${encodeURIComponent(tag)}`}>
+                      {tag}
+                    </Link>
+                  </span>
+                ))}
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="mt-14 scroll-mt-4 border-t border-line pt-10 lg:mt-[72px]" id="reviews">
+          <ProductReviewsPanel productId={product.id} productTitle={title} />
+        </div>
+
+        {more.length ? (
+          <section>
+            <div className="mb-6 mt-14 flex items-end justify-between gap-6 lg:mt-[72px]">
+              <h2 className="text-2xl sm:text-4xl">More from {store.name}</h2>
+              <Link className="link whitespace-nowrap text-sm sm:text-base" href={stallHref}>
+                Visit stall
+              </Link>
+            </div>
+            <ProductGrid products={more} />
+          </section>
+        ) : null}
+      </div>
+    </ShopFrame>
+  );
 }
