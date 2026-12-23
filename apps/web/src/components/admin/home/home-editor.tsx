@@ -22,6 +22,7 @@ import {
   uploadHomePhoto
 } from "@/lib/admin-home";
 import { formatDate, messageFrom } from "@/lib/format";
+import { readPhoto } from "@/lib/photo-file";
 
 /** Collections have no address until they are saved, so each one gets a key for as long as the editor is open. */
 type Form = Omit<HomeContent, "collections"> & { collections: (HomeCollectionContent & { key: string })[] };
@@ -117,7 +118,7 @@ export function HomeEditor() {
   }
 
   async function upload(file: File) {
-    const data = await readFile(file);
+    const data = await readPhoto(file);
     const photo = await uploadHomePhoto(token, data);
     setPhotos((current) => [photo, ...current]);
 
@@ -316,13 +317,4 @@ function useLeaveWarning(isActive: boolean) {
       document.removeEventListener("click", onClick, true);
     };
   }, [isActive]);
-}
-
-function readFile(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("We couldn’t read that photo. Try another one."));
-    reader.readAsDataURL(file);
-  });
 }

@@ -5,8 +5,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Photo } from "@/components/ui/photo";
 import { Notice } from "@/components/ui/states";
-import { MOST_PHOTO_BYTES, UploadedPhoto } from "@/lib/admin-home";
+import type { UploadedPhoto } from "@/lib/admin-home";
 import { messageFrom } from "@/lib/format";
+import { MOST_PHOTO_BYTES, PHOTO_TYPES } from "@/lib/photo-file";
 
 type Value = { photoId: string | null; photoAlt: string };
 
@@ -75,7 +76,7 @@ export function PhotoField({
               Upload a photo
             </label>
             <input
-              accept="image/png,image/jpeg,image/webp,image/gif"
+              accept={PHOTO_TYPES}
               className="field h-auto py-2 file:mr-4 file:h-8 file:cursor-pointer file:rounded file:border-0 file:bg-linen file:px-3 file:font-semibold file:text-ink"
               disabled={isUploading}
               id={uploadId}
