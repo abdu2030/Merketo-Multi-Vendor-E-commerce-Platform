@@ -21,6 +21,7 @@ export type ProductVariant = {
   id: string;
   /** One for each of the product's option names, in the same order. */
   optionValues: string[];
+  imageId: string | null;
   priceCents: number;
   stockQuantity: number;
 };
@@ -57,9 +58,9 @@ export type SellerProductInput = {
   stockQuantity: number;
   status?: ProductStatus;
   tags?: string[];
-  /** Send both of these together. Leave out a stock number to keep it as it is. */
+  /** Send both of these together. Leave out a stock number or a photo to keep it as it is. */
   optionNames?: string[];
-  variants?: Array<{ optionValues: string[]; priceCents: number; stockQuantity?: number }>;
+  variants?: Array<{ optionValues: string[]; imageId?: string | null; priceCents: number; stockQuantity?: number }>;
 };
 
 export type ProductImageUploadInput = {

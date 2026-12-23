@@ -273,14 +273,15 @@ model Product {
 }
 
 model ProductImage {
-  id        String   @id @default(cuid())
+  id        String           @id @default(cuid())
   productId String
   url       String
   publicId  String?
   altText   String?
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sortOrder Int              @default(0)
+  createdAt DateTime         @default(now())
+  product   Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variants  ProductVariant[]
 
   @@index([productId])
   @@map("product_images")
@@ -293,6 +294,8 @@ model ProductVariant {
   optionValues    String[]       @default([])
   sortOrder       Int            @default(0)
   sku             String?
+  /// The photo of this variant. Without one, the product's first photo is used.
+  imageId         String?
   /// Added to the product's price, which is the price of its cheapest variant.
   priceDeltaCents Int            @default(0)
   stockQuantity   Int            @default(0)
@@ -302,11 +305,13 @@ model ProductVariant {
   inventoryLogs   InventoryLog[]
   cartItems       CartItem[]
   orderItems      OrderItem[]
+  image           ProductImage?  @relation(fields: [imageId], references: [id], onDelete: SetNull)
   /// Replaced by optionValues. Kept so that the API version before options still works. Drop them later.
   name            String         @default("")
   value           String         @default("")
 
   @@index([productId])
+  @@index([imageId])
   @@map("product_variants")
 }
 

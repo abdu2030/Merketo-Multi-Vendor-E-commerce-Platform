@@ -1,24 +1,43 @@
 "use client";
 
 import { Field } from "@/components/ui/field";
+import { Photo } from "@/components/ui/photo";
 import { listValues } from "@/lib/options";
 import type { SellerProduct, SellerProductInput } from "@/lib/seller-products";
 
 const MOST_OPTIONS = 2;
 const MOST_CHOICES = 100;
 
-/** The options as typed. Prices and stock are kept by choice, so they survive changes to the lists. */
+/** Starts the id of a photo that hasn’t been uploaded yet. */
+export const NEW_PHOTO = "new-";
+
+/** The options as typed. Prices, stock and photos are kept by choice, so they survive changes to the lists. */
 export type OptionsForm = {
   options: Array<{ name: string; values: string }>;
   prices: Record<string, string>;
   stock: Record<string, string>;
+  /** A photo's id for each value of the first option, such as each colour. */
+  photos: Record<string, string>;
 };
 
-export const noOptions: OptionsForm = { options: [], prices: {}, stock: {} };
+export type ChoosablePhoto = { id: string; url: string };
 
-export function OptionEditor({ form, onChange, usualPrice }: { form: OptionsForm; onChange: (form: OptionsForm) => void; usualPrice: string }) {
+export const noOptions: OptionsForm = { options: [], prices: {}, stock: {}, photos: {} };
+
+export function OptionEditor({
+  form,
+  onChange,
+  photos,
+  usualPrice
+}: {
+  form: OptionsForm;
+  onChange: (form: OptionsForm) => void;
+  photos: ChoosablePhoto[];
+  usualPrice: string;
+}) {
   const { options, prices, stock } = form;
   const choices = listChoices(form);
+  const pictured = photos.length > 1 && choices.length ? splitValues(options[0].values) : [];
   const setOption = (index: number, change: Partial<OptionsForm["options"][number]>) =>
     onChange({ ...form, options: options.map((option, at) => (at === index ? { ...option, ...change } : option)) });
 
@@ -110,6 +129,39 @@ export function OptionEditor({ form, onChange, usualPrice }: { form: OptionsForm
           </tbody>
         </table>
       ) : null}
+      {pictured.length ? (
+        <div className="mt-5">
+          <p className="text-sm font-medium">Photo for each {options[0].name.trim().toLowerCase() || "choice"} (optional)</p>
+          <p className="mt-1 text-sm text-muted">Shoppers see it when they choose. Without one, they see your first photo.</p>
+          {pictured.map((value) => {
+            const key = toKey([value]);
+
+            return (
+              <fieldset className="mt-3 flex flex-wrap items-center gap-1.5" key={key}>
+                <legend className="mb-1 break-words font-medium sm:float-left sm:mb-0 sm:mr-3 sm:w-24">{value}</legend>
+                {photos.map(({ id, url }, index) => (
+                  <label className="photo-choice" key={id}>
+                    <input
+                      aria-label={`Photo ${index + 1}`}
+                      checked={form.photos[key] === id}
+                      className="sr-only"
+                      name={`photo-${key}`}
+                      onChange={() => onChange({ ...form, photos: { ...form.photos, [key]: id } })}
+                      type="radio"
+                    />
+                    <Photo alt="" className="h-14 w-14" src={url} />
+                  </label>
+                ))}
+                {form.photos[key] ? (
+                  <button className="link ml-2 text-sm" onClick={() => onChange({ ...form, photos: { ...form.photos, [key]: "" } })} type="button">
+                    Clear<span className="sr-only"> the photo for {value}</span>
+                  </button>
+                ) : null}
+              </fieldset>
+            );
+          })}
+        </div>
+      ) : null}
     </fieldset>
   );
 }
@@ -121,7 +173,8 @@ export function readOptionsForm({ optionNames, priceCents, variants = [] }: Sell
   return {
     options: (optionNames ?? []).map((name, index) => ({ name, values: listValues(variants, index).join(", ") })),
     prices: byChoice((variant) => (variant.priceCents === priceCents ? "" : (variant.priceCents / 100).toFixed(2))),
-    stock: byChoice(({ stockQuantity }) => String(stockQuantity))
+    stock: byChoice(({ stockQuantity }) => String(stockQuantity)),
+    photos: Object.fromEntries(variants.map(({ imageId, optionValues }) => [toKey([optionValues[0]]), imageId ?? ""]))
   };
 }
 
@@ -161,9 +214,12 @@ export function toOptionsInput(form: OptionsForm, usualPriceCents: number, saved
     variants: listChoices(form).map((optionValues) => {
       const key = toKey(optionValues);
       const stock = form.stock[key]?.trim() || "0";
+      const photo = form.photos[toKey([optionValues[0]])];
 
       return {
         optionValues,
+        // A new photo has no id until it has been uploaded, and that comes after saving the product.
+        imageId: photo?.startsWith(NEW_PHOTO) ? undefined : photo || null,
         priceCents: form.prices[key]?.trim() ? Math.round(Number(form.prices[key]) * 100) : usualPriceCents,
         stockQuantity: stock === savedStock[key] ? undefined : Number(stock)
       };

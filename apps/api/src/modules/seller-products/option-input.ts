@@ -13,7 +13,7 @@ export function readOptions({ optionNames: names, variants: sent }: OptionsInput
   const variants = (sent ?? []).map((variant) => ({
     ...variant,
     optionValues: variant.optionValues.map((value) => value.trim()),
-    sku: variant.sku?.trim() || null
+    sku: typeof variant.sku === "undefined" ? undefined : variant.sku.trim() || null
   }));
 
   if (Boolean(optionNames.length) !== Boolean(variants.length) || optionNames.some((name) => !name)) {

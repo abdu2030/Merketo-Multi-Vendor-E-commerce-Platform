@@ -2,14 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { OptionPicker, ProductChoice, ProductPrice } from "@/components/products/product-choice";
+import { OptionPicker, ProductChoice, ProductPhotos, ProductPrice } from "@/components/products/product-choice";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
 import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
 import { ProductGrid } from "@/components/shop/product-card";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { StallName } from "@/components/ui/awning";
 import { Card, Star, Truck } from "@/components/ui/icons";
-import { Photo } from "@/components/ui/photo";
 import { ApiError } from "@/lib/api";
 import { getCategories } from "@/lib/categories";
 import { plural } from "@/lib/format";
@@ -75,26 +74,13 @@ export default async function ProductPage({ params }: ProductPageProps) {
           <span>{title}</span>
         </nav>
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:gap-14">
-          <div className="-mx-4 flex snap-x snap-mandatory gap-1 overflow-x-auto sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-3.5 sm:overflow-visible">
-            {photos.length ? (
-              photos.map((photo, index) => (
-                <Photo
-                  alt={photo.altText ?? title}
-                  className={`w-full flex-none snap-center ${index === 0 || (index === photos.length - 1 && photos.length % 2 === 0) ? "aspect-square sm:col-span-2 sm:aspect-[5/4]" : "aspect-square"}`}
-                  eager={index === 0}
-                  key={photo.id}
-                  src={photo.url}
-                />
-              ))
-            ) : (
-              <span className="flex aspect-square w-full items-center justify-center bg-linen text-muted sm:col-span-2 sm:aspect-[5/4]">
-                The stall hasn’t added a photo yet
-              </span>
-            )}
-          </div>
+        <ProductChoice
+          className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:gap-14"
+          product={{ currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, variants }}
+        >
+          <ProductPhotos photos={photos} title={title} />
 
-          <ProductChoice product={{ currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, variants }}>
+          <div>
             <div className="flex items-center justify-between gap-4">
               <StallName className="font-medium" store={store} />
               <Link className="link whitespace-nowrap text-sm" href={stallHref}>
@@ -149,8 +135,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
                 ))}
               </p>
             ) : null}
-          </ProductChoice>
-        </div>
+          </div>
+        </ProductChoice>
 
         <div className="mt-14 scroll-mt-4 border-t border-line pt-10 lg:mt-[72px]" id="reviews">
           <ProductReviewsPanel productId={id} productTitle={title} />
