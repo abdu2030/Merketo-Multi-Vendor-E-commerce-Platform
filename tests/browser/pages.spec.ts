@@ -119,6 +119,7 @@ test("every page a buyer can open follows the design", async ({ page }) => {
   await look(page, "/dashboard/orders", "Your orders");
   await look(page, "/dashboard/orders/" + orderId, /./);
   await look(page, "/dashboard/notifications", "Notifications");
+  await look(page, "/dashboard/following", "Stalls you follow");
   await look(page, "/dashboard/profile", "Your details");
   await look(page, "/dashboard/seller/apply", "Open a stall");
   await look(page, "/dashboard/seller/status", "We’re reading your application");

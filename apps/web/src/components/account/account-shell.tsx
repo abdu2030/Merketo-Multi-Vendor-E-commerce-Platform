@@ -72,7 +72,7 @@ function linksFor(role: AuthUser["role"] | undefined, unread: number): AccountLi
     links.push({ count: unread, href: "/dashboard/notifications", label: "Notifications" });
   }
 
-  links.push({ href: "/dashboard/profile", label: "Your details" });
+  links.push({ href: "/dashboard/following", label: "Stalls you follow" }, { href: "/dashboard/profile", label: "Your details" });
 
   if (role === "SELLER") {
     links.push({ href: "/dashboard/seller", label: "Your stall" });

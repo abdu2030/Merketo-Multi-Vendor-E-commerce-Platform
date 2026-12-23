@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { StallReviews } from "@/components/reviews/stall-reviews";
+import { FollowButton } from "@/components/shop/follow-button";
 import { PageLinks } from "@/components/shop/page-links";
 import { ProductGrid } from "@/components/shop/product-card";
 import { ShopFrame } from "@/components/shop/shop-frame";
@@ -136,12 +137,13 @@ export default async function StallPage({ params, searchParams }: Props) {
   );
 }
 
-function StallHeader({ stall: { averageRating, description, name, photoUrl, reviewCount } }: { stall: StallDetail }) {
+function StallHeader({ stall: { averageRating, description, id, name, photoUrl, reviewCount } }: { stall: StallDetail }) {
   return (
     <header className={`grid gap-8 pt-7 lg:gap-14 lg:pt-5 ${photoUrl ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,640px)]" : ""}`}>
       <div className="lg:pt-8">
         <h1 className="break-words text-5xl lg:text-7xl">{name}</h1>
         <p className="mt-4 max-w-xl whitespace-pre-line break-words text-lg">{description}</p>
+        <FollowButton key={id} stallId={id} />
         <dl className="mt-8 flex flex-wrap gap-x-12 gap-y-5">
           {reviewCount ? <Fact label={reviewCount === 1 ? "from 1 review" : `from ${plural(reviewCount, "review")}`} value={averageRating.toFixed(1)} /> : null}
           <Fact label="to return" value={`${RETURN_DAYS} days`} />
