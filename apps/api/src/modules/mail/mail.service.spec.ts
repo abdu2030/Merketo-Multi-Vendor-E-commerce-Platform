@@ -26,6 +26,30 @@ describe("MailService SMTP security", () => {
     expect(sendMail).not.toHaveBeenCalled();
   });
 
+  it("sends someone without an account to their order, never to a dashboard", async () => {
+    const { service, sendMail } = createMailService();
+    const order = { to: "visitor@example.com", recipientName: "Vera", orderId: "order_1", orderNumber: "ORD-1" };
+    const sent = async (job: Parameters<MailService["sendQueuedEmail"]>[0]) => {
+      await service.sendQueuedEmail(job);
+      const { html, text } = sendMail.mock.lastCall[0];
+
+      return html + text;
+    };
+    const confirmation = { ...order, kind: "order-confirmation", itemCount: 1, totalCents: 1250, currency: "USD" } as const;
+    const update = { ...order, kind: "shipping-update", productTitle: "Mug", status: "SHIPPED" } as const;
+    const refund = { ...order, kind: "notification", title: "Your payment was refunded", message: "It takes a few days." } as const;
+
+    for (const email of [await sent({ ...confirmation, linkKey: "secret-key" }), await sent({ ...update, linkKey: "secret-key" })]) {
+      expect(email).toContain("https://marketo.example/orders/secret-key");
+      expect(email).not.toMatch(/dashboard|you have a Velabro account/);
+    }
+
+    expect(await sent({ ...refund, forVisitor: true })).not.toMatch(/dashboard|you have a Velabro account/);
+    expect(await sent(confirmation)).toContain("https://marketo.example/dashboard/orders/order_1");
+    expect(await sent(update)).toContain("https://marketo.example/dashboard/orders/order_1");
+    expect(await sent(refund)).toContain("https://marketo.example/dashboard");
+  });
+
   it("does not include SMTP provider errors or credentials in logs", async () => {
     const { service, sendMail, logger } = createMailService();
 

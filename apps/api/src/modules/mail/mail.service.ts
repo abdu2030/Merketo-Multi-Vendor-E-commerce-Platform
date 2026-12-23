@@ -80,7 +80,8 @@ export class MailService implements OnModuleDestroy {
           recipientName: job.recipientName,
           title: job.title,
           message: job.message,
-          dashboardUrl: `${this.frontendUrl}/dashboard`
+          dashboardUrl: `${this.frontendUrl}/dashboard`,
+          visitorUrl: job.forVisitor ? this.frontendUrl : undefined
         });
       case "password-reset":
         return renderPasswordResetEmail({
@@ -110,7 +111,8 @@ export class MailService implements OnModuleDestroy {
           itemCount: job.itemCount,
           totalCents: job.totalCents,
           currency: job.currency,
-          orderUrl: `${this.frontendUrl}/dashboard/orders/${job.orderId}`
+          orderUrl: this.buyerOrderUrl(job),
+          forVisitor: Boolean(job.linkKey)
         });
       case "seller-new-order":
         return renderSellerNewOrderEmail({
@@ -130,7 +132,8 @@ export class MailService implements OnModuleDestroy {
           productTitle: job.productTitle,
           status: job.status,
           trackingNumber: job.trackingNumber,
-          orderUrl: `${this.frontendUrl}/dashboard/orders/${job.orderId}`
+          orderUrl: this.buyerOrderUrl(job),
+          forVisitor: Boolean(job.linkKey)
         });
       case "back-in-stock":
         return renderBackInStockEmail({
@@ -140,6 +143,10 @@ export class MailService implements OnModuleDestroy {
           productUrl: `${this.frontendUrl}/products/${encodeURIComponent(job.productSlug)}`
         });
     }
+  }
+
+  private buyerOrderUrl({ linkKey, orderId }: { linkKey?: string; orderId: string }) {
+    return linkKey ? `${this.frontendUrl}/orders/${linkKey}` : `${this.frontendUrl}/dashboard/orders/${orderId}`;
   }
 
   private async send(
