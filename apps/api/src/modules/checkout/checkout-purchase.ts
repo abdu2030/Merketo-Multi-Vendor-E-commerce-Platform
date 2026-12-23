@@ -14,12 +14,16 @@ export type PurchasedItem = StockItem & {
   unitPriceCents: number;
 };
 
+/** What we know about someone who pays without an account. */
+export type VisitorContact = { email: string; fullName: string };
+
 /** Exactly what a buyer agreed to pay for. Orders are built from this, never from the live cart. */
 export type CheckoutSnapshot = {
   cartId: string;
   currency: string;
   items: PurchasedItem[];
   shippingAddress: Prisma.InputJsonObject;
+  contact?: VisitorContact;
 };
 
 export function readCheckoutSnapshot(value: Prisma.JsonValue): CheckoutSnapshot | null {

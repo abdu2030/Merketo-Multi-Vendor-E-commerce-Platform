@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { OrderStatus } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
+import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { returnStock } from "../products/product-stock";
 import { UpdateAdminOrderStatusDto } from "./dto/update-admin-order-status.dto";
@@ -144,6 +145,7 @@ const adminOrderListSelect = {
   totalCents: true,
   placedAt: true,
   createdAt: true,
+  ...contactSelect,
   buyer: {
     select: {
       id: true,
@@ -225,7 +227,9 @@ type AdminOrderListRecord = {
   totalCents: number;
   placedAt: Date;
   createdAt: Date;
-  buyer: { id: string; fullName: string; email: string; phone: string | null };
+  contactName: string | null;
+  contactEmail: string | null;
+  buyer: { id: string; fullName: string; email: string; phone: string | null } | null;
   _count: { items: number };
   payment: {
     id: string;
@@ -274,7 +278,7 @@ function formatAdminOrderListItem(order: AdminOrderListRecord) {
     totals: formatTotals(order),
     placedAt: order.placedAt,
     createdAt: order.createdAt,
-    buyer: order.buyer,
+    buyer: buyerOf(order),
     itemCount: order._count.items,
     payment: order.payment
   };

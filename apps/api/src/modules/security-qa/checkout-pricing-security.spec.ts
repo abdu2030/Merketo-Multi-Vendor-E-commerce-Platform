@@ -107,6 +107,7 @@ describe("Checkout and pricing security", () => {
     const tx = {
       product: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       productVariant: { count: jest.fn().mockResolvedValue(0) },
+      cart: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       payment: { create: jest.fn() }
     };
     const prisma = {
@@ -247,6 +248,7 @@ function createCheckoutService(prisma: Record<string, unknown>, stripeCreate = j
 function buildCheckoutCart({ priceCents, quantity }: { priceCents: number; quantity: number }) {
   return {
     id: "cart_1",
+    userId: "buyer_1",
     user: { email: "buyer@example.com" },
     items: [
       {
