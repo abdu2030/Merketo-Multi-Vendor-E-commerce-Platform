@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
   poweredByHeader: false,
+  // Link previews in chat apps only read the top of a page, so always put the title, words and photo there.
+  htmlLimitedBots: /.*/,
   // Keep "next dev" from writing an AGENTS.md file into the repository.
   agentRules: false,
   experimental: { agentUpgrade: false },

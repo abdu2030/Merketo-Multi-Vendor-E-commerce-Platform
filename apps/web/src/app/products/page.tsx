@@ -12,11 +12,11 @@ import { Empty } from "@/components/ui/states";
 import { Category, getCategories } from "@/lib/categories";
 import { plural } from "@/lib/format";
 import { getPublicProducts } from "@/lib/public-products";
+import { describePage, unlisted } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
-export const metadata: Metadata = { title: "Shop" };
 
 type Params = Record<string, string | string[] | undefined>;
 
@@ -29,15 +29,24 @@ const usualSortOptions = [
   { value: "price_desc", label: "Highest price" }
 ];
 
-export default async function ProductsPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const params = await searchParams;
-  const storeSlug = read(params.storeSlug);
+type Props = { searchParams: Promise<Params> };
 
-  if (storeSlug) {
-    // Stalls used to live here, and people may have shared or saved the address.
-    redirect(`/stalls/${encodeURIComponent(storeSlug)}`);
-  }
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const { category, page, products, search, title } = await loadList(await searchParams);
+  const query = new URLSearchParams({ ...(category ? { categorySlug: category.slug } : {}), ...(page > 1 ? { page: String(page) } : {}) });
+  const isEmpty = products?.items.length === 0;
+  const preview = describePage({
+    title: page > 1 ? `${title}, page ${page}` : title,
+    description: category?.description || `${title} from independent stalls. Fill one cart from as many as you like and pay once.`,
+    path: query.size ? `/products?${query}` : "/products",
+    photo: products?.items[0]?.image?.url
+  });
 
+  return search || isEmpty ? { ...preview, robots: unlisted } : preview;
+}
+
+/** The page and its preview both ask for this. Next.js sends the same request only once while it makes a page. */
+async function loadList(params: Params) {
   const search = read(params.q).trim();
   const categorySlug = read(params.categorySlug);
   const minPrice = read(params.minPrice);
@@ -49,6 +58,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const sortOptions = search ? [bestMatch, ...usualSortOptions] : usualSortOptions;
   const sort = sortOptions.some(({ value }) => value === read(params.sort)) ? read(params.sort) : sortOptions[0].value;
 
+  const page = Math.max(1, Math.floor(Number(read(params.page))) || 1);
   const [productsResult, categoriesResult] = await Promise.allSettled([
     getPublicProducts({
       q: search || undefined,
@@ -61,7 +71,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       sizes,
       withChoices: true,
       sort,
-      page: Math.max(1, Math.floor(Number(read(params.page))) || 1),
+      page,
       limit: 12
     }),
     getCategories()
@@ -69,8 +79,24 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const products = productsResult.status === "fulfilled" ? productsResult.value : null;
   const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : [];
   const category = categories.find(({ slug }) => slug === categorySlug);
-  const mainCategory = category?.parentId ? categories.find(({ id }) => id === category.parentId) : category;
   const correctedSearch = products?.meta.correctedSearch;
+  const title = category?.name || (search ? `Results for “${correctedSearch ?? search}”` : params.sort === "newest" ? "New in" : "Everything");
+
+  return { categories, category, colours, correctedSearch, inStock, maxPrice, minPrice, page, products, search, sizes, sort, sortOptions, stalls, title };
+}
+
+export default async function ProductsPage({ searchParams }: Props) {
+  const params = await searchParams;
+  const storeSlug = read(params.storeSlug);
+
+  if (storeSlug) {
+    // Stalls used to live here, and people may have shared or saved the address.
+    redirect(`/stalls/${encodeURIComponent(storeSlug)}`);
+  }
+
+  const { categories, category, colours, correctedSearch, inStock, maxPrice, minPrice, products, search, sizes, sort, sortOptions, stalls, title } =
+    await loadList(params);
+  const mainCategory = category?.parentId ? categories.find(({ id }) => id === category.parentId) : category;
   const choices = products?.choices ?? { stalls: [], colours: [], sizes: [] };
   const filters = [
     ...stalls.map((slug) => ({ label: choices.stalls.find((stall) => stall.slug === slug)?.name ?? slug, without: [`stall=${slug}`] })),
@@ -80,7 +106,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     maxPrice && { label: `Up to $${maxPrice}`, without: ["maxPrice"] },
     inStock && { label: "In stock", without: ["inStock"] }
   ].filter((filter) => typeof filter === "object");
-  const title = category?.name || (search ? `Results for “${correctedSearch ?? search}”` : params.sort === "newest" ? "New in" : "Everything");
   const active = search ? undefined : (mainCategory?.slug ?? (params.sort === "newest" ? "new" : maxPrice === "50" ? "gifts" : undefined));
 
   return (

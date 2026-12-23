@@ -91,6 +91,12 @@ copy apps\web\.env.production.example apps\web\.env.production
 
 Next.js embeds `NEXT_PUBLIC_*` values at build time, so rebuild the web app after changing staging or production API URLs.
 
+Search engines and shared links need the site's own address. On Vercel it is set by itself, as long as access to system environment variables is on in the project's settings. Anywhere else, set it for the build and for the running app:
+
+```text
+SITE_URL=https://your-shop.example.com
+```
+
 ## Cloudinary Uploads
 
 Product images, store logos, and store banners use signed Cloudinary uploads from the API. Add these values to `apps/api/.env`:

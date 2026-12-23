@@ -15,6 +15,7 @@ import { RETURN_DAYS } from "@/lib/brand";
 import { getCategories } from "@/lib/categories";
 import { formatDate, plural } from "@/lib/format";
 import { getPublicProducts } from "@/lib/public-products";
+import { describePage } from "@/lib/site";
 import { getStall, getStallReviews, StallDetail } from "@/lib/stalls";
 
 export const dynamic = "force-dynamic";
@@ -30,9 +31,10 @@ const PIECES_ON_A_PAGE = 12;
 const findStall = cache(async (slug: string) => (await getStall(slug)) ?? notFound());
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { description, name } = await findStall((await params).slug);
+  const { description, name, photoUrl, slug } = await findStall((await params).slug);
+  const latest = photoUrl ? null : await getPublicProducts({ storeSlug: slug, sort: "newest", page: 1, limit: PIECES_ON_A_PAGE }).catch(() => null);
 
-  return { title: name, description: description.slice(0, 160) };
+  return describePage({ title: name, description, path: `/stalls/${slug}`, photo: photoUrl ?? latest?.items[0]?.image?.url });
 }
 
 export default async function StallPage({ params, searchParams }: Props) {
