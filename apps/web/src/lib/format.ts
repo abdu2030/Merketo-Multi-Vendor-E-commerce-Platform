@@ -1,0 +1,32 @@
+import { ApiError } from "@/lib/api";
+
+export function formatMoney(cents: number, currency: string) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
+}
+
+export function formatCount(value: number) {
+  return new Intl.NumberFormat("en-US").format(value);
+}
+
+/** 22 Dec 2026 */
+export function formatDate(value: string) {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
+}
+
+/** 22 Dec, 14:05 */
+export function formatDateTime(value: string) {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(
+    new Date(value)
+  );
+}
+
+export function plural(count: number, one: string, many = `${one}s`) {
+  return `${formatCount(count)} ${count === 1 ? one : many}`;
+}
+
+/** What the API said went wrong. When the API itself broke, it only says “Internal server error”, so use our words. */
+export function messageFrom(error: unknown, fallback: string) {
+  const isOurFault = error instanceof ApiError && error.status >= 500;
+
+  return error instanceof Error && !isOurFault ? error.message : fallback;
+}
