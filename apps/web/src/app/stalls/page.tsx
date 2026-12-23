@@ -5,15 +5,27 @@ import { ShopFrame } from "@/components/shop/shop-frame";
 import { StallGrid } from "@/components/shop/stall-card";
 import { Empty } from "@/components/ui/states";
 import { getCategories } from "@/lib/categories";
+import { describePage } from "@/lib/site";
 import { getStalls } from "@/lib/stalls";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
-export const metadata: Metadata = { title: "Stalls", description: "Every independent stall in the marketplace, and what it sells." };
 
-export default async function StallsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
-  const page = Math.max(1, Math.floor(Number((await searchParams).page)) || 1);
+type Props = { searchParams: Promise<{ page?: string | string[] }> };
+
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const page = await readPage(searchParams);
+
+  return describePage({
+    title: page > 1 ? `Stalls, page ${page}` : "Stalls",
+    description: "Every independent stall in the marketplace, and what it sells.",
+    path: page > 1 ? `/stalls?page=${page}` : "/stalls"
+  });
+}
+
+export default async function StallsPage({ searchParams }: Props) {
+  const page = await readPage(searchParams);
   const [stalls, categories] = await Promise.all([getStalls(page).catch(() => null), getCategories().catch(() => undefined)]);
 
   return (
@@ -43,4 +55,8 @@ export default async function StallsPage({ searchParams }: { searchParams: Promi
       </div>
     </ShopFrame>
   );
+}
+
+async function readPage(searchParams: Props["searchParams"]) {
+  return Math.max(1, Math.floor(Number((await searchParams).page)) || 1);
 }

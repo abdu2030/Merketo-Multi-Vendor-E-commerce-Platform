@@ -5,6 +5,7 @@ import { CollectionView } from "@/components/home/collection";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { getCategories } from "@/lib/categories";
 import { getCollection } from "@/lib/home-page";
+import { describePage } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -18,7 +19,13 @@ const findCollection = cache(getCollection);
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const collection = await findCollection((await params).slug).catch(() => null);
 
-  return { title: collection?.title ?? "Collection", description: collection?.text || undefined };
+  if (!collection) {
+    return { title: "Collection" };
+  }
+
+  const { photo, products, slug, text, title } = collection;
+
+  return describePage({ title, description: text, path: `/collections/${slug}`, photo: photo?.url ?? products[0]?.image?.url });
 }
 
 export default async function CollectionPage({ params }: Props) {

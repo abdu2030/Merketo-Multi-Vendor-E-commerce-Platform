@@ -3,6 +3,7 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { OptionPicker, ProductChoice, ProductPhotos, ProductPrice } from "@/components/products/product-choice";
+import { ProductData } from "@/components/products/product-data";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
 import { RecentlyViewed } from "@/components/products/recently-viewed";
 import { SaveButton } from "@/components/saved/save-button";
@@ -13,8 +14,9 @@ import { StallName } from "@/components/ui/awning";
 import { Card, Star, Truck } from "@/components/ui/icons";
 import { orNull } from "@/lib/api";
 import { getCategories } from "@/lib/categories";
-import { plural } from "@/lib/format";
+import { formatMoney, plural } from "@/lib/format";
 import { getPublicProduct, getPublicProducts, type PublicProduct } from "@/lib/public-products";
+import { describePage } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -27,9 +29,10 @@ type ProductPageProps = { params: Promise<{ slug: string }> };
 const findProduct = cache(async (slug: string) => (await orNull(getPublicProduct(slug))) ?? notFound());
 
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
-  const product = await findProduct((await params).slug);
+  const { currency, description, hasSeveralPrices, image, priceCents, slug, store, title } = await findProduct((await params).slug);
+  const price = `${hasSeveralPrices ? "From " : ""}${formatMoney(priceCents, currency)}`;
 
-  return { title: product.title, description: product.description.slice(0, 160) };
+  return describePage({ title, description: `${price} at ${store.name}. ${description}`, path: `/products/${slug}`, photo: image?.url });
 }
 
 export default async function ProductPage({ params }: ProductPageProps) {
@@ -52,6 +55,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
   return (
     <ShopFrame active={mainCategory.slug} categories={categories}>
+      <ProductData product={product} />
       <div className="page pb-24 lg:pb-0">
         <nav aria-label="Breadcrumb" className="py-4 text-sm text-muted lg:py-[22px]">
           <Link className="py-1 hover:underline" href="/">
