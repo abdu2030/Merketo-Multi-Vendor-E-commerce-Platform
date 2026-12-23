@@ -82,3 +82,22 @@ test("categories, stalls and the home page have their own previews, and filters 
   expect((await request.get(usual)).headers()["content-type"]).toBe("image/jpeg");
   expect((await preview(request, "/products/shut-cup-" + run)).status).toBe(404);
 });
+
+test("the sitemap lists what shoppers can open, and private pages ask not to be listed", async ({ request }) => {
+  const response = await request.get(web + "/sitemap.xml");
+  expect(response.headers()["content-type"]).toContain("application/xml");
+  const xml = await response.text();
+  const found = [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => address).filter((address) => address.includes(run)).map((address) => address.slice(web.length).replace("-" + run, ""));
+  expect(found).toHaveLength(17);
+  expect(found).toEqual(expect.arrayContaining(["/products?categorySlug=cups", "/stalls/kiln", "/stalls/plain", "/products/tumbler", "/products/plain-cup"]));
+  expect(found.join()).not.toMatch(/shut|draft|empty/);
+  expect(xml).toMatch(new RegExp(`/products/tumbler-${run}</loc>\\s*<lastmod>\\d{4}-\\d\\d-\\d\\dT`));
+  for (const path of ["/", "/products", "/stalls"]) expect(xml).toContain(`<loc>${web + path}</loc>`);
+
+  const robots = await (await request.get(web + "/robots.txt")).text();
+  expect(robots).toContain("Sitemap: " + web + "/sitemap.xml");
+  expect(robots).toContain("Disallow: /*?*colour=");
+  expect(robots).not.toMatch(/Disallow: \/(\s|$|dashboard|products)/);
+
+  for (const path of ["/cart", "/checkout", "/checkout/success", "/saved", "/dashboard", "/dashboard/orders", "/dashboard/admin", "/password-reset", "/verify-email"]) expect([path, (await preview(request, path)).robots]).toEqual([path, "noindex"]);
+});
