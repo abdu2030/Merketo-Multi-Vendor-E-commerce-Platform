@@ -4,20 +4,23 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { OptionPicker, ProductChoice, ProductPhotos, ProductPrice } from "@/components/products/product-choice";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
+import { RecentlyViewed } from "@/components/products/recently-viewed";
 import { SaveButton } from "@/components/saved/save-button";
 import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
-import { ProductGrid } from "@/components/shop/product-card";
+import { ProductRow } from "@/components/shop/product-row";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { StallName } from "@/components/ui/awning";
 import { Card, Star, Truck } from "@/components/ui/icons";
 import { orNull } from "@/lib/api";
 import { getCategories } from "@/lib/categories";
 import { plural } from "@/lib/format";
-import { getPublicProduct, getPublicProducts } from "@/lib/public-products";
+import { getPublicProduct, getPublicProducts, type PublicProduct } from "@/lib/public-products";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
+
+const MORE_FROM_STALL = 4;
 
 type ProductPageProps = { params: Promise<{ slug: string }> };
 
@@ -33,13 +36,18 @@ export default async function ProductPage({ params }: ProductPageProps) {
   const product = await findProduct((await params).slug);
   const [categories, sameStall] = await Promise.all([
     getCategories().catch(() => []),
-    getPublicProducts({ storeSlug: product.store.slug, limit: 5 }).catch(() => null)
+    getPublicProducts({ storeSlug: product.store.slug, inStock: true, limit: 24 }).catch(() => null)
   ]);
   const { category, currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, store, title, variants } = product;
   const mainCategoryId = categories.find(({ id }) => id === category.id)?.parentId;
   const mainCategory = categories.find(({ id }) => id === mainCategoryId) ?? category;
   const photos = product.images.length ? product.images : product.image ? [product.image] : [];
-  const more = sameStall?.items.filter((other) => other.id !== id).slice(0, 4) ?? [];
+  const isSameKind = (other: PublicProduct) => Number(other.category.id === category.id);
+  // The same kind of thing first, and the latest first within that.
+  const more = (sameStall?.items ?? [])
+    .filter((other) => other.id !== id)
+    .sort((a, b) => isSameKind(b) - isSameKind(a))
+    .slice(0, MORE_FROM_STALL);
   const stallHref = `/stalls/${store.slug}`;
 
   return (
@@ -137,16 +145,17 @@ export default async function ProductPage({ params }: ProductPageProps) {
         </div>
 
         {more.length ? (
-          <section>
-            <div className="mb-6 mt-14 flex items-end justify-between gap-6 lg:mt-[72px]">
-              <h2 className="text-2xl sm:text-4xl">More from {store.name}</h2>
+          <ProductRow
+            action={
               <Link className="link whitespace-nowrap text-sm sm:text-base" href={stallHref}>
                 Visit stall
               </Link>
-            </div>
-            <ProductGrid products={more} />
-          </section>
+            }
+            products={more}
+            title={`More from ${store.name}`}
+          />
         ) : null}
+        <RecentlyViewed key={id} productId={id} />
       </div>
     </ShopFrame>
   );

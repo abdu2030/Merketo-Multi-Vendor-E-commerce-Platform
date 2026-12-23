@@ -8,7 +8,7 @@ import { useSaved } from "@/components/saved/saved-provider";
 import { ProductCard } from "@/components/shop/product-card";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { messageFrom, plural } from "@/lib/format";
-import { getPublicProducts, type PublicProduct } from "@/lib/public-products";
+import { getProductsByIds, type PublicProduct } from "@/lib/public-products";
 
 const PIECES_AT_A_TIME = 24;
 
@@ -75,10 +75,9 @@ function SavedList({ ids }: { ids: string[] }) {
       setError("");
 
       try {
-        const { items } = await getPublicProducts({ ids: wanted.join(","), limit: PIECES_AT_A_TIME });
-        const inOrder = items.sort((a, b) => wanted.indexOf(a.id) - wanted.indexOf(b.id));
+        const found = await getProductsByIds(wanted);
 
-        setPages((current) => [...current.slice(0, page), inOrder]);
+        setPages((current) => [...current.slice(0, page), found]);
       } catch (caught) {
         setError(messageFrom(caught, "We couldn’t load what you saved. Please try again."));
       } finally {
