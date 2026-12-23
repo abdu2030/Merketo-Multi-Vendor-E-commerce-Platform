@@ -28,7 +28,8 @@ export type SellerOrderItem = {
     placedAt: string;
   };
   buyer: {
-    id: string;
+    /** Null for someone who bought without an account. */
+    id: string | null;
     fullName: string;
     email: string;
   };
