@@ -17,6 +17,9 @@ export type CartItemValidationIssue = {
 export type CartItem = {
   id: string;
   quantity: number;
+  variantId: string | null;
+  /** What the buyer chose, such as "Colour: Blue, Size: 42". */
+  optionLabel: string | null;
   lineTotalCents: number;
   createdAt: string;
   updatedAt: string;
@@ -88,15 +91,11 @@ export function getCartCount(accessToken: string) {
   return apiRequest<{ totalQuantity: number }>("/cart/count", { token: accessToken });
 }
 
-export function addCartItem(
-  accessToken: string,
-  productId: string,
-  quantity: number,
-) {
+export function addCartItem(accessToken: string, item: { productId: string; variantId?: string; quantity: number }) {
   return announceCart(apiRequest<CartSummary>("/cart/items", {
     method: "POST",
     token: accessToken,
-    body: JSON.stringify({ productId, quantity }),
+    body: JSON.stringify(item),
   }));
 }
 export function getCartSummary(accessToken: string) {

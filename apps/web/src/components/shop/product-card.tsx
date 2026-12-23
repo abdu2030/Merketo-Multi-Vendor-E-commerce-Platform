@@ -7,7 +7,7 @@ import type { PublicProduct } from "@/lib/public-products";
 const FEW_LEFT = 3;
 
 export function ProductCard({ eager, product }: { eager?: boolean; product: PublicProduct }) {
-  const { counts, image, priceCents, currency, slug, stockQuantity, store, title } = product;
+  const { counts, hasSeveralPrices, image, priceCents, currency, slug, stockQuantity, store, title } = product;
 
   return (
     <Link className="group block min-w-0" href={`/products/${slug}`}>
@@ -24,7 +24,7 @@ export function ProductCard({ eager, product }: { eager?: boolean; product: Publ
       <StallName className="mt-3.5 text-sm text-muted" store={store} />
       <h3 className="mt-1 font-sans text-base font-medium tracking-normal underline-offset-4 group-hover:underline lg:text-lg">{title}</h3>
       <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5">
-        <span className="font-semibold">{formatMoney(priceCents, currency)}</span>
+        <span className="font-semibold">{`${hasSeveralPrices ? "From " : ""}${formatMoney(priceCents, currency)}`}</span>
         {counts.variants ? <span className="text-sm text-muted">{plural(counts.variants, "option")}</span> : null}
       </p>
     </Link>

@@ -96,6 +96,19 @@
   .chip[aria-current="page"] {
     @apply border-green bg-green font-semibold text-paper;
   }
+
+  /* A chip around a hidden radio button. */
+  .chip-choice {
+    @apply relative min-w-11 max-w-full cursor-pointer justify-center;
+  }
+
+  .chip-choice:has(:checked) {
+    @apply border-ink bg-ink font-semibold text-paper;
+  }
+
+  .chip-choice:has(:focus-visible) {
+    @apply outline outline-2 outline-offset-2 outline-ink;
+  }
 }
 
 /* The awning over a stall. Its stripes and scalloped edge are drawn here, so any stall colour works. */
