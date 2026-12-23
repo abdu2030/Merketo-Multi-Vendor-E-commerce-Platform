@@ -11,7 +11,7 @@ import { messageFrom } from "@/lib/format";
 
 export function SignInForm() {
   const router = useRouter();
-  const { signIn, isLoading } = useAuth();
+  const { hasSessionEnded, isLoading, signIn } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
@@ -54,6 +54,7 @@ export function SignInForm() {
           Create an account
         </Link>
       </p>
+      {hasSessionEnded ? <Notice className="mt-6">You’ve been signed out. Sign in again to carry on.</Notice> : null}
       <form className="mt-8 grid gap-5" onSubmit={handleSubmit}>
         <Field label="Email">
           <input
