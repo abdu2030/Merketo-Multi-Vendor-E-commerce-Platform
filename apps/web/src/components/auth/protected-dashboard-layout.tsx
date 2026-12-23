@@ -44,6 +44,11 @@ export function ProtectedDashboardLayout({ children }: { children: ReactNode }) 
     );
   }
 
+  if (user.role === "ADMIN" && pathname.startsWith("/dashboard/admin/home/preview")) {
+    // It looks like the shop, so it has no side menu.
+    return children;
+  }
+
   if (pathname.startsWith("/dashboard/admin")) {
     return user.role === "ADMIN" ? (
       <AdminShell>{children}</AdminShell>
