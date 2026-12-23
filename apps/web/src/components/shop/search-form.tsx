@@ -147,7 +147,7 @@ function listChoices({ categories, products, stalls }: Suggestions): Choice[] {
       picture: <Photo alt="" className="h-10 w-10" eager src={image?.url} />
     })),
     ...stalls.map(({ name, slug }) => ({
-      href: `/products?storeSlug=${encodeURIComponent(slug)}`,
+      href: `/stalls/${encodeURIComponent(slug)}`,
       label: name,
       note: "Stall",
       picture: <Awning color={stallColor(slug)} size="small" />

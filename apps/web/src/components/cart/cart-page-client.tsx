@@ -182,7 +182,7 @@ export function CartPageClient() {
             <section aria-label={store.name} className="min-w-0 border border-t-0 border-line" key={store.id}>
               <Awning color={stallColor(store.slug)} />
               <div className="px-3.5 pb-2 pt-2.5 sm:px-6">
-                <Link className="inline-block py-1 font-semibold underline-offset-4 hover:underline" href={`/products?storeSlug=${store.slug}`}>
+                <Link className="inline-block py-1 font-semibold underline-offset-4 hover:underline" href={`/stalls/${store.slug}`}>
                   {store.name}
                 </Link>
                 {items.map((item) => (

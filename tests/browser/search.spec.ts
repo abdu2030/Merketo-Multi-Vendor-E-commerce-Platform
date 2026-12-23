@@ -95,7 +95,7 @@ test("suggestions appear while typing, for the mouse and the keyboard", async ({
   await box.fill("bea " + misspelt);
   await expect(page.getByText("Showing “bea " + word + "”")).toBeVisible();
   await options.filter({ hasText: "Bea" }).filter({ hasText: "Stall" }).click();
-  await expect(page).toHaveURL(new RegExp("storeSlug=bea-" + run));
+  await expect(page).toHaveURL(new RegExp("/stalls/bea-" + run));
   await expect(options).toHaveCount(0);
 
   await box.fill("ada " + word);

@@ -39,7 +39,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
   const mainCategory = categories.find(({ id }) => id === mainCategoryId) ?? category;
   const photos = product.images.length ? product.images : product.image ? [product.image] : [];
   const more = sameStall?.items.filter((other) => other.id !== id).slice(0, 4) ?? [];
-  const stallHref = `/products?storeSlug=${store.slug}`;
+  const stallHref = `/stalls/${store.slug}`;
 
   return (
     <ShopFrame active={mainCategory.slug} categories={categories}>
