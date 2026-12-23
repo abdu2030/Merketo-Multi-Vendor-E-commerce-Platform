@@ -13,7 +13,7 @@ import {
 
 export default function LoginPage() {
   const router = useRouter();
-  const { signIn, isLoading } = useAuth();
+  const { hasSessionEnded, isLoading, signIn } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
@@ -116,6 +116,14 @@ export default function LoginPage() {
                 Access your marketplace dashboard with your registered email and
                 password.
               </p>
+              {hasSessionEnded ? (
+                <p
+                  className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-semibold text-stone-700"
+                  role="status"
+                >
+                  You’ve been signed out. Sign in again to carry on.
+                </p>
+              ) : null}
             </div>
 
             <form
