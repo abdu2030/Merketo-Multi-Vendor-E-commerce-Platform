@@ -1,4 +1,4 @@
-import { apiRequest } from "./api";
+import { keepCartKey, requestAsCartOwner } from "./cart-owner";
 
 export const CART_UPDATED_EVENT = "marketplace:cart-updated";
 
@@ -62,8 +62,9 @@ export type CartItem = {
 };
 
 export type CartSummary = {
-  id: string;
-  userId: string;
+  /** Null when a visitor hasn't added anything yet. */
+  id: string | null;
+  userId: string | null;
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -79,6 +80,8 @@ export type CartSummary = {
   };
 };
 
+// Everything below takes an access token, or null for a visitor.
+
 /** The header shows how many things are in the cart, so tell it when that changes. */
 async function announceCart(request: Promise<CartSummary>) {
   const cart = await request;
@@ -87,38 +90,49 @@ async function announceCart(request: Promise<CartSummary>) {
   return cart;
 }
 
-export function getCartCount(accessToken: string) {
-  return apiRequest<{ totalQuantity: number }>("/cart/count", { token: accessToken });
+export function getCartCount(accessToken: string | null) {
+  return requestAsCartOwner<{ totalQuantity: number }>(accessToken, "/cart/count");
 }
 
-export function addCartItem(accessToken: string, item: { productId: string; variantId?: string; quantity: number }) {
-  return announceCart(apiRequest<CartSummary>("/cart/items", {
-    method: "POST",
-    token: accessToken,
-    body: JSON.stringify(item),
-  }));
-}
-export function getCartSummary(accessToken: string) {
-  return apiRequest<CartSummary>("/cart/summary", {
-    token: accessToken,
+let lastAdded: Promise<unknown> = Promise.resolve();
+
+export function addCartItem(accessToken: string | null, item: { productId: string; variantId?: string; quantity: number }) {
+  // One after the other. A visitor who adds two things quickly would otherwise start two carts.
+  const added = lastAdded.then(async () => {
+    const { visitorKey, ...cart } = await requestAsCartOwner<CartSummary & { visitorKey?: string }>(accessToken, "/cart/items", {
+      method: "POST",
+      body: JSON.stringify(item),
+    });
+
+    if (visitorKey) {
+      keepCartKey(visitorKey);
+    }
+
+    return cart;
   });
+
+  lastAdded = added.catch(() => undefined);
+
+  return announceCart(added);
+}
+
+export function getCartSummary(accessToken: string | null) {
+  return requestAsCartOwner<CartSummary>(accessToken, "/cart/summary");
 }
 
 export function updateCartItem(
-  accessToken: string,
+  accessToken: string | null,
   itemId: string,
   quantity: number,
 ) {
-  return announceCart(apiRequest<CartSummary>(`/cart/items/${itemId}`, {
+  return announceCart(requestAsCartOwner<CartSummary>(accessToken, `/cart/items/${itemId}`, {
     method: "PATCH",
-    token: accessToken,
     body: JSON.stringify({ quantity }),
   }));
 }
 
-export function removeCartItem(accessToken: string, itemId: string) {
-  return announceCart(apiRequest<CartSummary>(`/cart/items/${itemId}`, {
+export function removeCartItem(accessToken: string | null, itemId: string) {
+  return announceCart(requestAsCartOwner<CartSummary>(accessToken, `/cart/items/${itemId}`, {
     method: "DELETE",
-    token: accessToken,
   }));
 }

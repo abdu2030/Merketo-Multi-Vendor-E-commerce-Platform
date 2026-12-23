@@ -30,7 +30,7 @@ export function ProductPurchaseActions() {
   };
 
   const handleAddToCart = async () => {
-    if (!accessToken || !canBuy || isAdding) {
+    if (!canBuy || isAdding) {
       return;
     }
 
@@ -89,18 +89,14 @@ export function ProductPurchaseActions() {
             <button className="btn flex-1 lg:h-[58px] lg:text-lg" disabled type="button">
               Sold out
             </button>
-          ) : accessToken && missing.length ? (
+          ) : missing.length ? (
             <button className="btn flex-1 lg:h-[58px] lg:text-lg" onClick={remindToChoose} type="button">
               Choose your {listMissing(missing)}
             </button>
-          ) : accessToken ? (
+          ) : (
             <button className="btn flex-1 lg:h-[58px] lg:text-lg" disabled={isAdding} onClick={() => void handleAddToCart()} type="button">
               {isAdding ? "Adding..." : `Add to cart, ${price}`}
             </button>
-          ) : (
-            <Link className="btn flex-1 lg:h-[58px] lg:text-lg" href="/login">
-              Sign in to buy, {missing.length ? price.toLowerCase() : price}
-            </Link>
           )}
           <SaveButton className="hidden lg:flex" product={product} shape="square" />
         </div>

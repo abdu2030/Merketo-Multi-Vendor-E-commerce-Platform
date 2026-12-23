@@ -38,7 +38,7 @@ export function setTokenKeeper(keeper: TokenKeeper | null) {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
 
-type RequestOptions = RequestInit & {
+export type RequestOptions = RequestInit & {
   token?: string | null;
   next?: {
     revalidate?: number | false;

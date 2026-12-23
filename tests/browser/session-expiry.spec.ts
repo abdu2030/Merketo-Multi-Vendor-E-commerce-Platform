@@ -68,6 +68,7 @@ function expired(token: string) {
 
 const RENEW = "POST /auth/refresh";
 const mug = "/products/patient-mug-" + run;
+const signInLink = (page: Page) => page.getByRole("banner").getByRole("link", { name: "Sign in" }).first();
 const addToCart = (page: Page) => page.getByRole("button", { name: /^Add to cart/ });
 const inCart = async (name: string) => (await db.cartItem.findMany({ where: { cart: { userId: ids[name] } } })).reduce((sum, { quantity }) => sum + quantity, 0);
 
@@ -136,7 +137,7 @@ test("a sign-in that has really ended asks the person to sign in again", async (
   await endSessions();
   await addToCart(page).click();
   await expect(page.getByText("You’ve been signed out. Please sign in again.")).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Sign in to buy/ })).toBeVisible();
+  await expect(signInLink(page)).toBeVisible();
   expect(session.count(RENEW)).toBe(1);
   expect(await inCart("shopper")).toBe(0);
 
@@ -185,7 +186,7 @@ test("a tab stops as well when another tab couldn’t finish signing out", async
   await expect(otherTab.getByRole("heading", { name: "We couldn’t finish signing you out" })).toBeVisible();
   await session.expire();
   await addToCart(page).click();
-  await expect(page.getByRole("link", { name: /^Sign in to buy/ })).toBeVisible();
+  await expect(signInLink(page)).toBeVisible();
   expect(session.count(RENEW)).toBe(0);
   expect(await inCart("shopper")).toBe(0);
   await expect.poll(() => db.refreshToken.count({ where: { userId: ids.shopper, revokedAt: null } })).toBe(0);
