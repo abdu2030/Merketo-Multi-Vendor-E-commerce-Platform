@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { Dialog } from "@/components/ui/dialog";
 import { Loading, Notice, PageHead } from "@/components/ui/states";
 import {
+  ChosenProduct,
   HomeCollectionContent,
   HomeContent,
   HomeEditorData,
@@ -26,6 +27,7 @@ export function HomeEditor() {
   const token = useAuth().accessToken ?? "";
   const [saved, setSaved] = useState<HomeEditorData | null>(null);
   const [form, setForm] = useState<Form | null>(null);
+  const [products, setProducts] = useState(new Map<string, ChosenProduct>());
   const [photos, setPhotos] = useState<HomeEditorData["photos"]>([]);
   const [isBusy, setIsBusy] = useState(false);
   const [isDiscarding, setIsDiscarding] = useState(false);
@@ -39,6 +41,7 @@ export function HomeEditor() {
 
     setSaved(data);
     setPhotos(data.photos);
+    setProducts((current) => new Map([...current, ...data.products.map((product) => [product.id, product] as const)]));
     setForm((current) => (sent && current !== sent ? current : fresh));
   }, []);
 
@@ -115,6 +118,8 @@ export function HomeEditor() {
     return photo;
   }
 
+  const addProduct = (product: ChosenProduct) => setProducts((current) => new Map(current).set(product.id, product));
+
   if (!form || !saved) {
     return (
       <>
@@ -154,7 +159,7 @@ export function HomeEditor() {
 
       <section className="mt-10">
         <h2 className="text-3xl">Main photo</h2>
-        <SceneFields onChange={(next) => change((current) => ({ scene: { ...current.scene, ...next } }))} onUpload={upload} photos={photos} scene={scene} />
+        <SceneFields onAddProduct={addProduct} onChange={(next) => change((current) => ({ scene: { ...current.scene, ...next } }))} onUpload={upload} photos={photos} products={products} scene={scene} />
       </section>
 
       {/* Stays on screen, because the page is long. */}
