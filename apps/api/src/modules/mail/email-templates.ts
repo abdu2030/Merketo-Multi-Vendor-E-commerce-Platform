@@ -60,29 +60,29 @@ type ShippingUpdateEmailInput = {
 
 export function renderWelcomeEmail(input: WelcomeEmailInput): EmailTemplate {
   const name = input.recipientName.trim() || "there";
-  const subject = "Welcome to Marketo";
+  const subject = "Welcome to Velabro";
   const text = [
     `Hi ${name},`,
     "",
-    "Welcome to Marketo. Your marketplace account is ready.",
+    "Welcome to Velabro. Your marketplace account is ready.",
     "Discover products from independent sellers or start building your own storefront.",
     "",
-    `Explore Marketo: ${input.marketplaceUrl}`,
+    `Explore Velabro: ${input.marketplaceUrl}`,
     "",
-    "The Marketo team"
+    "The Velabro team"
   ].join("\n");
 
   return {
     subject,
     text,
     html: emailLayout({
-      preheader: "Your Marketo marketplace account is ready.",
+      preheader: "Your Velabro marketplace account is ready.",
       heading: `Hi ${name},`,
       body: [
         "Your marketplace account is ready.",
         "Discover products from independent sellers or start building your own storefront."
       ],
-      actionLabel: "Explore Marketo",
+      actionLabel: "Explore Velabro",
       actionUrl: input.marketplaceUrl
     })
   };
@@ -100,7 +100,7 @@ export function renderNotificationEmail(input: NotificationEmailInput): EmailTem
     "",
     `Open your dashboard: ${input.dashboardUrl}`,
     "",
-    "The Marketo team"
+    "The Velabro team"
   ].join("\n");
 
   return {
@@ -120,7 +120,7 @@ export function renderNotificationEmail(input: NotificationEmailInput): EmailTem
 
 export function renderPasswordResetEmail(input: PasswordResetEmailInput): EmailTemplate {
   const name = input.recipientName.trim() || "there";
-  const subject = "Reset your Marketo password";
+  const subject = "Reset your Velabro password";
   const body = [
     `Use this link to reset your password. It expires in ${input.expiresInMinutes} minutes.`,
     "If you did not request a password reset, you can ignore this email."
@@ -142,10 +142,10 @@ export function renderPasswordResetEmail(input: PasswordResetEmailInput): EmailT
 
 export function renderEmailVerificationEmail(input: EmailVerificationEmailInput): EmailTemplate {
   const name = input.recipientName.trim() || "there";
-  const subject = "Verify your Marketo email";
+  const subject = "Verify your Velabro email";
   const body = [
     `Use this link to verify your email address. It expires in ${input.expiresInHours} hours.`,
-    "If you did not create a Marketo account, you can ignore this email."
+    "If you did not create a Velabro account, you can ignore this email."
   ];
 
   return {
@@ -178,7 +178,7 @@ export function renderSellerDecisionEmail(input: SellerDecisionEmailInput): Emai
     suspended: {
       subject: `${input.storeName} seller access was suspended`,
       heading: "Your seller access is suspended",
-      message: `${input.storeName} cannot currently sell on Marketo.`
+      message: `${input.storeName} cannot currently sell on Velabro.`
     }
   }[input.decision];
   const body = [decisionCopy.message];
@@ -289,7 +289,7 @@ function buildText(
     "",
     `${actionLabel}: ${actionUrl}`,
     "",
-    "The Marketo team"
+    "The Velabro team"
   ].join("\n");
 }
 
@@ -338,7 +338,7 @@ function emailLayout(input: {
         <td align="center">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;">
             <tr>
-              <td style="padding:22px 32px 18px;font-size:22px;font-weight:700;">Marketo</td>
+              <td style="padding:22px 32px 18px;font-size:22px;font-weight:700;">Velabro</td>
             </tr>
             <tr>
               <td><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>${awning}</tr></table></td>
@@ -358,7 +358,7 @@ function emailLayout(input: {
               </td>
             </tr>
             <tr>
-              <td style="border-top:1px solid #DADEDA;padding:22px 32px;color:#59655F;font-size:14px;line-height:1.5;">You received this email because you have a Marketo account.</td>
+              <td style="border-top:1px solid #DADEDA;padding:22px 32px;color:#59655F;font-size:14px;line-height:1.5;">You received this email because you have a Velabro account.</td>
             </tr>
           </table>
         </td>
