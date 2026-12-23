@@ -10,6 +10,7 @@ import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { StatusText } from "@/components/ui/status";
 import { formatMoney, messageFrom, plural } from "@/lib/format";
 import { Category, getCategories } from "@/lib/categories";
+import { MOST_PHOTO_BYTES, PHOTO_TYPES, readPhoto } from "@/lib/photo-file";
 import {
   SellerProduct,
   archiveSellerProduct,
@@ -48,7 +49,6 @@ const savedMessages = {
 };
 
 const allowedImageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-const maxImageFileBytes = 5 * 1024 * 1024;
 
 export function SellerProductManager() {
   const { accessToken } = useAuth();
@@ -214,7 +214,7 @@ export function SellerProductManager() {
   function handleImageSelection(files: FileList | null) {
     const selectedFiles = Array.from(files ?? []);
     const invalidFile = selectedFiles.find(
-      (file) => !allowedImageTypes.has(file.type) || file.size > maxImageFileBytes,
+      (file) => !allowedImageTypes.has(file.type) || file.size > MOST_PHOTO_BYTES,
     );
 
     if (invalidFile) {
@@ -279,7 +279,7 @@ export function SellerProductManager() {
         const { image } = await uploadSellerProductImage(
           savedProduct.id,
           {
-            file: await fileToDataUri(file),
+            file: await readPhoto(file),
             altText: savedProduct.title,
             sortOrder: (savedProduct.images?.length ?? 0) + index,
           },
@@ -395,7 +395,7 @@ export function SellerProductManager() {
             label={selectedProduct?.images.length ? "Add more photos" : "Photos"}
           >
             <input
-              accept="image/png,image/jpeg,image/webp,image/gif"
+              accept={PHOTO_TYPES}
               className="field h-auto py-2 file:mr-4 file:h-8 file:cursor-pointer file:rounded file:border-0 file:bg-linen file:px-3 file:font-semibold file:text-ink"
               multiple
               onChange={(event) => handleImageSelection(event.target.files)}
@@ -537,15 +537,3 @@ function priceToCents(price: string) {
 function centsToPrice(cents: number) {
   return (cents / 100).toFixed(2);
 }
-
-function fileToDataUri(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("We couldn’t read that photo. Try another one."));
-    reader.readAsDataURL(file);
-  });
-}
-
-

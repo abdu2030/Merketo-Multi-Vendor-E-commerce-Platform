@@ -36,7 +36,6 @@ export const MOST_TAGS = 4;
 export const MOST_STALLS = 3;
 export const MOST_COLLECTIONS = 4;
 export const MOST_IN_COLLECTION = 24;
-export const MOST_PHOTO_BYTES = 5 * 1024 * 1024;
 
 export function getHomeEditor(token: string) {
   return apiRequest<HomeEditorData>("/admin/home", { token });
