@@ -137,6 +137,7 @@ describe("CheckoutService webhook order handling", () => {
     expect(tx.inventoryLog.create).toHaveBeenCalledWith({
       data: {
         productId: "product_1",
+        variantId: null,
         change: -2,
         reason: "ORDER_PAID",
         actorUserId: "buyer_1"
@@ -165,10 +166,10 @@ describe("CheckoutService webhook order handling", () => {
     });
     expect(tx.payment.update).toHaveBeenCalledWith({ where: { id: "payment_1" }, data: { orderId: "order_1" } });
     expect(tx.cartItem.deleteMany).toHaveBeenCalledWith({
-      where: { cartId: "cart_1", productId: "product_1", quantity: { lte: 2 } }
+      where: { cartId: "cart_1", productId: "product_1", variantId: null, quantity: { lte: 2 } }
     });
     expect(tx.cartItem.updateMany).toHaveBeenCalledWith({
-      where: { cartId: "cart_1", productId: "product_1", quantity: { gt: 2 } },
+      where: { cartId: "cart_1", productId: "product_1", variantId: null, quantity: { gt: 2 } },
       data: { quantity: { decrement: 2 } }
     });
     expect(invalidate).toHaveBeenCalledWith("buyer_1");

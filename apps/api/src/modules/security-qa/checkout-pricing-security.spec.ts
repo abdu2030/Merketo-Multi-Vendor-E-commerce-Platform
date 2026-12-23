@@ -251,12 +251,14 @@ function buildCheckoutCart({ priceCents, quantity }: { priceCents: number; quant
     items: [
       {
         quantity,
+        variant: null,
         product: {
           id: "product_1",
           title: "Backend Priced Product",
           priceCents,
           currency: "USD",
           stockQuantity: 10,
+          optionNames: [],
           status: ProductStatus.APPROVED,
           category: { isActive: true },
           store: {

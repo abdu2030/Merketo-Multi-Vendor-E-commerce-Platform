@@ -243,12 +243,14 @@ function buildCheckoutCart(cartId: string, buyerId: string) {
     items: [
       {
         quantity: 1,
+        variant: null,
         product: {
           id: "product_final_item",
           title: "Final Item",
           priceCents: 1000,
           currency: "USD",
           stockQuantity: 1,
+          optionNames: [],
           status: ProductStatus.APPROVED,
           category: { isActive: true },
           store: {
