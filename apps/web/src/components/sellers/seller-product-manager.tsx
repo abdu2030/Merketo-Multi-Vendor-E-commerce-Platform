@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { findOptionsProblem, hasNewWords, noOptions, OptionEditor, OptionsForm, readOptionsForm, toOptionsInput } from "@/components/sellers/option-editor";
+import { ChoosablePhoto, findOptionsProblem, hasNewWords, NEW_PHOTO, noOptions, OptionEditor, OptionsForm, readOptionsForm, toOptionsInput } from "@/components/sellers/option-editor";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
 import { Photo } from "@/components/ui/photo";
@@ -59,6 +59,7 @@ export function SellerProductManager() {
   const [form, setForm] = useState<ProductFormState>(emptyForm);
   const [options, setOptions] = useState<OptionsForm>(noOptions);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
+  const [newPhotos, setNewPhotos] = useState<ChoosablePhoto[]>([]);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -127,6 +128,16 @@ export function SellerProductManager() {
     }
     // Only the address the page was opened with matters.
   }, [isLoading]);
+
+  useEffect(() => {
+    const photos = imageFiles.map((file, index) => ({ id: NEW_PHOTO + index, url: URL.createObjectURL(file) }));
+
+    setNewPhotos(photos);
+    // These ids belonged to the files that were picked before.
+    setOptions((current) => ({ ...current, photos: mapValues(current.photos, (id) => (id.startsWith(NEW_PHOTO) ? "" : id)) }));
+
+    return () => photos.forEach(({ url }) => URL.revokeObjectURL(url));
+  }, [imageFiles]);
 
   async function refreshProducts() {
     if (!accessToken) {
@@ -260,10 +271,12 @@ export function SellerProductManager() {
         ? await updateSellerProduct(selectedProduct.id, isStockChanged ? { ...payload, stockQuantity } : payload, accessToken)
         : await createSellerProduct({ ...payload, stockQuantity }, accessToken);
 
+      const uploadedIds: Record<string, string> = {};
+
       for (let index = 0; index < imageFiles.length; index += 1) {
         const file = imageFiles[index];
 
-        await uploadSellerProductImage(
+        const { image } = await uploadSellerProductImage(
           savedProduct.id,
           {
             file: await fileToDataUri(file),
@@ -272,6 +285,12 @@ export function SellerProductManager() {
           },
           accessToken,
         );
+        uploadedIds[NEW_PHOTO + index] = image.id;
+      }
+
+      if (Object.values(options.photos).some((id) => id in uploadedIds)) {
+        const photos = mapValues(options.photos, (id) => uploadedIds[id] ?? id);
+        await updateSellerProduct(savedProduct.id, toOptionsInput({ ...options, photos }, priceCents, savedProduct), accessToken);
       }
 
       await refreshProducts();
@@ -367,10 +386,6 @@ export function SellerProductManager() {
               </select>
             </Field>
           </div>
-          <OptionEditor form={options} onChange={setOptions} usualPrice={form.price} />
-          <Field hint="Separate them with commas. Shoppers can search for these." label="Search words (optional)">
-            <input {...field("tags")} placeholder="mug, ceramic, gift" />
-          </Field>
           <Field
             hint={
               imageFiles.length
@@ -386,6 +401,10 @@ export function SellerProductManager() {
               onChange={(event) => handleImageSelection(event.target.files)}
               type="file"
             />
+          </Field>
+          <OptionEditor form={options} onChange={setOptions} photos={[...(selectedProduct?.images ?? []), ...newPhotos]} usualPrice={form.price} />
+          <Field hint="Separate them with commas. Shoppers can search for these." label="Search words (optional)">
+            <input {...field("tags")} placeholder="mug, ceramic, gift" />
           </Field>
           <Field
             hint={selectedProduct?.status === "APPROVED" ? "If you change the words, category or photos, we check it again first." : undefined}
@@ -505,6 +524,10 @@ function validateProductForm(form: ProductFormState) {
   }
 
   return "";
+}
+
+function mapValues(record: Record<string, string>, change: (value: string) => string) {
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [key, change(value)]));
 }
 
 function priceToCents(price: string) {

@@ -1,9 +1,10 @@
 "use client";
 
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { Photo } from "@/components/ui/photo";
 import { formatMoney } from "@/lib/format";
 import { findVariants, listValues } from "@/lib/options";
-import type { PublicProductDetail } from "@/lib/public-products";
+import type { PublicProductDetail, PublicProductImage } from "@/lib/public-products";
 
 type Product = Pick<PublicProductDetail, "currency" | "hasSeveralPrices" | "id" | "optionNames" | "priceCents" | "stockQuantity" | "variants">;
 
@@ -24,6 +25,8 @@ function useChoice(product: Product) {
   const { priceCents, stockQuantity } = variant ?? product;
 
   return {
+    // A colour is enough to show its photo. The size can come later.
+    photoId: chosen.some(Boolean) ? findVariants(variants, chosen)[0]?.imageId : null,
     chosen,
     isReminded,
     missing,
@@ -42,8 +45,12 @@ function replaceAt(values: string[], index: number, value: string) {
 }
 
 /** Everything inside knows which colour, size or other option the shopper has chosen. */
-export function ProductChoice({ children, product }: { children: ReactNode; product: Product }) {
-  return <ChoiceContext value={useChoice(product)}>{children}</ChoiceContext>;
+export function ProductChoice({ children, className, product }: { children: ReactNode; className: string; product: Product }) {
+  return (
+    <ChoiceContext value={useChoice(product)}>
+      <div className={className}>{children}</div>
+    </ChoiceContext>
+  );
 }
 
 export function useProductChoice() {
@@ -54,6 +61,37 @@ export function useProductChoice() {
   }
 
   return choice;
+}
+
+/** The photo of the chosen colour or other option comes first. */
+export function ProductPhotos({ photos, title }: { photos: PublicProductImage[]; title: string }) {
+  const { photoId } = useProductChoice();
+  const strip = useRef<HTMLDivElement>(null);
+  const ordered = [...photos].sort((a, b) => Number(b.id === photoId) - Number(a.id === photoId));
+
+  useEffect(() => {
+    strip.current?.scrollTo({ left: 0 });
+  }, [photoId]);
+
+  return (
+    <div className="-mx-4 flex snap-x snap-mandatory gap-1 overflow-x-auto sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-3.5 sm:overflow-visible" ref={strip}>
+      {ordered.length ? (
+        ordered.map((photo, index) => (
+          <Photo
+            alt={photo.altText ?? title}
+            className={`w-full flex-none snap-center ${index === 0 || (index === ordered.length - 1 && ordered.length % 2 === 0) ? "aspect-square sm:col-span-2 sm:aspect-[5/4]" : "aspect-square"}`}
+            eager={index === 0}
+            key={photo.id}
+            src={photo.url}
+          />
+        ))
+      ) : (
+        <span className="flex aspect-square w-full items-center justify-center bg-linen text-muted sm:col-span-2 sm:aspect-[5/4]">
+          The stall hasn’t added a photo yet
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function ProductPrice() {

@@ -106,6 +106,15 @@
     @apply border-ink bg-ink font-semibold text-paper;
   }
 
+  .photo-choice {
+    @apply relative block cursor-pointer border-2 border-transparent p-0.5;
+  }
+
+  .photo-choice:has(:checked) {
+    @apply border-ink;
+  }
+
+  .photo-choice:has(:focus-visible),
   .chip-choice:has(:focus-visible) {
     @apply outline outline-2 outline-offset-2 outline-ink;
   }

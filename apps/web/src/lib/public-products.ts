@@ -11,6 +11,8 @@ export type PublicProductVariant = {
   id: string;
   /** One for each of the product's option names, in the same order. */
   optionValues: string[];
+  /** Which of the product's photos shows this one, if the seller picked one. */
+  imageId: string | null;
   priceCents: number;
   stockQuantity: number;
 };
