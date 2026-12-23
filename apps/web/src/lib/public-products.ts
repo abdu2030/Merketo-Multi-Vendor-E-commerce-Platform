@@ -57,8 +57,16 @@ export type PublicProductDetail = PublicProduct & {
   variants: PublicProductVariant[];
 };
 
+export type ProductChoices = {
+  stalls: { name: string; slug: string }[];
+  colours: string[];
+  sizes: string[];
+};
+
 export type PublicProductsResponse = {
   items: PublicProduct[];
+  /** What there is to filter by, if the request asked for it. */
+  choices?: ProductChoices;
   meta: {
     page: number;
     limit: number;
@@ -79,6 +87,10 @@ export type PublicProductQuery = {
   minPriceCents?: number;
   maxPriceCents?: number;
   inStock?: boolean;
+  stalls?: string[];
+  colours?: string[];
+  sizes?: string[];
+  withChoices?: boolean;
   sort?: string;
   page?: number;
   limit?: number;
@@ -100,7 +112,9 @@ function toQueryString(query: PublicProductQuery) {
       continue;
     }
 
-    params.set(key, String(value));
+    for (const item of Array.isArray(value) ? value : [value]) {
+      params.append(key, String(item));
+    }
   }
 
   const text = params.toString();
