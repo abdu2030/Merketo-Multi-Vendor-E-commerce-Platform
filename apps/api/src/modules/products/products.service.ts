@@ -2,6 +2,9 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ListProductsQueryDto, ProductSort } from "./dto/list-products-query.dto";
+import { correctSpelling, listWords, toSearchWords } from "./search-text";
+
+const MOST_READ_FOR_WORDS = 5000;
 
 @Injectable()
 export class ProductsService {
@@ -12,20 +15,21 @@ export class ProductsService {
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 12;
-    const skip = (page - 1) * limit;
-    const where = buildPublicProductWhere(query, await this.findCategoryIds(query));
-    const orderBy = buildProductOrderBy(query.sort ?? "newest");
+    const categoryIds = await this.findCategoryIds(query);
+    let found = await this.findPage(query, categoryIds);
+    let correctedSearch: string | null = null;
 
-    const [total, products] = await this.prisma.$transaction([
-      this.prisma.product.count({ where }),
-      this.prisma.product.findMany({
-        where,
-        orderBy,
-        skip,
-        take: limit,
-        select: publicProductSelect
-      })
-    ]);
+    if (!found.total && query.q?.trim()) {
+      const corrected = correctSpelling(query.q, await this.findKnownWords());
+      const foundInstead = corrected ? await this.findPage({ ...query, q: corrected }, categoryIds) : found;
+
+      if (foundInstead.total) {
+        found = foundInstead;
+        correctedSearch = corrected;
+      }
+    }
+
+    const { products, total } = found;
     const totalPages = Math.ceil(total / limit);
 
     return {
@@ -37,7 +41,9 @@ export class ProductsService {
         totalPages,
         hasNextPage: page < totalPages,
         hasPreviousPage: page > 1,
-        sort: query.sort ?? "newest"
+        sort: query.sort ?? "newest",
+        // What was looked for instead, when nothing matched the shopper's own spelling.
+        correctedSearch
       }
     };
   }
@@ -58,6 +64,36 @@ export class ProductsService {
     return formatPublicProductDetail(product);
   }
 
+  private async findPage(query: ListProductsQueryDto, categoryIds?: string[]) {
+    const where = buildPublicProductWhere(query, categoryIds);
+    const take = query.limit ?? 12;
+    const skip = ((query.page ?? 1) - 1) * take;
+
+    const [total, products] = await this.prisma.$transaction([
+      this.prisma.product.count({ where }),
+      this.prisma.product.findMany({
+        where,
+        orderBy: buildProductOrderBy(query.sort ?? "newest"),
+        skip,
+        take,
+        select: publicProductSelect
+      })
+    ]);
+
+    return { products, total };
+  }
+
+  private async findKnownWords() {
+    const products = await this.prisma.product.findMany({
+      where: buildPublicVisibilityWhere(),
+      orderBy: { createdAt: "desc" },
+      take: MOST_READ_FOR_WORDS,
+      select: searchedSelect
+    });
+
+    return listWords(products.flatMap(({ category, store, tags, title }) => [title, ...tags, category.name, store.name]));
+  }
+
   private async findCategoryIds({ categoryId, categorySlug }: ListProductsQueryDto) {
     if (!categoryId && !categorySlug) {
       return undefined;
@@ -74,6 +110,13 @@ export class ProductsService {
     return chosen ? collectCategoryIds(chosen.id, categories) : [];
   }
 }
+
+const searchedSelect = {
+  title: true,
+  tags: true,
+  category: { select: { name: true } },
+  store: { select: { name: true } }
+} as const;
 
 const publicProductSelect = {
   id: true,
@@ -182,6 +225,8 @@ function collectCategoryIds(rootId: string, categories: { id: string; parentId: 
 
 function buildPublicProductWhere(query: ListProductsQueryDto, categoryIds?: string[]): Prisma.ProductWhereInput {
   const search = query.q?.trim();
+  // The database reads these signs as "anything", so searching for "%" would list the whole shop.
+  const phrase = search?.replace(/[\\%_]/g, "\\$&");
   const priceCents: Prisma.IntFilter = {};
   const where = buildPublicVisibilityWhere();
 
@@ -212,15 +257,37 @@ function buildPublicProductWhere(query: ListProductsQueryDto, categoryIds?: stri
     ...(search
       ? {
           OR: [
-            { title: { contains: search, mode: "insensitive" } },
-            { description: { contains: search, mode: "insensitive" } },
+            { title: { contains: phrase, mode: "insensitive" } },
+            { description: { contains: phrase, mode: "insensitive" } },
             { tags: { has: search.toLowerCase() } },
-            { category: { name: { contains: search, mode: "insensitive" } } },
-            { store: { name: { contains: search, mode: "insensitive" } } }
+            { category: { name: { contains: phrase, mode: "insensitive" } } },
+            { store: { name: { contains: phrase, mode: "insensitive" } } },
+            ...matchEveryWord(toSearchWords(search))
           ]
         }
       : {})
   };
+}
+
+/** The words may be in different places: "clay mug" finds a mug from the stall Fern & Clay. */
+function matchEveryWord(words: string[]): Prisma.ProductWhereInput[] {
+  if (!words.length) {
+    return [];
+  }
+
+  return [
+    {
+      AND: words.map((word) => ({
+        OR: [
+          { title: { contains: word, mode: "insensitive" } },
+          { description: { contains: word, mode: "insensitive" } },
+          { tags: { hasSome: [word, `${word}s`, `${word}es`] } },
+          { category: { name: { contains: word, mode: "insensitive" } } },
+          { store: { name: { contains: word, mode: "insensitive" } } }
+        ]
+      }))
+    }
+  ];
 }
 
 function buildProductOrderBy(sort: ProductSort): Prisma.ProductOrderByWithRelationInput[] {
