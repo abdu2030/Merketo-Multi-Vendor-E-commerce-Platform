@@ -21,13 +21,13 @@ import { SecurityLoggerService } from "../../common/logging/security-logger.serv
 import { CartCacheService } from "../cart/cart-cache.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { takeStock } from "../products/product-stock";
 import {
   CHECKOUT_HOLD_MS,
   CheckoutSnapshot,
   PurchasedItem,
   readCheckoutSnapshot,
   releaseHeldStock,
-  takeStock,
   totalCentsOf
 } from "./checkout-purchase";
 

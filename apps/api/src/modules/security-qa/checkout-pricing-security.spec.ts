@@ -106,6 +106,7 @@ describe("Checkout and pricing security", () => {
     const stripeCreate = jest.fn().mockResolvedValue({ id: "cs_backend_price", url: "https://stripe.example.test/session" });
     const tx = {
       product: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      productVariant: { count: jest.fn().mockResolvedValue(0) },
       payment: { create: jest.fn() }
     };
     const prisma = {
