@@ -3,6 +3,7 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { OptionPicker, ProductChoice, ProductPhotos, ProductPrice } from "@/components/products/product-choice";
+import { ProductData } from "@/components/products/product-data";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
 import { RecentlyViewed } from "@/components/products/recently-viewed";
 import { SaveButton } from "@/components/saved/save-button";
@@ -54,6 +55,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
   return (
     <ShopFrame active={mainCategory.slug} categories={categories}>
+      <ProductData product={product} />
       <div className="page pb-24 lg:pb-0">
         <nav aria-label="Breadcrumb" className="py-4 text-sm text-muted lg:py-[22px]">
           <Link className="py-1 hover:underline" href="/">
