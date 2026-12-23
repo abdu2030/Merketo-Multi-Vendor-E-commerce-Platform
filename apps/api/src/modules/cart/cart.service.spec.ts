@@ -28,14 +28,14 @@ describe("CartService", () => {
     const prisma = { cart: { upsert: jest.fn() } };
     const { service } = createService(prisma, { getSummary: jest.fn().mockResolvedValue(cachedSummary) });
 
-    await expect(service.getCartSummary("buyer_1")).resolves.toBe(cachedSummary);
+    await expect(service.getCartSummary({ userId: "buyer_1" })).resolves.toBe(cachedSummary);
     expect(prisma.cart.upsert).not.toHaveBeenCalled();
   });
 
   it("adds quantity to an existing cart item, invalidates cache, and returns recalculated totals", async () => {
     const prisma = {
       cart: {
-        upsert: jest.fn().mockResolvedValue({ id: "cart_1" }),
+        upsert: jest.fn().mockResolvedValue({ id: "cart_1", userId: "buyer_1" }),
         update: jest.fn(),
         findUniqueOrThrow: jest.fn().mockResolvedValue(buildSelectedCart({ quantity: 3 }))
       },
@@ -51,7 +51,7 @@ describe("CartService", () => {
     const invalidate = jest.fn();
     const { service } = createService(prisma, { invalidate });
 
-    const result = await service.addItem("buyer_1", { productId: "product_1", quantity: 2 });
+    const result = await service.addItem({ userId: "buyer_1" }, { productId: "product_1", quantity: 2 });
 
     expect(prisma.cartItem.update).toHaveBeenCalledWith({
       where: { id: "cart_item_1" },
@@ -71,36 +71,51 @@ describe("CartService", () => {
 
   it("rejects adding more than available stock", async () => {
     const prisma = {
-      cart: { upsert: jest.fn().mockResolvedValue({ id: "cart_1" }), update: jest.fn() },
+      cart: { upsert: jest.fn().mockResolvedValue({ id: "cart_1", userId: "buyer_1" }), update: jest.fn() },
       product: { findFirst: jest.fn().mockResolvedValue({ id: "product_1", stockQuantity: 2, optionNames: [], variants: [] }) },
       cartItem: { findFirst: jest.fn().mockResolvedValue({ id: "cart_item_1", quantity: 1 }) }
     };
     const { service, cache } = createService(prisma);
 
-    await expect(service.addItem("buyer_1", { productId: "product_1", quantity: 2 })).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.addItem({ userId: "buyer_1" }, { productId: "product_1", quantity: 2 })).rejects.toBeInstanceOf(ConflictException);
     expect(cache.invalidate).not.toHaveBeenCalled();
+  });
+
+  it("stores nothing for a visitor who has only looked around", async () => {
+    const prisma = { cart: { create: jest.fn(), findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() } };
+    const { service, cache } = createService(prisma);
+
+    for (const visitorKey of [null, "a-key-the-api-has-forgotten"]) {
+      await expect(service.getCartSummary({ visitorKey })).resolves.toMatchObject({ id: null, items: [], totals: { totalQuantity: 0 } });
+      await expect(service.getCartCount({ visitorKey })).resolves.toEqual({ totalQuantity: 0 });
+    }
+
+    expect(prisma.cart.create).not.toHaveBeenCalled();
+    expect(prisma.cart.upsert).not.toHaveBeenCalled();
+    expect(cache.setSummary).not.toHaveBeenCalled();
+    expect(cache.setCount).not.toHaveBeenCalled();
   });
 
   it("caches a calculated cart count", async () => {
     const prisma = {
-      cart: { upsert: jest.fn().mockResolvedValue({ id: "cart_1" }) },
+      cart: { upsert: jest.fn().mockResolvedValue({ id: "cart_1", userId: "buyer_1" }) },
       cartItem: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantity: 4 } }) }
     };
     const setCount = jest.fn();
     const { service } = createService(prisma, { setCount });
 
-    await expect(service.getCartCount("buyer_1")).resolves.toEqual({ totalQuantity: 4 });
+    await expect(service.getCartCount({ userId: "buyer_1" })).resolves.toEqual({ totalQuantity: 4 });
     expect(setCount).toHaveBeenCalledWith("buyer_1", 4);
   });
 
   it("throws when removing a cart item that is not owned by the active cart", async () => {
     const prisma = {
-      cart: { findUnique: jest.fn().mockResolvedValue({ id: "cart_1", status: CartStatus.ACTIVE }) },
+      cart: { findUnique: jest.fn().mockResolvedValue({ id: "cart_1", userId: "buyer_1" }) },
       cartItem: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) }
     };
     const { service } = createService(prisma);
 
-    await expect(service.removeItem("buyer_1", "missing_item")).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.removeItem({ userId: "buyer_1" }, "missing_item")).rejects.toBeInstanceOf(NotFoundException);
   });
 });
 

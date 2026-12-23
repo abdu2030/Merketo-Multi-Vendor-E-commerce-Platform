@@ -384,14 +384,16 @@ model InventoryLog {
   @@map("inventory_logs")
 }
 
+/// Belongs to an account, or to a visitor whose browser holds the key to it. The database checks that it is one of the two.
 model Cart {
-  id        String     @id @default(cuid())
-  userId    String     @unique
-  status    CartStatus @default(ACTIVE)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items     CartItem[]
+  id             String     @id @default(cuid())
+  userId         String?    @unique
+  visitorKeyHash String?    @unique
+  status         CartStatus @default(ACTIVE)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  user           User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items          CartItem[]
 
   @@map("carts")
 }
