@@ -282,6 +282,7 @@ model Product {
   reviews       Review[]
   inventoryLogs InventoryLog[]
   savedBy       SavedProduct[]
+  stockAlerts   StockAlert[]
 
   @@index([status, createdAt])
   @@index([categoryId])
@@ -301,6 +302,24 @@ model SavedProduct {
   @@id([userId, productId])
   @@index([productId])
   @@map("saved_products")
+}
+
+/// Someone who wants one email when something sold out is back. It is deleted once that email is on its way.
+model StockAlert {
+  id        String          @id @default(cuid())
+  email     String
+  productId String
+  /// The colour, size or other choice. Null means any of them, or that there is nothing to choose.
+  variantId String?
+  createdAt DateTime        @default(now())
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  /// The migration adds a second rule, for alerts without a variantId.
+  @@unique([email, productId, variantId])
+  @@index([productId])
+  @@index([variantId])
+  @@map("stock_alerts")
 }
 
 model ProductImage {
@@ -337,6 +356,7 @@ model ProductVariant {
   cartItems       CartItem[]
   orderItems      OrderItem[]
   image           ProductImage?  @relation(fields: [imageId], references: [id], onDelete: SetNull)
+  stockAlerts     StockAlert[]
   /// Replaced by optionValues. Kept so that the API version before options still works. Drop them later.
   name            String         @default("")
   value           String         @default("")

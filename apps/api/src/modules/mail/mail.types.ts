@@ -59,6 +59,12 @@ export type QueuedEmailJob = EmailRecipient & (
       status: "SHIPPED" | "DELIVERED";
       trackingNumber?: string;
     }
+  | {
+      kind: "back-in-stock";
+      productTitle: string;
+      productSlug: string;
+      storeName: string;
+    }
 );
 
 export type SendMailOptions = {

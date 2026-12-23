@@ -60,6 +60,13 @@ type ShippingUpdateEmailInput = {
   orderUrl: string;
 };
 
+type BackInStockEmailInput = {
+  recipientName: string;
+  productTitle: string;
+  storeName: string;
+  productUrl: string;
+};
+
 export function renderWelcomeEmail(input: WelcomeEmailInput): EmailTemplate {
   const name = input.recipientName.trim() || "there";
   const subject = "Welcome to Velabro";
@@ -278,6 +285,31 @@ export function renderShippingUpdateEmail(input: ShippingUpdateEmailInput): Emai
   };
 }
 
+export function renderBackInStockEmail(input: BackInStockEmailInput): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  // A line break in a title would break the subject.
+  const title = input.productTitle.replace(/\s+/g, " ").trim();
+  const subject = `Back in stock: ${title}`;
+  const body = [
+    `You asked us to tell you when ${title} from ${input.storeName} is back. It is, and we can’t say for how long.`,
+    "This is the only email we send about it. If you didn’t ask for this, you can ignore it."
+  ];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "See it", input.productUrl),
+    html: emailLayout({
+      preheader: `${input.storeName} has it again.`,
+      heading: "It’s back in stock",
+      greeting: `Hi ${name},`,
+      body,
+      actionLabel: "See it",
+      actionUrl: input.productUrl,
+      reason: "You received this email because someone asked for it with this address."
+    })
+  };
+}
+
 function buildText(
   recipientName: string,
   heading: string,
@@ -319,6 +351,8 @@ function emailLayout(input: {
   body: string[];
   actionLabel: string;
   actionUrl: string;
+  /** Why this person gets it. */
+  reason?: string;
 }) {
   const paragraphs = input.body
     .map((paragraph) => `<p style="margin:0 0 16px;font-size:16px;line-height:1.55;">${escapeHtml(paragraph)}</p>`)
@@ -362,7 +396,7 @@ function emailLayout(input: {
               </td>
             </tr>
             <tr>
-              <td style="border-top:1px solid #DADEDA;padding:22px 32px;color:#59655F;font-size:14px;line-height:1.5;">You received this email because you have a Velabro account.</td>
+              <td style="border-top:1px solid #DADEDA;padding:22px 32px;color:#59655F;font-size:14px;line-height:1.5;">${escapeHtml(input.reason ?? "You received this email because you have a Velabro account.")}</td>
             </tr>
           </table>
         </td>

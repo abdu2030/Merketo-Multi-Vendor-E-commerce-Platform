@@ -36,6 +36,6 @@ export function nameWithOption(title: string, optionLabel?: string | null) {
 }
 
 /** "Colour: Blue, Size: 42" */
-function describeOption(optionNames: string[], optionValues: string[]) {
+export function describeOption(optionNames: string[], optionValues: string[]) {
   return optionNames.map((name, index) => `${name}: ${optionValues[index]}`).join(", ");
 }

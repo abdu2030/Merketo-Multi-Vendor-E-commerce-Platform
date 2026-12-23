@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import nodemailer, { Transporter } from "nodemailer";
 import {
+  renderBackInStockEmail,
   renderEmailVerificationEmail,
   renderNotificationEmail,
   renderOrderConfirmationEmail,
@@ -130,6 +131,13 @@ export class MailService implements OnModuleDestroy {
           status: job.status,
           trackingNumber: job.trackingNumber,
           orderUrl: `${this.frontendUrl}/dashboard/orders/${job.orderId}`
+        });
+      case "back-in-stock":
+        return renderBackInStockEmail({
+          recipientName: job.recipientName,
+          productTitle: job.productTitle,
+          storeName: job.storeName,
+          productUrl: `${this.frontendUrl}/products/${encodeURIComponent(job.productSlug)}`
         });
     }
   }

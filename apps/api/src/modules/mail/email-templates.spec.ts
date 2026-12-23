@@ -1,4 +1,5 @@
 import {
+  renderBackInStockEmail,
   renderEmailVerificationEmail,
   renderNotificationEmail,
   renderOrderConfirmationEmail,
@@ -21,6 +22,21 @@ describe("email templates", () => {
     expect(email.text).toContain("https://marketo.example");
     expect(email.html).toContain("Explore Velabro");
     expect(email.html).toContain("https://marketo.example");
+  });
+
+  it("tells someone without an account that something is back", () => {
+    const email = renderBackInStockEmail({
+      recipientName: "",
+      productTitle: "Speckled\r\nTumbler (Colour: Blue)",
+      storeName: "Fern & Clay",
+      productUrl: "https://marketo.example/products/speckled-tumbler"
+    });
+
+    expect(email.subject).toBe("Back in stock: Speckled Tumbler (Colour: Blue)");
+    expect(email.text).toContain("Hi there,");
+    expect(email.text).toContain("https://marketo.example/products/speckled-tumbler");
+    expect(email.html).toContain("Fern &amp; Clay");
+    expect(email.html).not.toContain("because you have a Velabro account");
   });
 
   it("escapes user-controlled notification content in HTML", () => {
