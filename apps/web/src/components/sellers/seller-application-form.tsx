@@ -1,9 +1,12 @@
 "use client";
 
-import { FormEvent, ReactNode, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { FormEvent, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { ArrowRight, Shield } from "@/components/imported/design-icons";
+import { Field } from "@/components/ui/field";
+import { Notice, PageHead } from "@/components/ui/states";
+import { messageFrom } from "@/lib/format";
 import { createSellerApplication } from "@/lib/seller-applications";
 
 type FormState = {
@@ -45,7 +48,7 @@ export function SellerApplicationForm() {
     }
 
     if (!accessToken) {
-      setError("Your session has expired. Please login again.");
+      setError("You’ve been signed out. Sign in again to send this.");
       return;
     }
 
@@ -65,135 +68,72 @@ export function SellerApplicationForm() {
       router.replace("/dashboard/seller/status");
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Seller application could not be submitted.",
+        messageFrom(caughtError, "We couldn’t send your application. Please try again.")
       );
     } finally {
       setIsSubmitting(false);
     }
   }
 
+  const field = (name: keyof FormState) => ({
+    className: "field",
+    name,
+    onChange: (event: { target: { value: string } }) => updateField(name, event.target.value),
+    value: form[name]
+  });
+
   return (
-    <form className="grid gap-5" onSubmit={handleSubmit}>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Store name">
-          <input
-            className={inputClass}
-            name="storeName"
-            onChange={(event) => updateField("storeName", event.target.value)}
-            placeholder="Example Market"
-            type="text"
-            value={form.storeName}
-          />
-        </Field>
-        <Field label="Business phone">
-          <input
-            className={inputClass}
-            name="phone"
-            onChange={(event) => updateField("phone", event.target.value)}
-            placeholder="+1 555 000 0000"
-            type="tel"
-            value={form.phone}
-          />
-        </Field>
-      </div>
-
-      <Field label="Store description">
-        <textarea
-          className={`${inputClass} min-h-36 py-3 leading-relaxed`}
-          name="storeDescription"
-          onChange={(event) =>
-            updateField("storeDescription", event.target.value)
-          }
-          placeholder="Tell us what you sell, who you serve, and what makes your store reliable."
-          rows={5}
-          value={form.storeDescription}
-        />
-      </Field>
-
-      <Field label="Business address">
-        <textarea
-          className={`${inputClass} min-h-28 py-3 leading-relaxed`}
-          name="address"
-          onChange={(event) => updateField("address", event.target.value)}
-          placeholder="Street, city, region, country"
-          rows={3}
-          value={form.address}
-        />
-      </Field>
-
-      <Field label="Business document URL">
-        <input
-          className={inputClass}
-          name="businessDocument"
-          onChange={(event) =>
-            updateField("businessDocument", event.target.value)
-          }
-          placeholder="https://example.com/document.pdf"
-          type="url"
-          value={form.businessDocument}
-        />
-      </Field>
-
-      <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-        <Shield className="mt-0.5 h-4 w-4 flex-shrink-0" />
+    <>
+      <PageHead title="Open a stall">
         <p>
-          Your store remains pending until an admin reviews the application.
+          Tell us what you make or sell. We read every application, and your stall opens as soon as it’s approved. Already applied?{" "}
+          <Link className="link text-ink" href="/dashboard/seller/status">
+            Check your application
+          </Link>
         </p>
-      </div>
-
-      {error ? (
-        <p className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-          {error}
-        </p>
-      ) : null}
-
-      <button
-        className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 text-sm font-extrabold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-fit"
-        disabled={isSubmitting}
-        type="submit"
-      >
-        {isSubmitting ? "Submitting..." : "Submit application"}
-        <ArrowRight className="h-4 w-4" />
-      </button>
-    </form>
+      </PageHead>
+      <form className="mt-8 grid max-w-2xl gap-5" onSubmit={handleSubmit}>
+        <Field label="Stall name">
+          <input {...field("storeName")} placeholder="Fern & Clay" type="text" />
+        </Field>
+        <Field hint="At least 20 characters. Shoppers will see this." label="What do you sell?">
+          <textarea {...field("storeDescription")} placeholder="Tableware and textiles, fired and woven in small runs." rows={4} />
+        </Field>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Business phone">
+            <input {...field("phone")} autoComplete="tel" type="tel" />
+          </Field>
+          <Field hint="A web address, if you have one." label="Link to a business document (optional)">
+            <input {...field("businessDocument")} placeholder="https://" type="url" />
+          </Field>
+        </div>
+        <Field label="Business address">
+          <textarea {...field("address")} autoComplete="street-address" rows={3} />
+        </Field>
+        {error ? <Notice>{error}</Notice> : null}
+        <button className="btn w-fit" disabled={isSubmitting} type="submit">
+          {isSubmitting ? "Sending..." : "Send application"}
+        </button>
+      </form>
+    </>
   );
 }
-
-function Field({
-  children,
-  label,
-}: {
-  children: ReactNode;
-  label: string;
-}) {
-  return (
-    <label className="grid gap-2">
-      <span className="text-sm font-bold text-stone-700">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-const inputClass =
-  "w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 text-sm text-stone-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10 min-h-12";
 
 function validateSellerApplication(form: FormState) {
   if (form.storeName.trim().length < 3) {
-    return "Store name must be at least 3 characters.";
+    return "Use at least 3 characters for your stall’s name.";
   }
 
   if (form.storeDescription.trim().length < 20) {
-    return "Store description must be at least 20 characters.";
+    return "Write at least 20 characters about what you sell.";
   }
 
   if (form.phone.trim().length < 7) {
-    return "Business phone must be at least 7 characters.";
+    return "Enter a business phone number of at least 7 digits.";
   }
 
   if (form.address.trim().length < 5) {
-    return "Business address must be at least 5 characters.";
+    return "Enter your business address.";
   }
 
   if (form.businessDocument.trim()) {
@@ -201,10 +141,10 @@ function validateSellerApplication(form: FormState) {
       const url = new URL(form.businessDocument.trim());
 
       if (!["http:", "https:"].includes(url.protocol)) {
-        return "Business document URL must start with http or https.";
+        return "The document link must start with http or https.";
       }
     } catch {
-      return "Business document must be a valid URL.";
+      return "The document link isn’t a web address. Leave it empty if you don’t have one.";
     }
   }
 

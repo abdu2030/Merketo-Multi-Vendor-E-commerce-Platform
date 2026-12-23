@@ -1,20 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import {
-  AlertCircle,
-  ArrowRight,
-  CreditCard,
-  MapPin,
-  RefreshCw,
-  ShoppingBag,
-  Truck,
-} from "@/components/imported/design-icons";
+import { ParcelProgress } from "@/components/orders/parcel-progress";
 import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
+import { Awning, stallColor } from "@/components/ui/awning";
+import { Photo } from "@/components/ui/photo";
+import { Empty, Loading, SummaryRow } from "@/components/ui/states";
+import { ApiError } from "@/lib/api";
+import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { BuyerOrderDetail, getBuyerOrder } from "@/lib/orders";
-import { formatDate, formatMoney, ProductThumb, StatusBadge } from "./order-history-client";
 
 export function OrderDetailClient({ orderId }: { orderId: string }) {
   const { accessToken, isLoading: authLoading } = useAuth();
@@ -35,7 +31,11 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
     try {
       setOrder(await getBuyerOrder(accessToken, orderId));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Order could not load.");
+      setError(
+        caught instanceof ApiError && caught.status === 404
+          ? "Check the link, or find it in your orders."
+          : "Check your connection, wait a minute, then try again."
+      );
     } finally {
       setIsLoading(false);
     }
@@ -47,195 +47,154 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
     }
   }, [authLoading, loadOrder]);
 
-  const addressLines = useMemo(() => formatAddress(order?.shippingAddress), [order]);
-
   if (authLoading || isLoading) {
-    return (
-      <section className="rounded-3xl border border-stone-200 bg-white p-8 shadow-sm">
-        <div className="flex items-center gap-3 text-sm font-extrabold text-stone-600">
-          <RefreshCw className="h-5 w-5 animate-spin text-emerald-600" />
-          Loading order
-        </div>
-      </section>
-    );
+    return <Loading>Loading your order...</Loading>;
   }
 
   if (error || !order) {
     return (
-      <section className="rounded-3xl border border-red-200 bg-red-50 p-8 shadow-sm">
-        <div className="flex items-start gap-3 text-sm font-bold text-red-700">
-          <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
-          <div>
-            <p className="font-extrabold">Order unavailable</p>
-            <p className="mt-1">{error ?? "Order was not found."}</p>
-            <Link className="mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-red-700 px-4 text-sm font-extrabold text-white transition hover:bg-red-800" href="/dashboard/orders">
-              Back to orders
-              <ArrowRight className="h-4 w-4" />
+      <Empty
+        action={
+          <>
+            <button className="btn" onClick={() => void loadOrder()} type="button">
+              Try again
+            </button>
+            <Link className="link" href="/dashboard/orders">
+              See your orders
             </Link>
-          </div>
-        </div>
-      </section>
+          </>
+        }
+        isPage
+        title="We couldn’t find that order"
+      >
+        {error}
+      </Empty>
     );
   }
 
-  const canReviewOrder = isReviewableOrderStatus(order.status);
+  const { currency, discountCents, shippingCents, subtotalCents, taxCents, totalCents } = order.totals;
+  const parcels = groupByParcel(order.items);
+  const addressLines = formatAddress(order.shippingAddress);
+  const canReview = ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"].includes(order.status);
 
   return (
-    <div className="grid gap-6">
-      <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm lg:p-8">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-          <div>
-            <Link className="text-sm font-extrabold text-emerald-700 transition hover:text-emerald-800" href="/dashboard/orders">
-              Back to order history
-            </Link>
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <StatusBadge status={order.status} />
-              <span className="rounded-full bg-stone-100 px-3 py-1 text-[11px] font-extrabold text-stone-500">
-                Placed {formatDate(order.placedAt)}
-              </span>
-            </div>
-            <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-stone-950">{order.orderNumber}</h2>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-stone-500">
-              Buyer-facing receipt, payment reference, shipping address, and seller fulfillment status for every item in this order.
-            </p>
-          </div>
-          <div className="rounded-3xl bg-stone-950 p-5 text-white lg:min-w-[260px]">
-            <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-300">Order total</p>
-            <p className="mt-2 text-3xl font-extrabold">{formatMoney(order.totals.totalCents, order.totals.currency)}</p>
-            <p className="mt-2 text-sm font-bold text-stone-400">{order.itemCount} {order.itemCount === 1 ? "item" : "items"}</p>
-          </div>
-        </div>
-      </section>
+    <>
+      <Link className="inline-block py-1 text-sm text-muted underline underline-offset-4 hover:text-ink" href="/dashboard/orders">
+        Your orders
+      </Link>
+      <h1 className="mt-2 text-4xl lg:text-5xl">{headingFor(order.status, parcels)}</h1>
+      <p className="mt-3 text-muted">
+        Order {order.orderNumber}, placed {formatDate(order.placedAt)}
+      </p>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <section className="rounded-3xl border border-stone-200 bg-white shadow-sm">
-          <div className="border-b border-stone-100 p-5 sm:p-6">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-                <ShoppingBag className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-xs font-extrabold uppercase tracking-widest text-stone-400">Items</p>
-                <h3 className="text-xl font-extrabold text-stone-950">Purchased products</h3>
-              </div>
-            </div>
-          </div>
-          <div className="divide-y divide-stone-100">
-            {order.items.map((item) => (
-              <article className="grid gap-4 p-5 sm:grid-cols-[56px_minmax(0,1fr)_auto] sm:items-start sm:p-6" key={item.id}>
-                <Link href={`/products/${item.product.slug}`}>
-                  <ProductThumb image={item.productImage} title={item.productTitle} />
-                </Link>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link className="text-lg font-extrabold text-stone-950 transition hover:text-emerald-700" href={`/products/${item.product.slug}`}>
-                      {item.productTitle}
+      <div className="mt-7 grid gap-8 xl:grid-cols-[minmax(0,1fr)_300px] xl:items-start xl:gap-12">
+        <div className="grid gap-5">
+          {parcels.map((items) => {
+            const [{ id, sellerFulfillmentStatus, store, trackingNumber }] = items;
+
+            return (
+              <section aria-label={`Parcel from ${store.name}`} className="border border-t-0 border-line" key={id}>
+                <Awning color={stallColor(store.slug)} />
+                <div className="px-3.5 pb-5 pt-2.5 sm:px-6">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-6">
+                    <h2 className="font-sans text-base font-semibold tracking-normal">{store.name}</h2>
+                    <Link className="link text-sm" href={`/products?storeSlug=${store.slug}`}>
+                      Visit stall
                     </Link>
-                    <span className="rounded-full bg-stone-100 px-3 py-1 text-[11px] font-extrabold text-stone-500">
-                      {item.store.name}
-                    </span>
                   </div>
-                  <p className="mt-1 text-sm font-bold text-stone-500">
-                    {formatMoney(item.unitPriceCents, order.totals.currency)} each - quantity {item.quantity}
-                  </p>
-                  <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
-                    <Truck className="h-3.5 w-3.5" />
-                    {item.sellerFulfillmentStatus.replace("_", " ")}
-                  </p>
-                  {item.trackingNumber ? (
-                    <p className="mt-2 text-xs font-bold text-stone-500">Tracking {item.trackingNumber}</p>
-                  ) : null}
-                  {canReviewOrder ? (
-                    <div className="mt-4">
-                      <ProductReviewsPanel
-                        compact
-                        productId={item.productId}
-                        productTitle={item.productTitle}
-                        showList={false}
-                      />
-                    </div>
-                  ) : null}
+                  <ParcelProgress
+                    paidAt={formatDateTime(order.placedAt)}
+                    status={sellerFulfillmentStatus}
+                    trackingNumber={trackingNumber}
+                  />
+                  {items.map((item) => (
+                    <article className="mt-5 border-t border-line pt-5" key={item.id}>
+                      <div className="flex gap-4">
+                        <Photo alt="" className="h-[72px] w-[72px] flex-none" src={item.productImage} />
+                        <div className="min-w-0 flex-1">
+                          <Link className="inline-block break-words py-0.5 font-medium underline-offset-4 hover:underline" href={`/products/${item.product.slug}`}>
+                            {item.productTitle}
+                          </Link>
+                          <p className="text-sm text-muted">
+                            Quantity {item.quantity}
+                            {item.quantity > 1 ? `, ${formatMoney(item.unitPriceCents, currency)} each` : null}
+                          </p>
+                        </div>
+                        <p className="font-semibold">{formatMoney(item.totalCents, currency)}</p>
+                      </div>
+                      {canReview ? (
+                        <div className="mt-4">
+                          <ProductReviewsPanel compact productId={item.productId} productTitle={item.productTitle} showList={false} />
+                        </div>
+                      ) : null}
+                    </article>
+                  ))}
                 </div>
-                <div className="text-left sm:text-right">
-                  <p className="text-xs font-extrabold uppercase tracking-widest text-stone-400">Line total</p>
-                  <p className="mt-1 text-lg font-extrabold text-stone-950">{formatMoney(item.totalCents, order.totals.currency)}</p>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
+              </section>
+            );
+          })}
+        </div>
 
-        <aside className="grid h-fit gap-4">
-          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-                <CreditCard className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-xs font-extrabold uppercase tracking-widest text-stone-400">Payment</p>
-                <h3 className="text-xl font-extrabold text-stone-950">{order.payment?.status ?? "Pending"}</h3>
-              </div>
-            </div>
-            <div className="mt-5 grid gap-3 text-sm font-bold text-stone-600">
-              <SummaryRow label="Provider" value={order.payment?.provider ?? "Stripe"} />
-              <SummaryRow label="Reference" value={shortReference(order.payment?.providerRef)} />
-              <SummaryRow label="Amount" value={formatMoney(order.payment?.amountCents ?? order.totals.totalCents, order.totals.currency)} />
-            </div>
+        <aside className="grid gap-7 bg-linen p-5 sm:p-6">
+          <section>
+            <h2 className="text-xl">Payment</h2>
+            <dl className="mt-3">
+              <SummaryRow label="Items" value={formatMoney(subtotalCents, currency)} />
+              {shippingCents ? <SummaryRow label="Delivery" value={formatMoney(shippingCents, currency)} /> : null}
+              {taxCents ? <SummaryRow label="Tax" value={formatMoney(taxCents, currency)} /> : null}
+              {discountCents ? <SummaryRow label="Discount" value={`−${formatMoney(discountCents, currency)}`} /> : null}
+            </dl>
+            <p className="figure mt-3 flex justify-between border-t border-edge pt-3 text-2xl">
+              <span>Total</span>
+              <span>{formatMoney(totalCents, currency)}</span>
+            </p>
           </section>
-
-          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-                <MapPin className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-xs font-extrabold uppercase tracking-widest text-stone-400">Delivery</p>
-                <h3 className="text-xl font-extrabold text-stone-950">Shipping address</h3>
-              </div>
-            </div>
-            <div className="mt-5 rounded-2xl bg-stone-50 p-4 text-sm font-bold leading-7 text-stone-600">
-              {addressLines.length ? addressLines.map((line) => <p key={line}>{line}</p>) : <p>No shipping address saved.</p>}
-            </div>
+          <section>
+            <h2 className="text-xl">Delivering to</h2>
+            <address className="mt-2 not-italic">
+              {addressLines.length ? addressLines.map((line) => <p key={line}>{line}</p>) : <p>No address was saved with this order.</p>}
+            </address>
           </section>
-
-          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-            <p className="text-xs font-extrabold uppercase tracking-widest text-stone-400">Summary</p>
-            <div className="mt-5 grid gap-3 text-sm font-bold text-stone-600">
-              <SummaryRow label="Subtotal" value={formatMoney(order.totals.subtotalCents, order.totals.currency)} />
-              <SummaryRow label="Shipping" value={formatMoney(order.totals.shippingCents, order.totals.currency)} />
-              <SummaryRow label="Tax" value={formatMoney(order.totals.taxCents, order.totals.currency)} />
-              <SummaryRow label="Discount" value={`-${formatMoney(order.totals.discountCents, order.totals.currency)}`} />
-            </div>
-            <div className="mt-5 flex items-center justify-between border-t border-stone-100 pt-5">
-              <span className="text-sm font-extrabold text-stone-950">Total</span>
-              <span className="text-xl font-extrabold text-stone-950">{formatMoney(order.totals.totalCents, order.totals.currency)}</span>
-            </div>
-          </section>
+          {order.payment?.providerRef ? (
+            <section>
+              <h2 className="text-xl">Payment reference</h2>
+              <p className="mt-2 break-all text-sm text-muted">{order.payment.providerRef}</p>
+            </section>
+          ) : null}
         </aside>
       </div>
-    </div>
+    </>
   );
 }
 
-function isReviewableOrderStatus(status: string) {
-  return ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"].includes(status);
-}
+type OrderItem = BuyerOrderDetail["items"][number];
 
-function SummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <span>{label}</span>
-      <span className="max-w-[180px] truncate text-right font-extrabold capitalize text-stone-950">{value.toLowerCase()}</span>
-    </div>
-  );
-}
+/** A stall can send its things separately, so a parcel is what shares a stall, a stage and a tracking number. */
+function groupByParcel(items: OrderItem[]) {
+  const parcels = new Map<string, OrderItem[]>();
 
-function shortReference(value?: string) {
-  if (!value) {
-    return "Not linked";
+  for (const item of items) {
+    const key = [item.store.id, item.sellerFulfillmentStatus, item.trackingNumber].join("|");
+    parcels.set(key, [...(parcels.get(key) ?? []), item]);
   }
 
-  return value.length > 18 ? `${value.slice(0, 10)}...${value.slice(-6)}` : value;
+  return [...parcels.values()];
+}
+
+function headingFor(orderStatus: BuyerOrderDetail["status"], parcels: OrderItem[][]) {
+  if (orderStatus === "CANCELLED") return "This order was cancelled";
+  if (orderStatus === "REFUNDED") return "This order was refunded";
+
+  const statuses = parcels.map(([{ sellerFulfillmentStatus }]) => sellerFulfillmentStatus);
+  const delivered = statuses.filter((status) => status === "DELIVERED").length;
+  const onTheWay = statuses.filter((status) => status === "SHIPPED").length;
+
+  if (statuses.length && delivered === statuses.length) return statuses.length === 1 ? "Your parcel has arrived" : "Every parcel has arrived";
+  if (onTheWay) return statuses.length === 1 ? "Your parcel is on the way" : `${onTheWay} of ${statuses.length} parcels on the way`;
+  if (delivered) return `${delivered} of ${statuses.length} parcels delivered`;
+  if (statuses.includes("PROCESSING")) return "Your order is being packed";
+
+  return "Your order is placed";
 }
 
 function formatAddress(address: unknown) {
