@@ -6,6 +6,7 @@ describe("ProductsService", () => {
   it("lists approved public products with filters, pagination, sorting, and formatted output", async () => {
     const product = buildProduct();
     const prisma = {
+      category: { findMany: jest.fn().mockResolvedValue([{ id: "footwear_id", parentId: null, slug: "footwear" }]) },
       product: {
         count: jest.fn(),
         findMany: jest.fn()
@@ -31,7 +32,7 @@ describe("ProductsService", () => {
         status: ProductStatus.APPROVED,
         priceCents: { gte: 1000, lte: 5000 },
         stockQuantity: { gt: 0 },
-        category: expect.objectContaining({ isActive: true, slug: "footwear" }),
+        category: { isActive: true, id: { in: ["footwear_id"] } },
         store: expect.objectContaining({
           status: SellerStatus.APPROVED,
           slug: "seller-store",
@@ -64,6 +65,55 @@ describe("ProductsService", () => {
         hasPreviousPage: true,
         sort: "price_asc"
       }
+    });
+  });
+
+  describe("filtering by category", () => {
+    const fashion = { id: "fashion_id", parentId: null, slug: "fashion" };
+    const shoes = { id: "shoes_id", parentId: "fashion_id", slug: "shoes" };
+    const sneakers = { id: "sneakers_id", parentId: "shoes_id", slug: "sneakers" };
+    const home = { id: "home_id", parentId: null, slug: "home" };
+
+    async function filterFor(query: { categoryId?: string; categorySlug?: string }, categories: object[]) {
+      const prisma = {
+        category: { findMany: jest.fn().mockResolvedValue(categories) },
+        product: { count: jest.fn(), findMany: jest.fn() },
+        $transaction: jest.fn().mockResolvedValue([0, []])
+      };
+
+      await new ProductsService(prisma as never).getAll({ ...query, sort: "newest", page: 1, limit: 12 });
+
+      const { category } = prisma.product.findMany.mock.calls[0][0].where;
+      expect(prisma.product.count.mock.calls[0][0].where.category).toEqual(category);
+
+      return { category, lookUps: prisma.category.findMany.mock.calls };
+    }
+
+    it("includes every active category beneath the chosen one, with a single look-up", async () => {
+      const bySlug = await filterFor({ categorySlug: "fashion" }, [sneakers, home, shoes, fashion]);
+      const byId = await filterFor({ categoryId: "shoes_id" }, [sneakers, home, shoes, fashion]);
+
+      expect(bySlug.category).toEqual({ isActive: true, id: { in: ["fashion_id", "shoes_id", "sneakers_id"] } });
+      expect(byId.category).toEqual({ isActive: true, id: { in: ["shoes_id", "sneakers_id"] } });
+      expect(bySlug.lookUps).toEqual([[expect.objectContaining({ where: { isActive: true } })]]);
+    });
+
+    it("stops when categories point at each other", async () => {
+      const { category } = await filterFor({ categorySlug: "fashion" }, [{ ...fashion, parentId: "sneakers_id" }, shoes, sneakers]);
+
+      expect(category.id).toEqual({ in: ["fashion_id", "shoes_id", "sneakers_id"] });
+    });
+
+    it("finds nothing when the category is unknown, inactive or doesn't match both filters", async () => {
+      expect((await filterFor({ categorySlug: "missing" }, [fashion, shoes])).category.id).toEqual({ in: [] });
+      expect((await filterFor({ categoryId: "home_id", categorySlug: "fashion" }, [fashion, home])).category.id).toEqual({ in: [] });
+    });
+
+    it("skips the look-up when no category is chosen", async () => {
+      const { category, lookUps } = await filterFor({}, [fashion]);
+
+      expect(category).toEqual({ isActive: true });
+      expect(lookUps).toHaveLength(0);
     });
   });
 

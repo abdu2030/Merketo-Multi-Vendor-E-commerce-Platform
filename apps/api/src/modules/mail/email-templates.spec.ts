@@ -98,4 +98,12 @@ describe("email templates", () => {
     expect(sellerNewOrder.subject).toContain("Seller Store");
     expect(shippingUpdate.text).toContain("TRACK123");
   });
+
+  it("shows how many items were bought and the total", () => {
+    const order = { recipientName: "Buyer", orderNumber: "ORD-1", itemCount: 3, totalCents: 21400, currency: "usd", orderUrl: "https://marketo.example/order" };
+    for (const email of [renderOrderConfirmationEmail(order), renderSellerNewOrderEmail({ ...order, storeName: "Fern" })]) {
+      expect(email.text).toContain("\n3 items, $214.00\n");
+      expect(email.html).toContain(">3 items, $214.00<");
+    }
+  });
 });
