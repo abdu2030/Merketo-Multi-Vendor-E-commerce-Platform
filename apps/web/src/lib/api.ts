@@ -97,3 +97,16 @@ function readRetryAfter(response: Response) {
 
   return wait > 0 ? wait : 0;
 }
+
+/** Null when the API says there is no such thing. Any other problem stays an error. */
+export async function orNull<T>(request: Promise<T>) {
+  try {
+    return await request;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+
+    throw error;
+  }
+}

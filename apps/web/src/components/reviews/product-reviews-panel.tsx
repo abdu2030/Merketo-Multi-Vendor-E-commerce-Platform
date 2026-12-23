@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { ReviewCard } from "@/components/reviews/review-card";
 import { Field } from "@/components/ui/field";
 import { Star } from "@/components/ui/icons";
-import { Photo } from "@/components/ui/photo";
 import { Notice } from "@/components/ui/states";
-import { formatCount, formatDate, messageFrom, plural } from "@/lib/format";
+import { formatCount, messageFrom, plural } from "@/lib/format";
 import { createProductReview, getProductReviews, ProductReview } from "@/lib/reviews";
 
 type ProductReviewsPanelProps = {
@@ -280,30 +280,6 @@ function StarRatingInput({ value, onChange }: { value: number; onChange: (value:
         ))}
       </div>
     </fieldset>
-  );
-}
-
-function ReviewCard({ review }: { review: ProductReview }) {
-  return (
-    <article className="min-w-0">
-      <p className="flex items-center gap-1.5">
-        <Star size={16} />
-        <span className="font-semibold">{review.rating}</span>
-        <span className="sr-only">out of 5</span>
-      </p>
-      <p className="mt-2 break-words">{review.comment}</p>
-      {review.images.length ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {review.images.map((image) => (
-            <Photo alt="A photo from this buyer" className="h-20 w-20" key={image} src={image} />
-          ))}
-        </div>
-      ) : null}
-      <p className="mt-2 text-sm text-muted">
-        {review.buyer.fullName}, {formatDate(review.createdAt)}
-        {review.verifiedPurchase ? ", bought this" : null}
-      </p>
-    </article>
   );
 }
 
