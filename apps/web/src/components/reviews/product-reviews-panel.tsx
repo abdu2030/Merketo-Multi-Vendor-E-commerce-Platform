@@ -1,9 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { AlertCircle, BadgeCheck, MessageSquare, RefreshCw, Star } from "@/components/imported/design-icons";
+import { Field } from "@/components/ui/field";
+import { Star } from "@/components/ui/icons";
+import { Photo } from "@/components/ui/photo";
+import { Notice } from "@/components/ui/states";
+import { formatCount, formatDate, messageFrom, plural } from "@/lib/format";
 import { createProductReview, getProductReviews, ProductReview } from "@/lib/reviews";
 
 type ProductReviewsPanelProps = {
@@ -36,6 +40,7 @@ export function ProductReviewsPanel({
   const [averageRating, setAverageRating] = useState(0);
   const [reviewCount, setReviewCount] = useState(0);
   const [isLoading, setIsLoading] = useState(showList);
+  const [loadError, setLoadError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [form, setForm] = useState<FormState>(initialForm);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +52,7 @@ export function ProductReviewsPanel({
     }
 
     setIsLoading(true);
-    setError(null);
+    setLoadError("");
 
     try {
       const response = await getProductReviews(productId);
@@ -55,7 +60,7 @@ export function ProductReviewsPanel({
       setAverageRating(response.product.averageRating);
       setReviewCount(response.product.reviewCount);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Reviews could not load.");
+      setLoadError(messageFrom(caught, "We couldn’t load the reviews."));
     } finally {
       setIsLoading(false);
     }
@@ -67,10 +72,17 @@ export function ProductReviewsPanel({
 
   const imageUrls = useMemo(() => parseImageUrls(form.imageUrls), [form.imageUrls]);
   const validationError = validateReviewForm(form.comment, imageUrls);
-  const displayedValidationError = form.comment || form.imageUrls ? validationError : null;
 
-  const handleSubmit = async () => {
-    if (!accessToken || validationError || isSubmitting) {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!accessToken || isSubmitting) {
+      return;
+    }
+
+    if (validationError) {
+      setMessage(null);
+      setError(validationError);
       return;
     }
 
@@ -86,7 +98,7 @@ export function ProductReviewsPanel({
       });
 
       setForm(initialForm);
-      setMessage("Review posted.");
+      setMessage("Thanks. Your review is posted.");
 
       if (showList) {
         setReviews((current) => [created, ...current.filter((review) => review.id !== created.id)]);
@@ -97,70 +109,79 @@ export function ProductReviewsPanel({
         });
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Review could not be posted.");
+      setError(messageFrom(caught, "We couldn’t post your review. Please try again."));
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const reviewForm = (
+    <ReviewForm
+      authLoading={authLoading}
+      error={error}
+      form={form}
+      hasSession={Boolean(accessToken)}
+      isSessionUnknown={isSessionUnknown}
+      isSubmitting={isSubmitting}
+      message={message}
+      onChange={setForm}
+      onRetrySession={retrySession}
+      onSubmit={(event) => void handleSubmit(event)}
+    />
+  );
+
+  if (compact) {
+    return (
+      <details className="border-t border-line pt-3">
+        <summary className="link w-fit cursor-pointer text-sm">Review {productTitle}</summary>
+        <div className="mt-4 max-w-xl">{reviewForm}</div>
+      </details>
+    );
+  }
+
   return (
-    <section className={compact ? "rounded-2xl border border-stone-200 bg-stone-50 p-4" : "rounded-3xl border border-stone-200 bg-white p-6 shadow-sm lg:p-8"}>
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-700">Verified reviews</p>
-          <h2 className={compact ? "mt-1 text-lg font-extrabold text-stone-950" : "mt-2 text-2xl font-extrabold tracking-tight text-stone-950"}>
-            {compact ? `Review ${productTitle}` : "Customer feedback"}
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-500">
-            Only buyers with a paid order for this product can post a review.
-          </p>
-        </div>
-        {showList ? (
-          <div className="flex items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-amber-800">
-            <Star className="h-5 w-5 fill-amber-400 text-amber-500" />
-            <div>
-              <p className="text-lg font-extrabold">{averageRating.toFixed(1)}</p>
-              <p className="text-xs font-bold">{reviewCount} {reviewCount === 1 ? "review" : "reviews"}</p>
-            </div>
+    <section className="grid gap-10 lg:grid-cols-[300px_1fr] lg:gap-14">
+      <div>
+        <h2 className="text-4xl">What buyers say</h2>
+        {reviewCount ? (
+          <div className="mt-3.5 flex items-center gap-3">
+            <p className="figure text-6xl">{averageRating.toFixed(1)}</p>
+            <p className="text-muted">
+              from {formatCount(reviewCount)} verified
+              <br />
+              {reviewCount === 1 ? "purchase" : "purchases"}
+            </p>
           </div>
         ) : null}
       </div>
-
-      <ReviewForm
-        authLoading={authLoading}
-        error={error}
-        form={form}
-        hasSession={Boolean(accessToken)}
-        isSessionUnknown={isSessionUnknown}
-        isSubmitting={isSubmitting}
-        message={message}
-        onChange={setForm}
-        onRetrySession={retrySession}
-        onSubmit={() => void handleSubmit()}
-        validationError={validationError}
-        displayedValidationError={displayedValidationError}
-      />
-
-      {showList ? (
-        <div className={compact ? "mt-5" : "mt-8"}>
-          {isLoading ? (
-            <div className="flex items-center gap-3 rounded-2xl bg-stone-50 p-4 text-sm font-extrabold text-stone-600">
-              <RefreshCw className="h-4 w-4 animate-spin text-emerald-600" />
-              Loading reviews
-            </div>
+      <div>
+        {showList ? (
+          isLoading ? (
+            <p className="text-muted" role="status">
+              Loading reviews...
+            </p>
+          ) : loadError ? (
+            <Notice>
+              {loadError}{" "}
+              <button className="link" onClick={() => void loadReviews()} type="button">
+                Load the reviews again
+              </button>
+            </Notice>
           ) : reviews.length ? (
-            <div className="grid gap-3">
+            <div className="grid gap-x-9 gap-y-8 sm:grid-cols-2">
               {reviews.map((review) => (
                 <ReviewCard key={review.id} review={review} />
               ))}
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 p-5 text-sm font-bold text-stone-500">
-              No reviews yet.
-            </div>
-          )}
+            <p className="text-lg">No reviews yet. If you buy this, yours could be the first.</p>
+          )
+        ) : null}
+        <div className="mt-10 max-w-xl border-t border-line pt-6">
+          <h3 className="mb-3 text-xl">Write a review</h3>
+          {reviewForm}
         </div>
-      ) : null}
+      </div>
     </section>
   );
 }
@@ -175,9 +196,7 @@ function ReviewForm({
   message,
   onChange,
   onRetrySession,
-  onSubmit,
-  validationError,
-  displayedValidationError
+  onSubmit
 }: {
   authLoading: boolean;
   error: string | null;
@@ -188,166 +207,104 @@ function ReviewForm({
   message: string | null;
   onChange: (form: FormState) => void;
   onRetrySession: () => void;
-  onSubmit: () => void;
-  validationError: string | null;
-  displayedValidationError: string | null;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   if (authLoading) {
-    return (
-      <div className="mt-5 flex items-center gap-3 rounded-2xl bg-stone-50 p-4 text-sm font-extrabold text-stone-600">
-        <RefreshCw className="h-4 w-4 animate-spin text-emerald-600" />
-        Checking review access
-      </div>
-    );
+    return <p className="text-muted">One moment...</p>;
   }
 
   if (isSessionUnknown) {
     return (
-      <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm font-bold leading-6 text-stone-600">We couldn’t check whether you’re signed in, so you can’t write a review yet.</p>
-        <button className="inline-flex h-11 shrink-0 items-center justify-center rounded-2xl bg-stone-950 px-4 text-sm font-extrabold text-white transition hover:bg-stone-800" onClick={onRetrySession} type="button">
+      <>
+        <p>We couldn’t check whether you’re signed in, so you can’t write a review yet.</p>
+        <button className="btn btn-outline btn-small mt-4" onClick={onRetrySession} type="button">
           Try again
         </button>
-      </div>
+      </>
     );
   }
 
   if (!hasSession) {
     return (
-      <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <MessageSquare className="mt-0.5 h-5 w-5 text-emerald-700" />
-          <p className="text-sm font-bold leading-6 text-stone-600">Sign in with the buyer account used for checkout to write a verified review.</p>
-        </div>
-        <Link className="inline-flex h-11 items-center justify-center rounded-2xl bg-stone-950 px-4 text-sm font-extrabold text-white transition hover:bg-stone-800" href="/login">
+      <p>
+        Only people who bought this can review it.{" "}
+        <Link className="link" href="/login">
           Sign in
-        </Link>
-      </div>
+        </Link>{" "}
+        with the account you used to buy it.
+      </p>
     );
   }
 
   return (
-    <div className="mt-5 rounded-2xl border border-stone-200 bg-stone-50 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm font-extrabold text-stone-950">Your review</p>
-          <p className="mt-1 text-xs font-bold text-stone-500">Rating, comment, and optional image URLs.</p>
-        </div>
-        <StarRatingInput value={form.rating} onChange={(rating) => onChange({ ...form, rating })} />
-      </div>
-
-      <label className="mt-4 block">
-        <span className="text-xs font-extrabold uppercase tracking-widest text-stone-500">Comment</span>
+    <form className="grid gap-4" noValidate onSubmit={onSubmit}>
+      <StarRatingInput value={form.rating} onChange={(rating) => onChange({ ...form, rating })} />
+      <Field hint="Only people who bought this can post a review." label="Your review">
         <textarea
-          className="mt-2 min-h-28 w-full rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm font-bold leading-6 text-stone-800 outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
+          className="field"
           maxLength={1000}
-          minLength={10}
           onChange={(event) => onChange({ ...form, comment: event.target.value })}
           placeholder="What should other buyers know?"
+          rows={4}
           value={form.comment}
         />
-      </label>
-
-      <label className="mt-3 block">
-        <span className="text-xs font-extrabold uppercase tracking-widest text-stone-500">Image URLs</span>
+      </Field>
+      <Field hint="Separate several with commas." label="Links to your photos (optional)">
         <input
-          className="mt-2 h-12 w-full rounded-2xl border border-stone-200 bg-white px-4 text-sm font-bold text-stone-800 outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
+          className="field"
           onChange={(event) => onChange({ ...form, imageUrls: event.target.value })}
-          placeholder="Optional, comma separated"
+          placeholder="https://"
           value={form.imageUrls}
         />
-      </label>
-
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <StatusMessage error={error ?? displayedValidationError} message={message} />
-        <button
-          className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 text-sm font-extrabold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500"
-          disabled={Boolean(validationError) || isSubmitting}
-          onClick={onSubmit}
-          type="button"
-        >
-          {isSubmitting ? "Posting..." : "Post review"}
-          <BadgeCheck className="h-4 w-4" />
-        </button>
-      </div>
-    </div>
+      </Field>
+      {error ? <Notice>{error}</Notice> : null}
+      {message ? <Notice tone="good">{message}</Notice> : null}
+      <button className="btn w-fit" disabled={isSubmitting} type="submit">
+        {isSubmitting ? "Posting..." : "Post review"}
+      </button>
+    </form>
   );
 }
 
 function StarRatingInput({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   return (
-    <div className="flex items-center gap-1" role="radiogroup" aria-label="Review rating">
-      {[1, 2, 3, 4, 5].map((rating) => (
-        <button
-          aria-checked={value === rating}
-          aria-label={`${rating} star${rating === 1 ? "" : "s"}`}
-          className="flex h-9 w-9 items-center justify-center rounded-xl text-amber-500 transition hover:bg-amber-50"
-          key={rating}
-          onClick={() => onChange(rating)}
-          role="radio"
-          type="button"
-        >
-          <Star className={`h-5 w-5 ${rating <= value ? "fill-amber-400" : "fill-transparent text-stone-300"}`} />
-        </button>
-      ))}
-    </div>
+    <fieldset>
+      <legend className="mb-1 text-sm font-medium">Your rating</legend>
+      <div className="-ml-1.5 flex">
+        {[1, 2, 3, 4, 5].map((rating) => (
+          <label className="cursor-pointer p-1.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink" key={rating}>
+            <input checked={value === rating} className="sr-only" name="rating" onChange={() => onChange(rating)} type="radio" value={rating} />
+            <Star filled={rating <= value} size={28} />
+            <span className="sr-only">{plural(rating, "star")}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
 function ReviewCard({ review }: { review: ProductReview }) {
   return (
-    <article className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <p className="font-extrabold text-stone-950">{review.buyer.fullName}</p>
-            {review.verifiedPurchase ? (
-              <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
-                Verified
-              </span>
-            ) : null}
-          </div>
-          <p className="mt-1 text-xs font-bold text-stone-500">{formatReviewDate(review.createdAt)}</p>
-        </div>
-        <Stars value={review.rating} />
-      </div>
-      <p className="mt-3 text-sm font-semibold leading-7 text-stone-600">{review.comment}</p>
+    <article className="min-w-0">
+      <p className="flex items-center gap-1.5">
+        <Star size={16} />
+        <span className="font-semibold">{review.rating}</span>
+        <span className="sr-only">out of 5</span>
+      </p>
+      <p className="mt-2 break-words">{review.comment}</p>
       {review.images.length ? (
-        <div className="mt-3 flex gap-2 overflow-x-auto">
+        <div className="mt-3 flex flex-wrap gap-2">
           {review.images.map((image) => (
-            <img className="h-16 w-16 rounded-2xl object-cover" key={image} src={image} alt="Review image" />
+            <Photo alt="A photo from this buyer" className="h-20 w-20" key={image} src={image} />
           ))}
         </div>
       ) : null}
+      <p className="mt-2 text-sm text-muted">
+        {review.buyer.fullName}, {formatDate(review.createdAt)}
+        {review.verifiedPurchase ? ", bought this" : null}
+      </p>
     </article>
   );
-}
-
-function Stars({ value }: { value: number }) {
-  return (
-    <div className="flex items-center gap-1" aria-label={`${value} out of 5 stars`}>
-      {[1, 2, 3, 4, 5].map((rating) => (
-        <Star className={`h-4 w-4 ${rating <= value ? "fill-amber-400 text-amber-500" : "text-stone-300"}`} key={rating} />
-      ))}
-    </div>
-  );
-}
-
-function StatusMessage({ error, message }: { error: string | null; message: string | null }) {
-  if (error) {
-    return (
-      <p className="flex items-start gap-2 text-sm font-bold text-red-700">
-        <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-        {error}
-      </p>
-    );
-  }
-
-  if (message) {
-    return <p className="text-sm font-extrabold text-emerald-700">{message}</p>;
-  }
-
-  return <p className="text-xs font-bold text-stone-500">Reviews publish after verified purchase checks pass.</p>;
 }
 
 function parseImageUrls(value: string) {
@@ -362,17 +319,17 @@ function validateReviewForm(comment: string, imageUrls: string[]) {
   const trimmed = comment.trim();
 
   if (trimmed.length < 10) {
-    return "Comment must be at least 10 characters.";
+    return "Write at least 10 characters about it.";
   }
 
   if (trimmed.length > 1000) {
-    return "Comment must be 1000 characters or less.";
+    return "Shorten your review to 1,000 characters or fewer.";
   }
 
   const invalidUrl = imageUrls.find((image) => !isValidUrl(image));
 
   if (invalidUrl) {
-    return `Invalid image URL: ${invalidUrl}`;
+    return `This isn’t a web address: ${invalidUrl}`;
   }
 
   return null;
@@ -385,12 +342,4 @@ function isValidUrl(value: string) {
   } catch {
     return false;
   }
-}
-
-function formatReviewDate(value: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric"
-  }).format(new Date(value));
 }
