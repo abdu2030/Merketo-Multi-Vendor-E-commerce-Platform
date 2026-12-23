@@ -1,4 +1,4 @@
-import { IsOptional, IsString, MinLength } from "class-validator";
+import { IsOptional, IsString, MaxLength, MinLength } from "class-validator";
 
 export class UpdateStoreSettingsDto {
   @IsOptional()
@@ -11,13 +11,24 @@ export class UpdateStoreSettingsDto {
   @MinLength(10)
   description?: string;
 
+  /** For this and everything below, null takes away what was there. */
   @IsOptional()
   @IsString()
   @MinLength(7)
-  phone?: string;
+  phone?: string | null;
 
   @IsOptional()
   @IsString()
   @MinLength(10)
-  bio?: string;
+  bio?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(600)
+  deliveryNote?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(600)
+  returnsNote?: string | null;
 }

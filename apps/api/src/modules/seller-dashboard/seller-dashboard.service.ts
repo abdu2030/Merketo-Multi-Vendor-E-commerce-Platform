@@ -62,12 +62,14 @@ export class SellerDashboardService {
 
     const store = sellerProfile.store;
     const sellerProfileUpdates = {
-      bio: dto.bio?.trim(),
-      phone: dto.phone?.trim(),
+      bio: trimOrClear(dto.bio),
+      phone: trimOrClear(dto.phone),
     };
     const storeUpdates = {
       name: dto.name?.trim(),
       description: dto.description?.trim(),
+      deliveryNote: trimOrClear(dto.deliveryNote),
+      returnsNote: trimOrClear(dto.returnsNote),
     };
     const sellerProfileChanges = buildChanges(
       {
@@ -80,6 +82,8 @@ export class SellerDashboardService {
       {
         name: store.name,
         description: store.description,
+        deliveryNote: store.deliveryNote,
+        returnsNote: store.returnsNote,
       },
       storeUpdates,
     );
@@ -140,6 +144,11 @@ export class SellerDashboardService {
 
     return sellerProfile;
   }
+}
+
+/** Leaves out what wasn't sent, and empties what was sent as null or as nothing but spaces. */
+function trimOrClear(value: string | null | undefined) {
+  return value === undefined ? undefined : value?.trim() || null;
 }
 
 type AuditFieldValue = string | null | undefined;
