@@ -1,6 +1,7 @@
 import { Transform } from "class-transformer";
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
 import { IsCuid } from "../../../common/validation/cuid";
+import { MOST_CHOICES } from "../product-filters";
 
 export const productSortOptions = [
   "newest",
@@ -37,6 +38,35 @@ export class ListProductsQueryDto {
   @MaxLength(100)
   storeSlug?: string;
 
+  /** Any of these stalls, by the names in their web addresses. */
+  @IsOptional()
+  @Transform(({ value }) => toOptionalList(value))
+  @ArrayMaxSize(MOST_CHOICES)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  stalls?: string[];
+
+  /** Any of these colours. With a size as well, one option has to have both. */
+  @IsOptional()
+  @Transform(({ value }) => toOptionalList(value))
+  @ArrayMaxSize(MOST_CHOICES)
+  @IsString({ each: true })
+  @MaxLength(80, { each: true })
+  colours?: string[];
+
+  @IsOptional()
+  @Transform(({ value }) => toOptionalList(value))
+  @ArrayMaxSize(MOST_CHOICES)
+  @IsString({ each: true })
+  @MaxLength(80, { each: true })
+  sizes?: string[];
+
+  /** Also list the stalls, colours and sizes there are to choose from. */
+  @IsOptional()
+  @Transform(({ value }) => toOptionalBoolean(value))
+  @IsBoolean()
+  withChoices?: boolean;
+
   @IsOptional()
   @Transform(({ value }) => toOptionalNumber(value))
   @IsInt()
@@ -70,6 +100,15 @@ export class ListProductsQueryDto {
   @Min(1)
   @Max(60)
   limit = 12;
+}
+
+/** An address holds one value as text, and several as a list. */
+function toOptionalList(value: unknown) {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+
+  return Array.isArray(value) ? value : [value];
 }
 
 function toOptionalNumber(value: unknown) {

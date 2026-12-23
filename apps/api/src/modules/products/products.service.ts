@@ -2,11 +2,13 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ListProductsQueryDto, ProductSort } from "./dto/list-products-query.dto";
+import { listChoices } from "./product-filters";
 import { correctSpelling, listWords, rateMatch, toSearchWords } from "./search-text";
 
 // Far more than a shopper looks through, and few enough to keep in memory for a moment.
 const MOST_RATED = 2000;
 const MOST_READ_FOR_WORDS = 5000;
+const MOST_READ_FOR_CHOICES = 2000;
 const MOST_SUGGESTED_PRODUCTS = 5;
 const MOST_SUGGESTED_PLACES = 3;
 
@@ -35,6 +37,7 @@ export class ProductsService {
 
     const { products, total } = found;
     const totalPages = Math.ceil(total / limit);
+    const choices = query.withChoices ? await this.findChoices({ ...query, q: correctedSearch ?? query.q }, categoryIds) : undefined;
 
     return {
       items: products.map((product) => formatPublicProduct(product, product.variants.length > 0)),
@@ -48,7 +51,8 @@ export class ProductsService {
         sort: query.sort ?? "newest",
         // What was looked for instead, when nothing matched the shopper's own spelling.
         correctedSearch
-      }
+      },
+      ...(choices ? { choices } : {})
     };
   }
 
@@ -128,7 +132,7 @@ export class ProductsService {
   }
 
   private async findPage(query: ListProductsQueryDto, categoryIds?: string[]) {
-    const where = buildPublicProductWhere(query, categoryIds);
+    const where = buildPublicProductWhere(query, categoryIds, await this.findSpellings(query));
     const take = query.limit ?? 12;
     const skip = ((query.page ?? 1) - 1) * take;
     const words = toSearchWords(query.q ?? "");
@@ -167,6 +171,35 @@ export class ProductsService {
     const products = await this.prisma.product.findMany({ where: { ...where, id: { in: ids } }, select: publicProductSelect });
 
     return { products: products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)), total: matches.length };
+  }
+
+  /** The other filters are left out, so a shopper can still add a second colour after choosing the first. */
+  private async findChoices({ q, storeId, storeSlug }: ListProductsQueryDto, categoryIds?: string[]) {
+    const products = await this.prisma.product.findMany({
+      where: buildPublicProductWhere({ q, storeId, storeSlug } as ListProductsQueryDto, categoryIds),
+      orderBy: { createdAt: "desc" },
+      take: MOST_READ_FOR_CHOICES,
+      select: { optionNames: true, store: { select: { name: true, slug: true } }, variants: { select: { optionValues: true } } }
+    });
+
+    return listChoices(products);
+  }
+
+  /** Sellers write "Blue", "blue" or "BLUE". The database can only look for the exact words, so find out which are used. */
+  private async findSpellings({ colours = [], sizes = [] }: ListProductsQueryDto): Promise<Spellings | undefined> {
+    const wanted = [...new Set([...colours, ...sizes].map((value) => value.toLowerCase()))];
+
+    if (!wanted.length) {
+      return undefined;
+    }
+
+    const used = await this.prisma.$queryRaw<{ spelling: string }[]>`
+      SELECT DISTINCT spelling FROM product_variants, unnest("optionValues") AS spelling WHERE lower(spelling) IN (${Prisma.join(wanted)})
+    `;
+    const spell = (values: string[]) =>
+      used.map(({ spelling }) => spelling).filter((spelling) => values.some((value) => value.toLowerCase() === spelling.toLowerCase()));
+
+    return { ...(colours.length ? { colours: spell(colours) } : {}), ...(sizes.length ? { sizes: spell(sizes) } : {}) };
   }
 
   private async findKnownWords() {
@@ -279,6 +312,8 @@ const publicProductDetailSelect = {
 type PublicProduct = Prisma.ProductGetPayload<{ select: typeof publicProductSelect }>;
 type PublicProductDetail = Prisma.ProductGetPayload<{ select: typeof publicProductDetailSelect }>;
 
+type Spellings = { colours?: string[]; sizes?: string[] };
+
 function buildPublicVisibilityWhere(): Prisma.ProductWhereInput {
   return {
     status: ProductStatus.APPROVED,
@@ -309,7 +344,7 @@ function collectCategoryIds(rootId: string, categories: { id: string; parentId: 
   return [...ids];
 }
 
-function buildPublicProductWhere(query: ListProductsQueryDto, categoryIds?: string[]): Prisma.ProductWhereInput {
+function buildPublicProductWhere(query: ListProductsQueryDto, categoryIds?: string[], spellings?: Spellings): Prisma.ProductWhereInput {
   const search = query.q?.trim();
   // The database reads these signs as "anything", so searching for "%" would list the whole shop.
   const phrase = search?.replace(/[\\%_]/g, "\\$&");
@@ -334,12 +369,24 @@ function buildPublicProductWhere(query: ListProductsQueryDto, categoryIds?: stri
       status: SellerStatus.APPROVED,
       ...(query.storeId ? { id: query.storeId } : {}),
       ...(query.storeSlug ? { slug: query.storeSlug } : {}),
+      ...(query.stalls?.length ? { AND: { slug: { in: query.stalls } } } : {}),
       sellerProfile: {
         status: SellerStatus.APPROVED
       }
     },
     ...(Object.keys(priceCents).length ? { priceCents } : {}),
     ...(query.inStock ? { stockQuantity: { gt: 0 } } : {}),
+    // One option has to be all of these. A shoe in blue, and in 42 but only in red, isn't a blue 42.
+    ...(spellings
+      ? {
+          variants: {
+            some: {
+              AND: Object.values(spellings).map((values) => ({ optionValues: { hasSome: values } })),
+              ...(query.inStock ? { stockQuantity: { gt: 0 } } : {})
+            }
+          }
+        }
+      : {}),
     ...(search
       ? {
           OR: [
