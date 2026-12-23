@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { FormEvent, useState } from "react";
 import { AccountCard, AccountError, AccountText } from "@/components/auth/account-card";
 import { useAuth } from "@/components/auth/auth-provider";

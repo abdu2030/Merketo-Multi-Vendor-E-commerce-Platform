@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useProductChoice } from "@/components/products/product-choice";

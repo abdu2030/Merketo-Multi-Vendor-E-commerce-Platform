@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import type { ReactNode } from "react";
 import { SimpleFrame } from "@/components/shop/simple-frame";
 import { Awning } from "@/components/ui/awning";

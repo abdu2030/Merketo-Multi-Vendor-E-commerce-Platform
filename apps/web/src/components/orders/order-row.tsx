@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { StatusText } from "@/components/ui/status";
 import { formatDate, formatMoney, plural } from "@/lib/format";

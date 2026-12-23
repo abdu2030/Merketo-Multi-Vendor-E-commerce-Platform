@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ShopFrame } from "@/components/shop/shop-frame";
 
 export const metadata: Metadata = { title: "Page not found" };

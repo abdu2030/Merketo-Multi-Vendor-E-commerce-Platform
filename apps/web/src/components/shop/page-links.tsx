@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 
 /** Previous and next, under a list that has more than one page. */
 export function PageLinks({ hrefFor, page, totalPages }: { hrefFor: (page: number) => string; page: number; totalPages: number }) {
