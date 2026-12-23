@@ -33,6 +33,8 @@ type AuthState = {
   isSessionUnknown: boolean;
   /** The person asked to sign out, and the API hasn’t confirmed it yet. */
   isSigningOut: boolean;
+  /** The API ended the session while the person was using the site. */
+  hasSessionEnded: boolean;
   retrySession: () => void;
   signIn: (input: LoginInput) => Promise<void>;
   signUp: (input: RegisterInput) => Promise<void>;
@@ -66,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSessionUnknown, setIsSessionUnknown] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [hasSessionEnded, setHasSessionEnded] = useState(false);
   const checking = useRef<AbortController | null>(null);
   const signedIn = useRef<SignedIn | null>(null);
 
@@ -88,6 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(session?.user ?? null);
     setIsSessionUnknown(false);
     setIsSigningOut(false);
+    setHasSessionEnded(false);
     setIsLoading(false);
   }, [replaceToken]);
 
@@ -224,6 +228,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (isSessionRejected(error)) {
         clearSession();
+        setHasSessionEnded(true);
         throw signedOutError();
       }
 
@@ -281,6 +286,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       isSessionUnknown,
       isSigningOut,
+      hasSessionEnded,
       retrySession,
       signIn,
       signUp,
@@ -289,6 +295,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [
       accessToken,
+      hasSessionEnded,
       isLoading,
       isSessionUnknown,
       isSigningOut,
