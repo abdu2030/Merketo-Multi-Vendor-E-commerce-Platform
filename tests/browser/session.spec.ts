@@ -24,7 +24,7 @@ async function signIn(page: Page) {
 }
 
 async function expectSignedIn(page: Page) {
-  await expect(page.getByText("Loading your workspace...")).toHaveCount(0);
+  await expect(page.getByText("Loading your account...")).toHaveCount(0);
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 }
