@@ -58,33 +58,25 @@ export class CartService {
       this.getOrCreateActiveCart(userId),
       this.findPurchasableProduct(dto.productId, held)
     ]);
-    const existingItem = await this.prisma.cartItem.findUnique({
-      where: {
-        cartId_productId: {
-          cartId: cart.id,
-          productId: product.id
-        }
-      },
-      select: { id: true, quantity: true }
+
+    await this.prisma.$transaction(async (tx) => {
+      // This makes others wait their turn, so adding a thing twice at once can't make two lines of it.
+      await tx.cart.update({ where: { id: cart.id }, data: { updatedAt: new Date() } });
+
+      const existingItem = await tx.cartItem.findFirst({
+        where: { cartId: cart.id, productId: product.id },
+        select: { id: true, quantity: true }
+      });
+      const nextQuantity = (existingItem?.quantity ?? 0) + dto.quantity;
+
+      assertStockAvailable(product.stockQuantity, nextQuantity);
+
+      if (existingItem) {
+        await tx.cartItem.update({ where: { id: existingItem.id }, data: { quantity: nextQuantity } });
+      } else {
+        await tx.cartItem.create({ data: { cartId: cart.id, productId: product.id, quantity: dto.quantity } });
+      }
     });
-    const nextQuantity = (existingItem?.quantity ?? 0) + dto.quantity;
-
-    assertStockAvailable(product.stockQuantity, nextQuantity);
-
-    if (existingItem) {
-      await this.prisma.cartItem.update({
-        where: { id: existingItem.id },
-        data: { quantity: nextQuantity }
-      });
-    } else {
-      await this.prisma.cartItem.create({
-        data: {
-          cartId: cart.id,
-          productId: product.id,
-          quantity: dto.quantity
-        }
-      });
-    }
 
     await this.cache.invalidate(userId);
 

@@ -174,6 +174,7 @@ const adminProductListSelect = {
 
 const adminProductDetailSelect = {
   ...adminProductListSelect,
+  optionNames: true,
   images: {
     orderBy: { sortOrder: "asc" },
     select: {
@@ -186,16 +187,12 @@ const adminProductDetailSelect = {
     }
   },
   variants: {
-    orderBy: { createdAt: "asc" },
+    orderBy: { sortOrder: "asc" },
     select: {
       id: true,
-      name: true,
-      value: true,
-      sku: true,
+      optionValues: true,
       priceDeltaCents: true,
-      stockQuantity: true,
-      createdAt: true,
-      updatedAt: true
+      stockQuantity: true
     }
   }
 } as const;

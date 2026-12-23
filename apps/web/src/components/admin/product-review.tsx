@@ -10,6 +10,7 @@ import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { AdminProduct, decideAdminProduct, getAdminProduct, getPendingAdminProducts, ProductDecision } from "@/lib/admin-products";
 import { formatDate, formatMoney, messageFrom, plural } from "@/lib/format";
+import { listValues } from "@/lib/options";
 
 export function ProductReview() {
   const { accessToken } = useAuth();
@@ -142,12 +143,12 @@ export function ProductReview() {
           <p className="my-5 whitespace-pre-line break-words">{opened.description}</p>
           <Details
             rows={[
-              ["Price", formatMoney(opened.priceCents, opened.currency)],
+              [opened.variants?.some(({ priceDeltaCents }) => priceDeltaCents) ? "Price from" : "Price", formatMoney(opened.priceCents, opened.currency)],
               ["Stock", opened.stockQuantity],
               ["Category", opened.category.name],
               ["Stall", opened.store.name],
               ["Owner", `${opened.store.sellerProfile.user.fullName}\n${opened.store.sellerProfile.user.email}`],
-              ["Options", opened.variants?.length ? opened.variants.map(({ name, value }) => `${name}: ${value}`).join(", ") : "None"]
+              ...(opened.optionNames ?? []).map((name, index) => [name, listValues(opened.variants ?? [], index).join(", ")] as [string, string])
             ]}
           />
           <div className="mt-6 flex flex-wrap items-center gap-6">
