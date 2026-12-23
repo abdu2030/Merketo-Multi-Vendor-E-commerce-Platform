@@ -538,6 +538,143 @@ test("a visitor's new checkout replaces their old one, and a paid one is not cha
   await assert.rejects(startVisitorCheckout({ visitorKey: null }), { status: 400 });
 });
 
+test("signing in adds a visitor's cart to the one in the account, once", async () => {
+  const mug = await createProduct({ stock: 9 });
+  const vase = await createProduct({ stock: 2 });
+  const shoe = await createShoe({ Blue: 4, Red: 4 });
+  const buyer = await createBuyer([[mug, 1], [vase, 1], [shoe, 1, shoe.Red]]);
+  const visitor = await addAsVisitor([mug, 2]);
+  await cart.addItem(visitor, { productId: vase.id, quantity: 2 });
+  await cart.addItem(visitor, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 });
+  await cart.addItem(visitor, { productId: shoe.id, variantId: shoe.Red, quantity: 1 });
+
+  await Promise.all([1, 2, 3].map(() => cart.mergeVisitorCart(buyer.id, visitor.visitorKey)));
+
+  // There are only 2 vases, so 1 and 2 make 2.
+  const { items } = await cart.mergeVisitorCart(buyer.id, visitor.visitorKey);
+  const label = (item) => [item.product.id, item.optionLabel, item.quantity].join();
+  assert.deepEqual(items.map(label).sort(), [[mug.id, null, 3], [vase.id, null, 2], [shoe.id, "Colour: Blue", 1], [shoe.id, "Colour: Red", 2]].map(String).sort());
+  assert.equal((await cart.getCart(visitor)).id, null);
+  // Without a visitor's cart, signing in changes nothing.
+  assert.equal((await cart.mergeVisitorCart(buyer.id, null)).totals.totalQuantity, 8);
+});
+
+test("a visitor who signs in while paying gets the order by email, and it leaves the account's cart", async () => {
+  const product = await createProduct({ stock: 3 });
+  const buyer = await createBuyer([[product, 1]]);
+  const visitor = await addAsVisitor([product, 2]);
+  const session = await startVisitorCheckout(visitor);
+
+  // The 2 that they are paying for still count as available to them.
+  assert.equal((await cart.mergeVisitorCart(buyer.id, visitor.visitorKey)).items[0].quantity, 3);
+  await assert.rejects(checkout.getCheckoutStatus(visitor, session.sessionId), { status: 404 });
+  await payAndNotify(session);
+
+  // On a shared computer, someone else may have signed in. The order and its address are not theirs to see.
+  const order = await visitorOrderFor(session);
+  assert.equal((await ordersOf(buyer)).length, 0);
+  await assert.rejects(checkout.getCheckoutStatus({ userId: buyer.id }, session.sessionId), { status: 404 });
+  assert.deepEqual((await cart.getCart({ userId: buyer.id })).items.map(({ quantity }) => quantity), [1]);
+  assert.deepEqual(emails.filter(({ kind }) => kind === "order-confirmation").map(({ linkKey, to }) => [to, linkKey]), [[contact.email, order.linkKey]]);
+});
+
+test("a visitor's refund is announced to them, whoever signed in meanwhile", async () => {
+  const product = await createProduct({ stock: 2 });
+  const buyer = await createBuyer([]);
+  const visitor = await addAsVisitor([product, 1]);
+  const session = await startVisitorCheckout(visitor);
+  await db.store.update({ where: { id: product.storeId }, data: { status: "SUSPENDED" } });
+  await cart.mergeVisitorCart(buyer.id, visitor.visitorKey);
+
+  await payAndNotify(session);
+
+  assert.equal(stripe.refunded.length, 1);
+  assert.equal(await stockOf(product), 2);
+  assert.deepEqual(emails.map(({ kind, to }) => [kind, to]), [["notification", contact.email]]);
+  assert.equal(await db.notification.count({ where: { userId: buyer.id } }), 0);
+});
+
+test("paying from the account closes the payment page that was opened before signing in", async () => {
+  const product = await createProduct({ stock: 2 });
+  const buyer = await createBuyer([]);
+  const visitor = await addAsVisitor([product, 2]);
+  const first = await startVisitorCheckout(visitor);
+  await cart.mergeVisitorCart(buyer.id, visitor.visitorKey);
+
+  const second = await startCheckout(buyer);
+  assert.equal(stripe.sessions.get(first.sessionId).status, "expired");
+  assert.equal(await stockOf(product), 0);
+
+  // This one belongs to the account, and the first can no longer be paid.
+  await payAndNotify(second);
+  assert.equal((await ordersOf(buyer)).length, 1);
+
+  // When the first one was already paid, the same things are not charged again.
+  const again = await addAsVisitor([await createProduct({ stock: 2 }), 1]);
+  const paid = await startVisitorCheckout(again);
+  await cart.mergeVisitorCart(buyer.id, again.visitorKey);
+  stripe.pay(paid.sessionId);
+  await assert.rejects(startCheckout(buyer), { status: 409, message: /We’ve sent you an email/ });
+  assert.ok((await visitorOrderFor(paid)).linkKey);
+  assert.equal((await cart.getCart({ userId: buyer.id })).items.length, 0);
+});
+
+test("signing in at the moment a visitor starts to pay never loses track of the payment", async () => {
+  for (let round = 0; round < 8; round += 1) {
+    const product = await createProduct({ stock: 3 });
+    const buyer = await createBuyer([]);
+    const visitor = await addAsVisitor([product, 1]);
+
+    const [started] = await Promise.allSettled([startVisitorCheckout(visitor), cart.mergeVisitorCart(buyer.id, visitor.visitorKey)]);
+    const accountCart = await cart.getCart({ userId: buyer.id });
+    assert.deepEqual(accountCart.items.map(({ quantity }) => quantity), [1]);
+
+    if (started.status === "rejected") {
+      // The cart had already moved. Nothing is held, and nobody can pay for it here.
+      assert.ok([400, 409].includes(started.reason.status), String(started.reason));
+      assert.equal(await stockOf(product), 3);
+      continue;
+    }
+
+    assert.equal((await db.payment.findUniqueOrThrow({ where: { providerRef: started.value.sessionId } })).cartId, accountCart.id);
+    await payAndNotify(started.value);
+    assert.equal((await cart.getCart({ userId: buyer.id })).items.length, 0);
+    assert.equal(await stockOf(product), 2);
+  }
+});
+
+test("an order that was paid for before signing in stays out of the account", async () => {
+  const product = await createProduct({ stock: 3 });
+  const buyer = await createBuyer([]);
+  const visitor = await addAsVisitor([product, 1]);
+  const session = await startVisitorCheckout(visitor);
+  await payAndNotify(session);
+
+  await cart.mergeVisitorCart(buyer.id, visitor.visitorKey);
+
+  assert.equal((await ordersOf(buyer)).length, 0);
+  assert.equal((await visitorOrderFor(session)).contactEmail, contact.email);
+});
+
+test("signing in at the moment the payment arrives still makes one order and leaves nothing behind", async () => {
+  for (let round = 0; round < 8; round += 1) {
+    const product = await createProduct({ stock: 3 });
+    const buyer = await createBuyer([]);
+    const visitor = await addAsVisitor([product, 1]);
+    const session = await startVisitorCheckout(visitor);
+
+    await Promise.allSettled([payAndNotify(session), cart.mergeVisitorCart(buyer.id, visitor.visitorKey)]);
+    // Stripe sends a message again when we couldn't deal with it.
+    await notify("checkout.session.completed", session.sessionId);
+    const { items } = await cart.mergeVisitorCart(buyer.id, visitor.visitorKey);
+
+    assert.equal((await visitorOrderFor(session)).contactEmail, contact.email);
+    assert.equal(await db.order.count({ where: { contactEmail: contact.email, items: { some: { productId: product.id } } } }), 1);
+    assert.equal(items.length, 0);
+    assert.equal(await stockOf(product), 2);
+  }
+});
+
 test("a visitor's cart is kept for 60 days after its last change, and an account's cart for good", async () => {
   const product = await createProduct({ stock: 9 });
   const [forgotten, changed] = [await addAsVisitor([product, 1]), await addAsVisitor([product, 1])];
@@ -669,6 +806,7 @@ function payAndNotify(session) {
 const makeOverdue = (session) =>
   db.$executeRaw`UPDATE "payments" SET "holdExpiresAt" = now() - interval '1 hour' WHERE "providerRef" = ${session.sessionId}`;
 const ordersOf = (buyer) => db.order.findMany({ where: { buyerId: buyer.id }, include: { items: true } });
+const visitorOrderFor = (session) => db.order.findFirstOrThrow({ where: { buyerId: null, payment: { providerRef: session.sessionId } } });
 const paymentOf = (session) => db.payment.findUniqueOrThrow({ where: { providerRef: session.sessionId } });
 const stockOf = async (product) => (await db.product.findUniqueOrThrow({ where: { id: product.id } })).stockQuantity;
 const quantities = (items) => Object.fromEntries(items.map((item) => [item.productId, item.quantity]));

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { CartStatus, ProductStatus, SellerStatus, StockHoldStatus } from "@prisma/client";
+import { CartStatus, Prisma, ProductStatus, SellerStatus, StockHoldStatus } from "@prisma/client";
 import { readCheckoutSnapshot } from "../checkout/checkout-purchase";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
@@ -136,6 +136,45 @@ export class CartService {
     return this.findCartById(cart.id);
   }
 
+  /**
+   * For someone who filled a cart and then signed in: everything in it moves to their account's cart.
+   * Safe to repeat, because the visitor's cart is gone after the first time.
+   */
+  async mergeVisitorCart(userId: string, visitorKey: string | null) {
+    const owner = { userId };
+
+    if (!visitorKey) {
+      return this.getCart(owner);
+    }
+
+    const cart = await this.findAccountCart(userId);
+
+    await this.prisma.$transaction(async (tx) => {
+      // This makes anyone else who changes one of these carts wait their turn.
+      await tx.cart.update({ where: { id: cart.id }, data: { updatedAt: new Date() } });
+      const [visitorCart] = await tx.cart.updateManyAndReturn({
+        where: { visitorKeyHash: hashCartKey(visitorKey) },
+        data: { updatedAt: new Date() },
+        select: { id: true }
+      });
+
+      if (!visitorCart) {
+        return;
+      }
+
+      // A payment page that is still open keeps working, and paying takes the items out of the account's cart.
+      // The order stays a visitor's, with emails to the address they gave: on a shared computer, someone else
+      // may be the one who is paying.
+      await tx.payment.updateMany({ where: { cartId: visitorCart.id, orderId: null }, data: { cartId: cart.id } });
+      await moveItems(tx, visitorCart.id, cart.id, await this.getHeldQuantities(cart, tx));
+      await tx.cart.delete({ where: { id: visitorCart.id } });
+    });
+
+    await this.forgetCached(cart);
+
+    return this.getCart(owner);
+  }
+
   async clearCart(owner: CartOwner) {
     const cart = await this.getActiveCartOrThrow(owner);
 
@@ -148,17 +187,21 @@ export class CartService {
   /** An account always has a cart. Visitors have none until they add something, so that looking around stores nothing. */
   private async findCart(owner: CartOwner): Promise<CartRef | null> {
     if ("userId" in owner) {
-      return this.prisma.cart.upsert({
-        where: { userId: owner.userId },
-        create: { userId: owner.userId, status: CartStatus.ACTIVE },
-        update: { status: CartStatus.ACTIVE },
-        select: cartRefSelect
-      });
+      return this.findAccountCart(owner.userId);
     }
 
     return owner.visitorKey
       ? this.prisma.cart.findUnique({ where: { visitorKeyHash: hashCartKey(owner.visitorKey) }, select: cartRefSelect })
       : null;
+  }
+
+  private findAccountCart(userId: string): Promise<CartRef> {
+    return this.prisma.cart.upsert({
+      where: { userId },
+      create: { userId, status: CartStatus.ACTIVE },
+      update: { status: CartStatus.ACTIVE },
+      select: cartRefSelect
+    });
   }
 
   private createVisitorCart(key: string): Promise<CartRef> {
@@ -197,16 +240,16 @@ export class CartService {
    * Starting a checkout takes its items out of stock. For the buyer who holds them they are still
    * available, so a buyer who comes back from the payment page doesn't find their own cart sold out.
    */
-  private async getHeldQuantities(cart: CartRef | null) {
+  private async getHeldQuantities(cart: CartRef | null, client: Prisma.TransactionClient = this.prisma) {
     const held: HeldQuantities = new Map();
 
     if (!cart) {
       return held;
     }
 
-    const payments = await this.prisma.payment.findMany({
+    const payments = await client.payment.findMany({
       where: {
-        ...(cart.userId ? { buyerId: cart.userId } : { cartId: cart.id }),
+        ...paymentsForCart(cart),
         orderId: null,
         holdStatus: StockHoldStatus.HELD
       },
@@ -421,6 +464,42 @@ type SelectedCart = {
 /** How many the buyer already holds of each variant, or of each product without options. */
 type HeldQuantities = Map<string, number>;
 type FormattedCart = ReturnType<typeof formatCart>;
+
+/** Payments from before we wrote down their cart only say whose they are. */
+function paymentsForCart({ id, userId }: { id: string; userId: string | null }): Prisma.PaymentWhereInput {
+  return userId ? { OR: [{ cartId: id }, { buyerId: userId }] } : { cartId: id };
+}
+
+/** Adds up what is in both carts, but never to more than there is to buy. */
+async function moveItems(tx: Prisma.TransactionClient, fromCartId: string, toCartId: string, held: HeldQuantities) {
+  const items = await tx.cartItem.findMany({
+    where: { cartId: fromCartId },
+    select: {
+      id: true,
+      productId: true,
+      variantId: true,
+      quantity: true,
+      product: { select: { stockQuantity: true } },
+      variant: { select: { stockQuantity: true } }
+    }
+  });
+
+  for (const { id, product, productId, quantity, variant, variantId } of items) {
+    const same = await tx.cartItem.findFirst({
+      where: { cartId: toCartId, productId, variantId },
+      select: { id: true, quantity: true }
+    });
+
+    if (same) {
+      const available = (variant ?? product).stockQuantity + (held.get(variantId ?? productId) ?? 0);
+      const both = Math.min(same.quantity + quantity, available);
+
+      await tx.cartItem.update({ where: { id: same.id }, data: { quantity: Math.max(same.quantity, both) } });
+    } else {
+      await tx.cartItem.update({ where: { id }, data: { cartId: toCartId } });
+    }
+  }
+}
 
 function noCartYet(): SelectedCart {
   const now = new Date();

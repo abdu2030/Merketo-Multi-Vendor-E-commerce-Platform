@@ -24,17 +24,21 @@ Principles applied:
 | GET | `/users/addresses` | Yes | Any authenticated user | `Address.userId = user.id` | Own addresses only |
 | POST | `/users/addresses` | Yes | Any authenticated user | Created with `user.id`; body userId ignored/not accepted | Own address fields |
 | PATCH | `/users/addresses/:addressId/default` | Yes | Any authenticated user | `Address.id + userId`; returns 404 if not owned | Own address fields |
-| GET | `/cart` | Yes | Any authenticated user | Active cart by `user.id` | Own cart only |
-| GET | `/cart/summary` | Yes | Any authenticated user | Active cart by `user.id` | Own cart summary |
-| GET | `/cart/count` | Yes | Any authenticated user | Active cart by `user.id` | Own cart count |
-| POST | `/cart/items` | Yes | Any authenticated user | Active cart by `user.id`; product must be purchasable | Own cart only |
-| PATCH | `/cart/items/:itemId` | Yes | Any authenticated user | Cart item scoped by active cart id for `user.id` | Own cart only |
-| DELETE | `/cart/items/:itemId` | Yes | Any authenticated user | Delete by `itemId + cartId` for `user.id` | Own cart only |
-| DELETE | `/cart` | Yes | Any authenticated user | Active cart by `user.id` | Own cart only |
+| GET | `/cart` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart only |
+| GET | `/cart/summary` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart summary |
+| GET | `/cart/count` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart count |
+| POST | `/cart/items` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key`; product must be purchasable | Own cart only |
+| PATCH | `/cart/items/:itemId` | Optional | Any authenticated user, or a visitor | Cart item scoped by active cart id for `user.id`, or by the hash of `X-Cart-Key` | Own cart only |
+| DELETE | `/cart/items/:itemId` | Optional | Any authenticated user, or a visitor | Delete by `itemId + cartId` for `user.id`, or by the hash of `X-Cart-Key` | Own cart only |
+| DELETE | `/cart` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart only |
+| POST | `/cart/merge` | Yes | Any authenticated user | Visitor cart by the hash of `X-Cart-Key`; moved to `user.id` | Own cart only |
 | POST | `/checkout/sessions` | Yes | Any authenticated user | Checkout created for `user.id` cart | Stripe checkout URL; no raw payment secrets |
+| POST | `/checkout/visitor-sessions` | No | Visitor | Cart by the hash of `X-Cart-Key`; limited per address | Stripe checkout URL; no raw payment secrets |
+| GET | `/checkout/sessions/:sessionId` | Optional | Any authenticated user, or a visitor | Payment by `user.id`, or by the hash of `X-Cart-Key`; 404 if not owned | How their own payment ended |
 | POST | `/checkout/webhooks/stripe` | Stripe signature | Stripe | Signature and raw body verification | No user data returned |
 | GET | `/orders` | Yes | Any authenticated user | `Order.buyerId = user.id` | Own orders; processor ref omitted |
 | GET | `/orders/:id` | Yes | Any authenticated user | `Order.id + buyerId`; 404 if not owned | Own order detail; processor ref omitted |
+| GET | `/visitor-orders/:linkKey` | No | Whoever has the link | 256-bit random key from the order's emails; 404 if unknown | One order; processor ref omitted |
 | GET | `/products` | No | Public | Public catalog filters approved data | Public product data |
 | GET | `/products/:slug` | No | Public | Public approved product by slug | Public product detail |
 | GET | `/search/suggestions` | No | Public | Public catalog filters approved data | Public product, stall and category names |
@@ -97,7 +101,7 @@ Principles applied:
 | --- | --- | --- |
 | Inventory | Managed through seller product stock changes and audit logs | Seller product ownership required before stock changes |
 | Coupons | No coupon endpoints present | Deny by absence |
-| Payments | Created and updated through checkout/webhook services only | Buyer identity comes from cart/session metadata; webhooks require Stripe signature |
+| Payments | Created and updated through checkout/webhook services only | Buyer identity comes from the payment row, checked against session metadata; webhooks require Stripe signature |
 | Payouts | Prisma model exists but no payout endpoints present | Deny by absence |
 ## Stage 19 Operational Authorization Review
 

@@ -1,7 +1,10 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { CurrentUser } from "../../common/decorators/current-user.decorator";
+import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { OptionalAuthGuard } from "../../common/guards/optional-auth.guard";
+import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ParseCuidPipe } from "../../common/validation/cuid";
-import { CartOwner, CurrentCartOwner } from "./cart-owner";
+import { CartKey, CartOwner, CurrentCartOwner } from "./cart-owner";
 import { CartService } from "./cart.service";
 import { AddCartItemDto } from "./dto/add-cart-item.dto";
 import { UpdateCartItemDto } from "./dto/update-cart-item.dto";
@@ -24,6 +27,12 @@ export class CartController {
   @Get("count")
   getCartCount(@CurrentCartOwner() owner: CartOwner) {
     return this.cartService.getCartCount(owner);
+  }
+
+  @Post("merge")
+  @UseGuards(JwtAuthGuard)
+  mergeVisitorCart(@CurrentUser() user: AuthenticatedUser, @CartKey() visitorKey: string | null) {
+    return this.cartService.mergeVisitorCart(user.id, visitorKey);
   }
 
   @Post("items")
