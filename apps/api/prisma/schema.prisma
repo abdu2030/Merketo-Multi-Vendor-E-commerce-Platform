@@ -206,6 +206,9 @@ model Store {
   description     String
   logoUrl         String?
   bannerUrl       String?
+  /// How the seller sends orders and takes them back, in their own words.
+  deliveryNote    String?
+  returnsNote     String?
   status          SellerStatus  @default(APPROVED)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
