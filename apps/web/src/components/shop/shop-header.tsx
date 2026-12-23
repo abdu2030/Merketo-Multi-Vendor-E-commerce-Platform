@@ -15,7 +15,7 @@ const MENU_ID = "shop-menu";
 const MOST_CATEGORIES = 7;
 
 export type ShopHeaderProps = {
-  /** The category, or "new", to underline in the menu. */
+  /** The category, or "new" or "stalls", to underline in the menu. */
   active?: string;
   categories?: Category[];
   searchText?: string;
@@ -105,6 +105,9 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
               {category.name}
             </NavLink>
           ))}
+          <NavLink active={active === "stalls"} href="/stalls">
+            Stalls
+          </NavLink>
           <span className="flex-1" />
           <NavLink active={active === "gifts"} href="/products?maxPrice=50">
             Gifts under $50
@@ -126,6 +129,9 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
             ))}
             <MenuLink href="/products?maxPrice=50" onClick={() => setMenuOpen(false)}>
               Gifts under $50
+            </MenuLink>
+            <MenuLink href="/stalls" onClick={() => setMenuOpen(false)}>
+              Stalls
             </MenuLink>
           </ul>
           <ul className="mt-3 border-t border-line pt-3">

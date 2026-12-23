@@ -1,0 +1,46 @@
+import Link from "next/link";
+import { Awning, stallColor } from "@/components/ui/awning";
+import { Photo } from "@/components/ui/photo";
+import type { HomeStall } from "@/lib/home-page";
+
+/** A stall with its own photo, or its newest product's, above a few things it sells. */
+export function StallCard({ heading: Heading = "h3", stall }: { heading?: "h2" | "h3"; stall: HomeStall }) {
+  const { description, name, photoUrl, products, slug } = stall;
+  const [first] = products;
+  const more = products.slice(photoUrl ? 0 : 1).slice(0, 2);
+
+  return (
+    <section>
+      <Photo
+        alt={photoUrl ? `A photo from ${name}` : (first?.image?.altText ?? first?.title ?? "")}
+        className="aspect-[4/3]"
+        src={photoUrl ?? first?.image?.url}
+      />
+      <Awning color={stallColor(slug)} />
+      <div className="mt-3.5 flex items-baseline justify-between gap-4">
+        <Heading className="min-w-0 truncate text-2xl">{name}</Heading>
+        <Link aria-label={`Visit ${name}`} className="link whitespace-nowrap" href={`/stalls/${slug}`}>
+          Visit stall
+        </Link>
+      </div>
+      {description ? <p className="mt-1 line-clamp-2 text-muted">{description}</p> : null}
+      <div className={`mt-4 grid gap-3 ${more.length > 1 ? "grid-cols-2" : ""}`}>
+        {more.map((product) => (
+          <Link href={`/products/${product.slug}`} key={product.id}>
+            <Photo alt={product.image?.altText ?? product.title} className={more.length > 1 ? "aspect-square" : "aspect-[2/1]"} src={product.image?.url} />
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function StallGrid({ heading, stalls }: { heading?: "h2" | "h3"; stalls: HomeStall[] }) {
+  return (
+    <div className={`grid gap-x-6 gap-y-12 sm:grid-cols-2 ${stalls.length > 2 ? "lg:grid-cols-3" : ""}`}>
+      {stalls.map((stall) => (
+        <StallCard heading={heading} key={stall.id} stall={stall} />
+      ))}
+    </div>
+  );
+}
