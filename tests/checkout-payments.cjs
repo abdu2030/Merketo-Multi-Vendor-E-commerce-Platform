@@ -7,6 +7,7 @@ const { PrismaClient } = require("@prisma/client");
 const Stripe = require("stripe");
 
 const { CartService } = require("../apps/api/dist/modules/cart/cart.service");
+const { VisitorCartCleaner } = require("../apps/api/dist/modules/cart/visitor-cart-cleaner.service");
 const { CheckoutService } = require("../apps/api/dist/modules/checkout/checkout.service");
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
@@ -459,6 +460,24 @@ test("a visitor's cart opens only with its own key", async () => {
   assert.equal((await cart.updateItem(visitor, line.id, { quantity: 1 })).totals.totalQuantity, 2);
   assert.equal((await cart.removeItem(visitor, line.id)).totals.totalQuantity, 1);
   assert.equal((await cart.clearCart(visitor)).totals.totalQuantity, 0);
+});
+
+test("a visitor's cart is kept for 60 days after its last change, and an account's cart for good", async () => {
+  const product = await createProduct({ stock: 9 });
+  const [forgotten, changed] = [await addAsVisitor([product, 1]), await addAsVisitor([product, 1])];
+  const buyer = await createBuyer([[product, 1]]);
+  const ids = await Promise.all([forgotten, changed, { userId: buyer.id }].map(async (owner) => (await cart.getCart(owner)).id));
+  await db.$executeRaw`UPDATE "carts" SET "updatedAt" = now() - interval '61 days' WHERE "id" = ANY(${ids})`;
+  await db.$executeRaw`UPDATE "cart_items" SET "updatedAt" = now() - interval '61 days' WHERE "cartId" IN (${ids[0]}, ${ids[2]})`;
+
+  await new VisitorCartCleaner(prisma).clean();
+
+  assert.deepEqual(await Promise.all(ids.map((id) => db.cart.count({ where: { id } }))), [0, 1, 1]);
+  // Whoever comes back later starts a new cart, with a new key.
+  assert.equal((await cart.getCart(forgotten)).id, null);
+  const { visitorKey } = await cart.addItem(forgotten, { productId: product.id, quantity: 1 });
+  assert.match(visitorKey, /^[\w-]{43}$/);
+  assert.notEqual(visitorKey, forgotten.visitorKey);
 });
 
 function createStripe() {
