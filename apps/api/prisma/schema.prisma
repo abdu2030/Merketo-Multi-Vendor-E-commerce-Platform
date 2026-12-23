@@ -538,6 +538,32 @@ model EmailJobDelivery {
   @@map("email_job_deliveries")
 }
 
+/// What the marketplace team chose for the home page. There is only one row.
+model HomePage {
+  id          String    @id @default("home")
+  /// Changes that shoppers can't see yet. Null when there are none.
+  draft       Json?
+  published   Json?
+  publishedAt DateTime?
+  /// Goes up with every change, so that two people can't overwrite each other.
+  revision    Int       @default(0)
+  updatedAt   DateTime  @updatedAt
+
+  @@map("home_page")
+}
+
+/// A photo for the home page or one of its collections.
+model SitePhoto {
+  id        String   @id @default(cuid())
+  url       String
+  publicId  String
+  width     Int
+  height    Int
+  createdAt DateTime @default(now())
+
+  @@map("site_photos")
+}
+
 model AuditLog {
   id          String   @id @default(cuid())
   actorUserId String?

@@ -11,6 +11,7 @@ const MOST_READ_FOR_WORDS = 5000;
 const MOST_READ_FOR_CHOICES = 2000;
 const MOST_SUGGESTED_PRODUCTS = 5;
 const MOST_SUGGESTED_PLACES = 3;
+const MOST_STALL_PRODUCTS = 3;
 
 @Injectable()
 export class ProductsService {
@@ -96,6 +97,44 @@ export class ProductsService {
     }
 
     return formatPublicProductDetail(product);
+  }
+
+  /** In the same order as the ids, without the ones that aren't on sale. */
+  async getManyById(ids: string[]) {
+    if (!ids.length) {
+      return [];
+    }
+
+    const products = await this.prisma.product.findMany({ where: { ...buildPublicVisibilityWhere(), id: { in: ids } }, select: publicProductSelect });
+
+    return products
+      .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+      .map((product) => formatPublicProduct(product, product.variants.length > 0));
+  }
+
+  /** The chosen stalls with their newest products. When one has nothing on sale, the newest other stall takes its place. */
+  async getStalls(ids: string[], count: number) {
+    const find = (where: Prisma.StoreWhereInput, take: number) =>
+      this.prisma.store.findMany({
+        where: { ...where, products: { some: buildPublicVisibilityWhere() } },
+        orderBy: { createdAt: "desc" },
+        take,
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          description: true,
+          products: { where: buildPublicVisibilityWhere(), orderBy: { createdAt: "desc" }, take: MOST_STALL_PRODUCTS, select: publicProductSelect }
+        }
+      });
+    const chosen = (await find({ id: { in: ids } }, ids.length)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    const others = chosen.length < count ? await find({ id: { notIn: ids } }, count - chosen.length) : [];
+
+    return [...chosen, ...others]
+      .map(({ products, ...stall }) => ({
+        ...stall,
+        products: products.map((product) => formatPublicProduct(product, product.variants.length > 0))
+      }));
   }
 
   private async findSuggestions(words: string[]) {

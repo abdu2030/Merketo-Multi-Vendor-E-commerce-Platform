@@ -7,6 +7,7 @@ import { SearchController } from "./search.controller";
 @Module({
   imports: [PrismaModule],
   controllers: [ProductsController, SearchController],
-  providers: [ProductsService]
+  providers: [ProductsService],
+  exports: [ProductsService]
 })
 export class ProductsModule {}
