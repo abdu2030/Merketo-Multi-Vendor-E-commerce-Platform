@@ -6,7 +6,7 @@ import { formatMoney } from "@/lib/format";
 import { findVariants, listValues } from "@/lib/options";
 import type { PublicProductDetail, PublicProductImage } from "@/lib/public-products";
 
-type Product = Pick<PublicProductDetail, "currency" | "hasSeveralPrices" | "id" | "optionNames" | "priceCents" | "stockQuantity" | "variants">;
+type Product = Pick<PublicProductDetail, "currency" | "hasSeveralPrices" | "id" | "optionNames" | "priceCents" | "stockQuantity" | "title" | "variants">;
 
 const ChoiceContext = createContext<ReturnType<typeof useChoice> | null>(null);
 

@@ -109,6 +109,14 @@ export function EyeOff(props: IconProps) {
   );
 }
 
+export function Heart({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <Icon fill={filled ? "currentColor" : "none"} {...props}>
+      <path d="M12 20.500S3.500 15.500 3.500 9.300A4.600 4.600 0 0 1 12 6.900a4.600 4.600 0 0 1 8.500 2.400C20.500 15.500 12 20.500 12 20.500z" />
+    </Icon>
+  );
+}
+
 export function Star({ filled = true, ...props }: IconProps & { filled?: boolean }) {
   return (
     <Icon fill={filled ? "currentColor" : "none"} {...props}>
