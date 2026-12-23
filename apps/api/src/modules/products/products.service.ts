@@ -2,8 +2,10 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ListProductsQueryDto, ProductSort } from "./dto/list-products-query.dto";
-import { correctSpelling, listWords, toSearchWords } from "./search-text";
+import { correctSpelling, listWords, rateMatch, toSearchWords } from "./search-text";
 
+// Far more than a shopper looks through, and few enough to keep in memory for a moment.
+const MOST_RATED = 2000;
 const MOST_READ_FOR_WORDS = 5000;
 
 @Injectable()
@@ -68,6 +70,11 @@ export class ProductsService {
     const where = buildPublicProductWhere(query, categoryIds);
     const take = query.limit ?? 12;
     const skip = ((query.page ?? 1) - 1) * take;
+    const words = toSearchWords(query.q ?? "");
+
+    if (query.sort === "relevance" && words.length) {
+      return this.findBestMatches(where, words, skip, take);
+    }
 
     const [total, products] = await this.prisma.$transaction([
       this.prisma.product.count({ where }),
@@ -81,6 +88,24 @@ export class ProductsService {
     ]);
 
     return { products, total };
+  }
+
+  private async findBestMatches(where: Prisma.ProductWhereInput, words: string[], skip: number, take: number) {
+    const matches = await this.prisma.product.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: MOST_RATED,
+      select: { id: true, ...searchedSelect }
+    });
+    // Sorting keeps equal matches in the order they came, so the newest of them stays first.
+    const ids = matches
+      .map((match) => ({ id: match.id, rating: rateMatch(words, match) }))
+      .sort((a, b) => b.rating - a.rating)
+      .slice(skip, skip + take)
+      .map(({ id }) => id);
+    const products = await this.prisma.product.findMany({ where: { ...where, id: { in: ids } }, select: publicProductSelect });
+
+    return { products: products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)), total: matches.length };
   }
 
   private async findKnownWords() {

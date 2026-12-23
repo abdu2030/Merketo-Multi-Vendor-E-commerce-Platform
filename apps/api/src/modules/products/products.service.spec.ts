@@ -180,6 +180,19 @@ describe("ProductsService", () => {
         take: 5000
       }));
     });
+
+    it("lists the best matches first and pages through them", async () => {
+      const matches = [light("tagged", "Bowl", ["vase"]), light("mentioned", "Shelf"), light("newer", "Blue Vase"), light("older", "Vase")];
+      const findMany = jest.fn().mockImplementation(async ({ where, take }) =>
+        take ? matches : [...where.id.in].sort().map((id: string) => ({ ...buildProduct(), id })));
+      const service = new ProductsService({ product: { findMany } } as never);
+      const page = (number: number) => service.getAll({ q: "vases", sort: "relevance", page: number, limit: 2 });
+      const [first, second] = [await page(1), await page(2)];
+
+      expect(first.items.map(({ id }) => id)).toEqual(["newer", "older"]);
+      expect(second.items.map(({ id }) => id)).toEqual(["tagged", "mentioned"]);
+      expect(second.meta).toMatchObject({ total: 4, totalPages: 2, hasNextPage: false, sort: "relevance" });
+    });
   });
 
   it("rejects an invalid price range", async () => {

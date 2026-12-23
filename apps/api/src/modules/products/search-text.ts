@@ -36,6 +36,26 @@ export function listWords(texts: string[]) {
   return [...counts].sort((a, b) => b[1] - a[1]).map(([word]) => word);
 }
 
+type Searched = { title: string; tags: string[]; category: { name: string }; store: { name: string } };
+
+/** Higher is better. A word in the title counts most, and a word found only in the description counts least. */
+export function rateMatch(words: string[], { category, store, tags, title }: Searched) {
+  const titleWords = splitWords(title);
+  const names = splitWords([...tags, category.name, store.name].join(" "));
+
+  return words.reduce((total, word) => {
+    if (titleWords.some((other) => toSingular(other) === word)) {
+      return total + 10;
+    }
+
+    if (titleWords.some((other) => other.startsWith(word))) {
+      return total + 8;
+    }
+
+    return total + (names.some((other) => other.startsWith(word)) ? 4 : 1);
+  }, 0);
+}
+
 function splitWords(text: string) {
   return text.toLowerCase().replace(/['’]/g, "").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 }

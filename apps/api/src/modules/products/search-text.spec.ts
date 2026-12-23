@@ -1,4 +1,4 @@
-import { correctSpelling, listWords, toSearchWords } from "./search-text";
+import { correctSpelling, listWords, rateMatch, toSearchWords } from "./search-text";
 
 const knownWords = listWords(["Hand-thrown Tumbler", "Tumbler", "Marigold Notebook", "Ink Glaze Vase", "Blue Over-ear Headphones", "Fern & Clay", "Café Mug"]);
 
@@ -30,5 +30,14 @@ describe("searching text", () => {
     expect(correctSpelling("notbo", knownWords)).toBeNull();
     expect(correctSpelling("notbo", knownWords, true)).toBe("notebook");
     expect(correctSpelling("notbo mug", knownWords, true)).toBeNull();
+  });
+
+  it("puts the title before tags and names, and those before the description", () => {
+    const rate = (title: string, tags: string[] = [], store = "Stall") =>
+      rateMatch(["ring"], { title, tags, category: { name: "Home" }, store: { name: store } });
+    const rates = [rate("Silver Rings"), rate("Ringed Bowl"), rate("Bowl", ["ring"]), rate("Bowl", ["string"])];
+
+    expect(rates).toEqual([10, 8, 4, 1]);
+    expect(rate("Bowl", [], "Ring & Co")).toBe(4);
   });
 });

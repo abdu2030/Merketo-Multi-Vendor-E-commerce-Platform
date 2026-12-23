@@ -7,7 +7,8 @@ export const productSortOptions = [
   "oldest",
   "price_asc",
   "price_desc",
-  "rating_desc"
+  "rating_desc",
+  "relevance"
 ] as const;
 
 export type ProductSort = (typeof productSortOptions)[number];
