@@ -21,11 +21,12 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /auth/logout` | `RefreshTokenDto` or HTTP-only cookie | Explicit `revokedAt` update for the token family found by hash |
 | `POST /users/addresses` | `CreateAddressDto` | Explicit address field mapping with `userId` from token |
 | `PATCH /users/addresses/:addressId/default` | `ParseCuidPipe` route param | Explicit owner-scoped update flow |
-| `POST /cart/items` | `AddCartItemDto` | Explicit cart item fields with cart from token user |
+| `POST /cart/items` | `AddCartItemDto` | Explicit cart item fields with cart from token user or cart key |
 | `PATCH /cart/items/:itemId` | `UpdateCartItemDto` + `ParseCuidPipe` | Explicit quantity update after cart ownership check |
 | `DELETE /cart/items/:itemId` | `ParseCuidPipe` route param | Owner-scoped delete by cart id and item id |
 | `DELETE /cart` | No body | Owner-scoped delete by active cart id |
 | `POST /checkout/sessions` | `CreateCheckoutSessionDto` | Address id validated; payment/order fields built server-side |
+| `POST /checkout/visitor-sessions` | `CreateVisitorCheckoutDto` | Email, name and address only; payment/order fields built server-side |
 | `POST /products/:productId/reviews` | `CreateReviewDto` + `ParseCuidPipe` | Explicit review fields with `userId` from token |
 | `POST /seller-applications` | `CreateSellerApplicationDto` | Explicit application fields with `userId` from token |
 | `PATCH /seller/store/settings` | `UpdateStoreSettingsDto` | Explicit seller profile/store update maps |

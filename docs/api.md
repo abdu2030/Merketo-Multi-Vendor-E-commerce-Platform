@@ -174,14 +174,20 @@ Errors use:
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| GET | `/cart` | Buyer | Current cart |
-| GET | `/cart/summary` | Buyer | Cart totals |
-| GET | `/cart/count` | Buyer | Cart item count |
-| POST | `/cart/items` | Buyer | Add item |
-| PATCH | `/cart/items/:itemId` | Buyer | Update quantity |
-| DELETE | `/cart/items/:itemId` | Buyer | Remove item |
-| DELETE | `/cart` | Buyer | Clear cart |
+| GET | `/cart` | Buyer or visitor | Current cart |
+| GET | `/cart/summary` | Buyer or visitor | Cart totals |
+| GET | `/cart/count` | Buyer or visitor | Cart item count |
+| POST | `/cart/items` | Buyer or visitor | Add item |
+| PATCH | `/cart/items/:itemId` | Buyer or visitor | Update quantity |
+| DELETE | `/cart/items/:itemId` | Buyer or visitor | Remove item |
+| DELETE | `/cart` | Buyer or visitor | Clear cart |
+| POST | `/cart/merge` | Buyer | Move the visitor's cart from `X-Cart-Key` into the account's cart |
 | POST | `/checkout/sessions` | Buyer | Create Stripe Checkout session |
+| POST | `/checkout/visitor-sessions` | Visitor | Create Stripe Checkout session with an email, a name and an address |
+| GET | `/checkout/sessions/:sessionId` | Buyer or visitor | How a payment ended |
+
+A visitor's cart has a key. `POST /cart/items` returns it as `visitorKey` when it starts a new cart, and only then.
+Send it in the `X-Cart-Key` header from then on. A request with a sign-in always uses the account's cart.
 
 ### Add cart item
 
@@ -220,6 +226,7 @@ Opening this URL in a browser returns 404 because browser requests use GET. Stri
 | --- | --- | --- | --- |
 | GET | `/orders` | Buyer | Buyer orders |
 | GET | `/orders/:id` | Buyer | Buyer order detail |
+| GET | `/visitor-orders/:linkKey` | Whoever has the link | Order that was paid for without an account |
 | GET | `/seller/orders` | Seller | Seller order items |
 | GET | `/seller/orders/:itemId` | Seller | Seller order item detail |
 | PATCH | `/seller/orders/:itemId/fulfillment` | Seller | Update fulfillment/tracking |
