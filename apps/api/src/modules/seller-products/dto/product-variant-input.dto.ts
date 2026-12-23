@@ -28,6 +28,7 @@ export class ProductVariantInputDto {
   @IsCuid()
   imageId?: string | null;
 
+  /** Leave it out to keep it as it is. */
   @IsOptional()
   @IsString()
   @MaxLength(80)

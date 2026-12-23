@@ -67,12 +67,13 @@ test("an option keeps its identity when its price, order or capital letters chan
 
 test("saving without a stock number keeps what is left, even if some were sold meanwhile", async () => {
   const product = await createShoe();
-  await db.productVariant.update({ where: { id: product.variants[0].id }, data: { stockQuantity: 1 } });
+  await db.productVariant.update({ where: { id: product.variants[0].id }, data: { stockQuantity: 1, sku: "B42" } });
 
   const saved = await sellerProducts.update(sellerId, product.id, { optionNames: product.optionNames,
     variants: product.variants.map(({ optionValues, priceCents }) => ({ optionValues, priceCents })) });
 
   assert.deepEqual(saved.variants.map(({ stockQuantity }) => stockQuantity), [1, 0, 3]);
+  assert.equal(saved.variants[0].sku, "B42");
   assert.equal(saved.stockQuantity, 4);
 });
 

@@ -371,7 +371,7 @@ async function saveVariants(tx: Prisma.TransactionClient, productId: string, { p
     const old = existingByKey.get(optionKey(variant.optionValues));
     const next = {
       optionValues: variant.optionValues,
-      sku: variant.sku,
+      sku: typeof variant.sku === "undefined" ? old?.sku ?? null : variant.sku,
       imageId: typeof variant.imageId === "undefined" ? old?.imageId ?? null : variant.imageId,
       sortOrder,
       priceDeltaCents: variant.priceCents - priceCents,
