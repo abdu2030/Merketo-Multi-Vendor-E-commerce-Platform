@@ -1,0 +1,88 @@
+"use client";
+
+import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { useAuth } from "@/components/auth/auth-provider";
+import { WorkShell } from "@/components/work/work-shell";
+import { stallColor } from "@/components/ui/awning";
+import { messageFrom } from "@/lib/format";
+import { getSellerDashboard, SellerDashboardOverview } from "@/lib/seller-dashboard";
+import { getSellerOrders, SellerOrderItem, SellerOrdersResponse } from "@/lib/seller-orders";
+
+type SellerState = {
+  error: string;
+  isLoading: boolean;
+  orders: SellerOrdersResponse | null;
+  overview: SellerDashboardOverview | null;
+  refresh: () => Promise<void>;
+  toSend: SellerOrderItem[];
+};
+
+const SellerContext = createContext<SellerState | null>(null);
+
+/** Loads the stall and its orders once, for the menu and every page inside it. */
+export function SellerShell({ children }: { children: ReactNode }) {
+  const { accessToken } = useAuth();
+  const [overview, setOverview] = useState<SellerDashboardOverview | null>(null);
+  const [orders, setOrders] = useState<SellerOrdersResponse | null>(null);
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    if (!accessToken) {
+      return;
+    }
+
+    setIsLoading(true);
+    setError("");
+
+    try {
+      const [nextOverview, nextOrders] = await Promise.all([getSellerDashboard(accessToken), getSellerOrders(accessToken)]);
+      setOverview(nextOverview);
+      setOrders(nextOrders);
+    } catch (caught) {
+      setError(messageFrom(caught, "We couldn’t load your stall. Please try again."));
+    } finally {
+      setIsLoading(false);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const store = overview?.store;
+  const toSend = orders?.items.filter(needsSending) ?? [];
+
+  return (
+    <SellerContext.Provider value={{ error, isLoading, orders, overview, refresh, toSend }}>
+      <WorkShell
+        awning={store ? stallColor(store.slug) : "green"}
+        label="Your stall"
+        links={[
+          { href: "/dashboard/seller", label: "Today" },
+          { count: toSend.length, href: "/dashboard/seller/orders", label: "Orders" },
+          { href: "/dashboard/seller/products", label: "Products" },
+          { href: "/dashboard/seller/settings", label: "Stall settings" }
+        ]}
+        title={store?.name ?? "Your stall"}
+        viewLink={store ? { href: `/products?storeSlug=${store.slug}`, label: "View my stall" } : { href: "/", label: "View the shop" }}
+      >
+        {children}
+      </WorkShell>
+    </SellerContext.Provider>
+  );
+}
+
+export function useSeller() {
+  const seller = useContext(SellerContext);
+
+  if (!seller) {
+    throw new Error("useSeller only works inside SellerShell.");
+  }
+
+  return seller;
+}
+
+export function needsSending(item: SellerOrderItem) {
+  return item.sellerFulfillmentStatus === "PAID" || item.sellerFulfillmentStatus === "PROCESSING";
+}
