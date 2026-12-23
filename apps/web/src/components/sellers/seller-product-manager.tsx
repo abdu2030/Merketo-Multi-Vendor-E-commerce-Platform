@@ -1,15 +1,13 @@
 "use client";
 
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import {
-  ArrowRight,
-  BadgeCheck,
-  Package,
-  Save,
-  ShoppingBag,
-  X,
-} from "@/components/imported/design-icons";
+import { useSeller } from "@/components/sellers/seller-shell";
+import { Field } from "@/components/ui/field";
+import { Photo } from "@/components/ui/photo";
+import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
+import { StatusText } from "@/components/ui/status";
+import { formatMoney, messageFrom, plural } from "@/lib/format";
 import { Category, getCategories } from "@/lib/categories";
 import {
   SellerProduct,
@@ -28,7 +26,8 @@ type ProductFormState = {
   price: string;
   stockQuantity: string;
   tags: string;
-  status: "DRAFT" | "PENDING_REVIEW";
+  /** KEEP leaves a product that’s on sale on sale. */
+  status: "DRAFT" | "PENDING_REVIEW" | "KEEP";
 };
 
 const emptyForm: ProductFormState = {
@@ -41,11 +40,18 @@ const emptyForm: ProductFormState = {
   status: "DRAFT",
 };
 
+const savedMessages = {
+  DRAFT: "Saved as a draft. Only you can see it.",
+  KEEP: "Saved. It’s still on sale.",
+  PENDING_REVIEW: "Sent for review. It goes on sale once we’ve checked it."
+};
+
 const allowedImageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const maxImageFileBytes = 5 * 1024 * 1024;
 
 export function SellerProductManager() {
   const { accessToken } = useAuth();
+  const { refresh } = useSeller();
   const [products, setProducts] = useState<SellerProduct[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<SellerProduct | null>(null);
@@ -55,6 +61,7 @@ export function SellerProductManager() {
   const [success, setSuccess] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isFormOpen, setIsFormOpen] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -86,9 +93,7 @@ export function SellerProductManager() {
       } catch (caughtError) {
         if (mounted) {
           setError(
-            caughtError instanceof Error
-              ? caughtError.message
-              : "Products could not load.",
+            messageFrom(caughtError, "We couldn’t load your products. Please try again.")
           );
         }
       } finally {
@@ -105,10 +110,21 @@ export function SellerProductManager() {
     };
   }, [accessToken]);
 
-  const activeProducts = useMemo(
-    () => products.filter((product) => product.status !== "ARCHIVED"),
-    [products],
-  );
+  useEffect(() => {
+    if (isLoading) {
+      return;
+    }
+
+    const query = new URLSearchParams(window.location.search);
+    const productId = query.get("edit");
+
+    if (productId) {
+      void beginEdit(productId);
+    } else if (query.has("new")) {
+      openNew();
+    }
+    // Only the address the page was opened with matters.
+  }, [isLoading]);
 
   async function refreshProducts() {
     if (!accessToken) {
@@ -129,9 +145,17 @@ export function SellerProductManager() {
 
     setError("");
     setSuccess("");
-    const product = await getSellerProduct(productId, accessToken);
+    const product = await getSellerProduct(productId, accessToken).catch((caughtError: unknown) => {
+      setError(messageFrom(caughtError, "We couldn’t open that product. Please try again."));
+      return null;
+    });
+
+    if (!product) {
+      return;
+    }
 
     setSelectedProduct(product);
+    setIsFormOpen(true);
     setImageFiles([]);
     setForm({
       categoryId: product.categoryId,
@@ -140,11 +164,27 @@ export function SellerProductManager() {
       price: centsToPrice(product.priceCents),
       stockQuantity: String(product.stockQuantity),
       tags: product.tags?.join(", ") ?? "",
-      status: product.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "DRAFT",
+      status: product.status === "APPROVED" ? "KEEP" : product.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "DRAFT",
     });
   }
 
+  function openNew() {
+    resetForm();
+    setIsFormOpen(true);
+  }
+
+  function changesWhatWeChecked() {
+    return (
+      imageFiles.length > 0 ||
+      form.categoryId !== selectedProduct?.categoryId ||
+      form.title.trim() !== selectedProduct.title ||
+      form.description.trim() !== (selectedProduct.description ?? "") ||
+      form.tags !== (selectedProduct.tags?.join(", ") ?? "")
+    );
+  }
+
   function resetForm() {
+    setIsFormOpen(false);
     setSelectedProduct(null);
     setImageFiles([]);
     setError("");
@@ -154,6 +194,7 @@ export function SellerProductManager() {
       categoryId: categories[0]?.id || "",
     });
   }
+
   function handleImageSelection(files: FileList | null) {
     const selectedFiles = Array.from(files ?? []);
     const invalidFile = selectedFiles.find(
@@ -162,7 +203,7 @@ export function SellerProductManager() {
 
     if (invalidFile) {
       setImageFiles([]);
-      setError("Product images must be PNG, JPG, WEBP, or GIF files up to 5 MB.");
+      setError("Photos must be PNG, JPG, WEBP or GIF files of up to 5 MB each.");
       return;
     }
 
@@ -183,9 +224,12 @@ export function SellerProductManager() {
     }
 
     if (!accessToken) {
-      setError("Your session has expired. Please sign in again.");
+      setError("You’ve been signed out. Sign in again to save this.");
       return;
     }
+
+    // Shoppers saw what we approved, so new words or photos are checked again. New stock and prices aren’t.
+    const status = form.status !== "KEEP" ? form.status : changesWhatWeChecked() ? "PENDING_REVIEW" : undefined;
 
     setIsSaving(true);
 
@@ -196,7 +240,7 @@ export function SellerProductManager() {
         description: form.description.trim(),
         priceCents: priceToCents(form.price),
         stockQuantity: Number(form.stockQuantity),
-        status: form.status,
+        status,
         tags: form.tags
           .split(",")
           .map((tag) => tag.trim())
@@ -213,7 +257,7 @@ export function SellerProductManager() {
           savedProduct.id,
           {
             file: await fileToDataUri(file),
-            altText: `${savedProduct.title} image`,
+            altText: savedProduct.title,
             sortOrder: (savedProduct.images?.length ?? 0) + index,
           },
           accessToken,
@@ -221,11 +265,12 @@ export function SellerProductManager() {
       }
 
       await refreshProducts();
-      setSuccess(selectedProduct ? "Product updated." : "Product created.");
       resetForm();
+      setSuccess(savedMessages[status ?? "KEEP"]);
+      void refresh();
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error ? caughtError.message : "Product could not be saved.",
+        messageFrom(caughtError, "We couldn’t save the product. Please try again.")
       );
     } finally {
       setIsSaving(false);
@@ -246,280 +291,184 @@ export function SellerProductManager() {
       if (selectedProduct?.id === productId) {
         resetForm();
       }
-      setSuccess("Product archived.");
+      setSuccess("Archived. Shoppers can’t see it any more.");
+      void refresh();
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Product could not be archived.",
+        messageFrom(caughtError, "We couldn’t archive the product. Please try again.")
       );
     }
   }
 
   if (isLoading) {
     return (
-      <p className="rounded-2xl border border-stone-200 bg-white p-5 text-sm font-bold text-stone-500 shadow-sm">
-        Loading products...
-      </p>
+      <>
+        <PageHead title="Products" />
+        <Loading>Loading your products...</Loading>
+      </>
+    );
+  }
+
+  if (isFormOpen) {
+    const field = (name: keyof ProductFormState) => ({
+      className: "field",
+      name,
+      onChange: (event: { target: { value: string } }) => updateField(name, event.target.value),
+      value: form[name]
+    });
+
+    return (
+      <>
+        <button className="py-1 text-sm text-muted underline underline-offset-4 hover:text-ink" onClick={resetForm} type="button">
+          Your products
+        </button>
+        <h1 className="mt-2 break-words text-4xl lg:text-5xl">{selectedProduct ? selectedProduct.title : "Add a product"}</h1>
+        {selectedProduct?.images.length ? (
+          <div className="mt-6 flex flex-wrap gap-2.5">
+            {selectedProduct.images.map((image) => (
+              <Photo alt={image.altText ?? selectedProduct.title} className="h-[84px] w-[84px]" key={image.id} src={image.url} />
+            ))}
+          </div>
+        ) : null}
+        <form className="mt-7 grid max-w-2xl gap-5" onSubmit={handleSubmit}>
+          <Field label="Name">
+            <input {...field("title")} placeholder="Speckled Cobalt Tumbler" />
+          </Field>
+          <Field hint="At least 20 characters. Say what it’s made of, how big it is and how to look after it." label="Description">
+            <textarea {...field("description")} rows={6} />
+          </Field>
+          <div className="grid gap-5 sm:grid-cols-3">
+            <Field label="Price in US dollars">
+              <input {...field("price")} inputMode="decimal" placeholder="19.99" />
+            </Field>
+            <Field label="How many you have">
+              <input {...field("stockQuantity")} inputMode="numeric" />
+            </Field>
+            <Field label="Category">
+              <select {...field("categoryId")}>
+                <option value="">Choose one</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field hint="Separate them with commas. Shoppers can search for these." label="Search words (optional)">
+            <input {...field("tags")} placeholder="mug, ceramic, gift" />
+          </Field>
+          <Field
+            hint={
+              imageFiles.length
+                ? `${plural(imageFiles.length, "photo")} ready. They’re added when you save.`
+                : "PNG, JPG, WEBP or GIF, up to 5 MB each. Square photos in daylight look best."
+            }
+            label={selectedProduct?.images.length ? "Add more photos" : "Photos"}
+          >
+            <input
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              className="field h-auto py-2 file:mr-4 file:h-8 file:cursor-pointer file:rounded file:border-0 file:bg-linen file:px-3 file:font-semibold file:text-ink"
+              multiple
+              onChange={(event) => handleImageSelection(event.target.files)}
+              type="file"
+            />
+          </Field>
+          <Field
+            hint={selectedProduct?.status === "APPROVED" ? "If you change the words, category or photos, we check it again first." : undefined}
+            label="When you save"
+          >
+            <select {...field("status")}>
+              {selectedProduct?.status === "APPROVED" ? <option value="KEEP">Keep it on sale</option> : null}
+              <option value="DRAFT">{selectedProduct?.status === "APPROVED" ? "Take it off sale and keep a draft" : "Keep it as a draft"}</option>
+              {selectedProduct?.status === "APPROVED" ? null : <option value="PENDING_REVIEW">Send it for review</option>}
+            </select>
+          </Field>
+          {error ? <Notice>{error}</Notice> : null}
+          <div className="flex flex-wrap items-center gap-6">
+            <button className="btn" disabled={isSaving} type="submit">
+              {isSaving ? "Saving..." : selectedProduct ? "Save changes" : "Save product"}
+            </button>
+            <button className="link" disabled={isSaving} onClick={resetForm} type="button">
+              Cancel
+            </button>
+          </div>
+        </form>
+      </>
     );
   }
 
   return (
-    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_420px]">
-      <section className="rounded-3xl border border-stone-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-stone-200 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-600">
-              Product catalog
-            </p>
-            <h2 className="mt-1 text-2xl font-extrabold text-stone-900">
-              {activeProducts.length} active product{activeProducts.length === 1 ? "" : "s"}
-            </h2>
-          </div>
-          <button
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-extrabold text-white transition-colors hover:bg-emerald-700"
-            onClick={resetForm}
-            type="button"
-          >
-            New product
-            <ArrowRight className="h-4 w-4" />
+    <>
+      <PageHead
+        actions={
+          <button className="btn btn-small" onClick={openNew} type="button">
+            Add a product
           </button>
-        </div>
+        }
+        title="Products"
+      />
+      {error ? <Notice className="mt-6">{error}</Notice> : null}
+      {success ? (
+        <Notice className="mt-6" tone="good">
+          {success}
+        </Notice>
+      ) : null}
 
-        {error ? (
-          <p className="m-5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-            {error}
-          </p>
-        ) : null}
-        {success ? (
-          <p className="m-5 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">
-            <BadgeCheck className="h-4 w-4" />
-            {success}
-          </p>
-        ) : null}
-
-        {products.length === 0 ? (
-          <div className="p-10 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50">
-              <ShoppingBag className="h-7 w-7 text-emerald-600" />
-            </div>
-            <h3 className="mt-4 text-lg font-extrabold text-stone-900">
-              No products yet
-            </h3>
-            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-stone-500">
-              Create your first draft product, upload images, and submit it for review when ready.
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-stone-100">
-            {products.map((product) => (
-              <article
-                className="grid gap-4 p-5 transition-colors hover:bg-stone-50/70 md:grid-cols-[72px_minmax(0,1fr)_auto]"
-                key={product.id}
-              >
-                <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-stone-100">
-                  {product.images?.[0]?.url ? (
-                    <img
-                      alt={product.images[0].altText ?? product.title}
-                      className="h-full w-full object-cover"
-                      src={product.images[0].url}
-                    />
-                  ) : (
-                    <Package className="h-6 w-6 text-stone-400" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-extrabold text-stone-900">{product.title}</h3>
-                    <StatusBadge status={product.status} />
-                  </div>
-                  <p className="mt-1 text-xs font-bold text-stone-400">
-                    {product.category.name} / {formatMoney(product.priceCents, product.currency)} / {product.stockQuantity} in stock
-                  </p>
-                  <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-stone-500">
-                    {product.description || "No description loaded in list view."}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 md:justify-end">
-                  <button
-                    className="h-10 rounded-xl border border-stone-200 bg-white px-3 text-xs font-extrabold text-stone-700 transition-colors hover:border-stone-300"
-                    onClick={() => void beginEdit(product.id)}
-                    type="button"
-                  >
+      {products.length ? (
+        <ul className="mt-6 border-b border-line">
+          {products.map((product) => (
+            <li
+              className="grid grid-cols-[60px_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-t border-line py-3.5 md:grid-cols-[60px_minmax(0,1fr)_130px_100px_90px_130px]"
+              key={product.id}
+            >
+              <Photo alt="" className="row-span-2 h-[60px] w-[60px] self-start md:row-span-1" src={product.images?.[0]?.url} />
+              <div className="min-w-0">
+                <h2 className="truncate font-sans text-base font-medium tracking-normal">{product.title}</h2>
+                <p className="truncate text-sm text-muted">{product.category.name}</p>
+              </div>
+              <div className="col-start-2 flex flex-wrap items-center gap-x-5 gap-y-1 md:contents">
+                <StatusText label={product.status === "APPROVED" ? "On sale" : undefined} status={product.status} />
+                <span className={product.stockQuantity ? "" : "font-semibold text-tomato"}>
+                  {product.stockQuantity ? `${product.stockQuantity} left` : "Sold out"}
+                </span>
+                <span className="font-semibold">{formatMoney(product.priceCents, product.currency)}</span>
+                <span className="flex gap-4 md:justify-end">
+                  <button aria-label={`Edit ${product.title}`} className="link py-2 text-sm" onClick={() => void beginEdit(product.id)} type="button">
                     Edit
                   </button>
                   {product.status !== "ARCHIVED" ? (
                     <button
-                      className="h-10 rounded-xl border border-red-200 bg-red-50 px-3 text-xs font-extrabold text-red-700 transition-colors hover:bg-red-100"
+                      aria-label={`Archive ${product.title}`}
+                      className="link py-2 text-sm"
                       onClick={() => void handleArchive(product.id)}
                       type="button"
                     >
                       Archive
                     </button>
                   ) : null}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-600">
-              {selectedProduct ? "Edit product" : "Create product"}
-            </p>
-            <h2 className="mt-1 text-xl font-extrabold text-stone-900">
-              {selectedProduct ? selectedProduct.title : "New catalog item"}
-            </h2>
-          </div>
-          {selectedProduct ? (
-            <button
-              aria-label="Cancel edit"
-              className="rounded-xl p-2 text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-700"
-              onClick={resetForm}
-              type="button"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          ) : null}
-        </div>
-
-        <form className="grid gap-4" onSubmit={handleSubmit}>
-          <Field label="Category">
-            <select
-              className={inputClass}
-              onChange={(event) => updateField("categoryId", event.target.value)}
-              value={form.categoryId}
-            >
-              <option value="">Select category</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field label="Product title">
-            <input
-              className={inputClass}
-              onChange={(event) => updateField("title", event.target.value)}
-              placeholder="Handmade ceramic mug"
-              value={form.title}
-            />
-          </Field>
-
-          <Field label="Description">
-            <textarea
-              className={`${inputClass} min-h-32 py-3 leading-relaxed`}
-              onChange={(event) => updateField("description", event.target.value)}
-              placeholder="Describe materials, size, use case, care instructions, and shipping notes."
-              value={form.description}
-            />
-          </Field>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Price">
-              <input
-                className={inputClass}
-                inputMode="decimal"
-                onChange={(event) => updateField("price", event.target.value)}
-                placeholder="19.99"
-                value={form.price}
-              />
-            </Field>
-            <Field label="Stock">
-              <input
-                className={inputClass}
-                inputMode="numeric"
-                onChange={(event) => updateField("stockQuantity", event.target.value)}
-                placeholder="12"
-                value={form.stockQuantity}
-              />
-            </Field>
-          </div>
-
-          <Field label="Tags">
-            <input
-              className={inputClass}
-              onChange={(event) => updateField("tags", event.target.value)}
-              placeholder="handmade, ceramic, gift"
-              value={form.tags}
-            />
-          </Field>
-
-          <Field label="Save mode">
-            <select
-              className={inputClass}
-              onChange={(event) =>
-                updateField("status", event.target.value as ProductFormState["status"])
-              }
-              value={form.status}
-            >
-              <option value="DRAFT">Save as draft</option>
-              <option value="PENDING_REVIEW">Submit for review</option>
-            </select>
-          </Field>
-
-          <Field label="Product images">
-            <input
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              className="block w-full rounded-2xl border border-dashed border-stone-300 bg-stone-50 px-4 py-4 text-sm text-stone-500 file:mr-4 file:rounded-xl file:border-0 file:bg-emerald-600 file:px-4 file:py-2 file:text-sm file:font-extrabold file:text-white"
-              multiple
-              onChange={(event) => handleImageSelection(event.target.files)}
-              type="file"
-            />
-          </Field>
-
-          {imageFiles.length ? (
-            <p className="text-xs font-bold text-stone-400">
-              {imageFiles.length} image{imageFiles.length === 1 ? "" : "s"} selected for upload after save.
-            </p>
-          ) : null}
-
-          <button
-            className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 text-sm font-extrabold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-            disabled={isSaving}
-            type="submit"
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : error ? null : (
+        <div className="mt-6">
+          <Empty
+            action={
+              <button className="btn" onClick={openNew} type="button">
+                Add a product
+              </button>
+            }
+            title="Add your first product"
           >
-            <Save className="h-4 w-4" />
-            {isSaving ? "Saving..." : selectedProduct ? "Save changes" : "Create product"}
-          </button>
-        </form>
-      </section>
-    </div>
+            You need a photo, a price and a few words about it. We check it before it goes on sale.
+          </Empty>
+        </div>
+      )}
+    </>
   );
 }
-
-function Field({ children, label }: { children: ReactNode; label: string }) {
-  return (
-    <label className="grid gap-2">
-      <span className="text-sm font-bold text-stone-700">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function StatusBadge({ status }: { status: SellerProduct["status"] }) {
-  const tone = {
-    APPROVED: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    ARCHIVED: "border-stone-200 bg-stone-100 text-stone-500",
-    DRAFT: "border-stone-200 bg-stone-50 text-stone-600",
-    PENDING_REVIEW: "border-amber-200 bg-amber-50 text-amber-700",
-    REJECTED: "border-red-200 bg-red-50 text-red-700",
-  }[status];
-
-  return (
-    <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-extrabold ${tone}`}>
-      {status.replace("_", " ")}
-    </span>
-  );
-}
-
-const inputClass =
-  "min-h-12 w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 text-sm text-stone-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10";
 
 function validateProductForm(form: ProductFormState) {
   if (!form.categoryId) {
@@ -527,19 +476,19 @@ function validateProductForm(form: ProductFormState) {
   }
 
   if (form.title.trim().length < 3) {
-    return "Product title must be at least 3 characters.";
+    return "Use at least 3 characters for the name.";
   }
 
   if (form.description.trim().length < 20) {
-    return "Description must be at least 20 characters.";
+    return "Write at least 20 characters about it.";
   }
 
   if (!Number.isFinite(priceToCents(form.price)) || priceToCents(form.price) < 1) {
-    return "Price must be greater than zero.";
+    return "Enter a price above zero.";
   }
 
   if (!/^\d+$/.test(form.stockQuantity) || Number(form.stockQuantity) < 0) {
-    return "Stock must be zero or a positive whole number.";
+    return "Enter how many you have, as a whole number.";
   }
 
   return "";
@@ -553,19 +502,12 @@ function centsToPrice(cents: number) {
   return (cents / 100).toFixed(2);
 }
 
-function formatMoney(cents: number, currency: string) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-  }).format(cents / 100);
-}
-
 function fileToDataUri(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
 
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("Image could not be read."));
+    reader.onerror = () => reject(new Error("We couldn’t read that photo. Try another one."));
     reader.readAsDataURL(file);
   });
 }

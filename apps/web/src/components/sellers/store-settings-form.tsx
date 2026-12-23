@@ -1,8 +1,12 @@
 "use client";
 
-import { FormEvent, ReactNode, useEffect, useState } from "react";
+import Link from "next/link";
+import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { BadgeCheck, Save } from "@/components/imported/design-icons";
+import { useSeller } from "@/components/sellers/seller-shell";
+import { Field } from "@/components/ui/field";
+import { Loading, Notice, PageHead } from "@/components/ui/states";
+import { messageFrom } from "@/lib/format";
 import {
   SellerStoreSettings,
   StoreSettingsInput,
@@ -26,6 +30,7 @@ const emptyForm: FormState = {
 
 export function StoreSettingsForm() {
   const { accessToken } = useAuth();
+  const { refresh } = useSeller();
   const [settings, setSettings] = useState<SellerStoreSettings | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [error, setError] = useState("");
@@ -50,9 +55,7 @@ export function StoreSettingsForm() {
       })
       .catch((caughtError) => {
         setError(
-          caughtError instanceof Error
-            ? caughtError.message
-            : "Store settings could not load.",
+          messageFrom(caughtError, "We couldn’t load your settings. Please try again.")
         );
       })
       .finally(() => setIsLoading(false));
@@ -75,7 +78,7 @@ export function StoreSettingsForm() {
     }
 
     if (!accessToken) {
-      setError("Your session has expired. Please login again.");
+      setError("You’ve been signed out. Sign in again to save this.");
       return;
     }
 
@@ -91,120 +94,76 @@ export function StoreSettingsForm() {
     try {
       const updated = await updateStoreSettings(payload, accessToken);
       setSettings(updated);
-      setSuccess("Store settings saved.");
+      setSuccess("Saved. Shoppers see your changes right away.");
+      void refresh();
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Store settings could not be saved.",
+        messageFrom(caughtError, "We couldn’t save your settings. Please try again.")
       );
     } finally {
       setIsSubmitting(false);
     }
   }
 
-  if (isLoading) {
+  if (isLoading || !settings) {
     return (
-      <p className="rounded-2xl border border-stone-200 bg-white p-5 text-sm font-bold text-stone-500 shadow-sm">
-        Loading store settings...
-      </p>
+      <>
+        <PageHead title="Stall settings" />
+        {isLoading ? <Loading>Loading your settings...</Loading> : <Notice className="mt-6">{error}</Notice>}
+      </>
     );
   }
 
-  if (!settings && error) {
-    return (
-      <p className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-        {error}
+  const field = (name: keyof FormState) => ({
+    className: "field",
+    name,
+    onChange: (event: { target: { value: string } }) => updateField(name, event.target.value),
+    value: form[name]
+  });
+
+  return (
+    <>
+      <PageHead title="Stall settings" />
+      <form className="mt-7 grid max-w-2xl gap-5" onSubmit={handleSubmit}>
+        <Field label="Stall name">
+          <input {...field("name")} type="text" />
+        </Field>
+        <Field label="What you sell">
+          <textarea {...field("description")} rows={4} />
+        </Field>
+        <Field label="About you (optional)">
+          <textarea {...field("bio")} rows={3} />
+        </Field>
+        <Field className="sm:max-w-xs" label="Phone (optional)">
+          <input {...field("phone")} autoComplete="tel" type="tel" />
+        </Field>
+        {error ? <Notice>{error}</Notice> : null}
+        {success ? <Notice tone="good">{success}</Notice> : null}
+        <button className="btn w-fit" disabled={isSubmitting} type="submit">
+          {isSubmitting ? "Saving..." : "Save settings"}
+        </button>
+      </form>
+      <p className="mt-10 border-t border-line pt-5 text-sm text-muted">
+        Looking for what you sent us when you applied?{" "}
+        <Link className="link text-ink" href="/dashboard/seller/status">
+          See your application
+        </Link>
       </p>
-    );
-  }
-
-  return (
-    <form className="grid gap-5" onSubmit={handleSubmit}>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Store name">
-          <input
-            className={inputClass}
-            onChange={(event) => updateField("name", event.target.value)}
-            type="text"
-            value={form.name}
-          />
-        </Field>
-        <Field label="Seller phone">
-          <input
-            className={inputClass}
-            onChange={(event) => updateField("phone", event.target.value)}
-            type="tel"
-            value={form.phone}
-          />
-        </Field>
-      </div>
-
-      <Field label="Store description">
-        <textarea
-          className={`${inputClass} min-h-36 py-3 leading-relaxed`}
-          onChange={(event) => updateField("description", event.target.value)}
-          rows={5}
-          value={form.description}
-        />
-      </Field>
-
-      <Field label="Seller bio">
-        <textarea
-          className={`${inputClass} min-h-28 py-3 leading-relaxed`}
-          onChange={(event) => updateField("bio", event.target.value)}
-          rows={3}
-          value={form.bio}
-        />
-      </Field>
-
-      {error ? (
-        <p className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-          {error}
-        </p>
-      ) : null}
-      {success ? (
-        <p className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">
-          <BadgeCheck className="h-4 w-4" />
-          {success}
-        </p>
-      ) : null}
-
-      <button
-        className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 text-sm font-extrabold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-fit"
-        disabled={isSubmitting}
-        type="submit"
-      >
-        <Save className="h-4 w-4" />
-        {isSubmitting ? "Saving..." : "Save settings"}
-      </button>
-    </form>
+    </>
   );
 }
-
-function Field({ children, label }: { children: ReactNode; label: string }) {
-  return (
-    <label className="grid gap-2">
-      <span className="text-sm font-bold text-stone-700">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-const inputClass =
-  "w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 text-sm text-stone-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10 min-h-12";
 
 function validateStoreSettings(form: FormState) {
   if (form.name.trim().length < 3) {
-    return "Store name must be at least 3 characters.";
+    return "Use at least 3 characters for your stall’s name.";
   }
 
   if (form.description.trim().length < 10) {
-    return "Store description must be at least 10 characters.";
+    return "Write at least 10 characters about what you sell.";
   }
 
   if (form.phone.trim() && form.phone.trim().length < 7) {
-    return "Seller phone must be at least 7 characters.";
+    return "Enter a phone number of at least 7 digits, or leave it empty.";
   }
 
   return "";
