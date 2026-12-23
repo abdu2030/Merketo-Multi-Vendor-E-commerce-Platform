@@ -35,6 +35,17 @@ describe("createRequestLoggingMiddleware", () => {
     expect(payload).not.toContain("\r");
     expect(payload).not.toContain("\n");
   });
+
+  it("keeps the secret part of a visitor's order link out of the log", () => {
+    const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    const response = buildResponse(200);
+    const path = "/api/visitor-orders/Zm9yLXRlc3RzLW9ubHktbm90LWEtcmVhbC1saW5r";
+
+    createRequestLoggingMiddleware(logger as never)(buildRequest({ originalUrl: path, path, headers: {} }), response, jest.fn());
+    response.emitFinish();
+
+    expect(logger.log.mock.calls[0][0]).toContain('"path":"/api/visitor-orders/[REDACTED]"');
+  });
 });
 
 type HeaderMap = Record<string, string | undefined>;
