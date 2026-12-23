@@ -13,6 +13,8 @@ export type QueuedEmailJob = EmailRecipient & (
       kind: "notification";
       title: string;
       message: string;
+      /** Someone without an account, so without a dashboard to look at. */
+      forVisitor?: boolean;
     }
   | {
       kind: "password-reset";
@@ -34,6 +36,8 @@ export type QueuedEmailJob = EmailRecipient & (
   | {
       kind: "order-confirmation";
       orderId: string;
+      /** Opens the order of someone without an account. */
+      linkKey?: string;
       orderNumber: string;
       /** Missing from emails that were already waiting when this was added. */
       items?: string[];
@@ -54,6 +58,7 @@ export type QueuedEmailJob = EmailRecipient & (
   | {
       kind: "shipping-update";
       orderId: string;
+      linkKey?: string;
       orderNumber: string;
       productTitle: string;
       status: "SHIPPED" | "DELIVERED";

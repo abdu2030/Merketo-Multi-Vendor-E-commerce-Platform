@@ -14,6 +14,8 @@ type NotificationEmailInput = {
   title: string;
   message: string;
   dashboardUrl: string;
+  /** Where to send someone without an account, who has no dashboard. */
+  visitorUrl?: string;
 };
 
 type PasswordResetEmailInput = {
@@ -36,6 +38,9 @@ type SellerDecisionEmailInput = {
   sellerDashboardUrl: string;
 };
 
+/** Why someone without an account gets our emails. */
+const BOUGHT_SOMETHING = "You received this email because you bought something on Velabro.";
+
 type OrderEmailInput = {
   recipientName: string;
   orderNumber: string;
@@ -45,6 +50,8 @@ type OrderEmailInput = {
   totalCents: number;
   currency: string;
   orderUrl: string;
+  /** Bought without an account, so the link opens the order for whoever has it. */
+  forVisitor?: boolean;
 };
 
 type SellerNewOrderEmailInput = OrderEmailInput & {
@@ -58,6 +65,7 @@ type ShippingUpdateEmailInput = {
   status: "SHIPPED" | "DELIVERED";
   trackingNumber?: string;
   orderUrl: string;
+  forVisitor?: boolean;
 };
 
 type BackInStockEmailInput = {
@@ -107,7 +115,7 @@ export function renderNotificationEmail(input: NotificationEmailInput): EmailTem
     title,
     message,
     "",
-    `Open your dashboard: ${input.dashboardUrl}`,
+    input.visitorUrl ? `Go to Velabro: ${input.visitorUrl}` : `Open your dashboard: ${input.dashboardUrl}`,
     "",
     "The Velabro team"
   ].join("\n");
@@ -120,8 +128,9 @@ export function renderNotificationEmail(input: NotificationEmailInput): EmailTem
       heading: title,
       greeting: `Hi ${name},`,
       body: message ? [message] : [],
-      actionLabel: "Open dashboard",
-      actionUrl: input.dashboardUrl
+      actionLabel: input.visitorUrl ? "Go to Velabro" : "Open dashboard",
+      actionUrl: input.visitorUrl ?? input.dashboardUrl,
+      reason: input.visitorUrl ? BOUGHT_SOMETHING : undefined
     })
   };
 }
@@ -216,7 +225,8 @@ export function renderOrderConfirmationEmail(input: OrderEmailInput): EmailTempl
   const body = [
     "Your payment was successful and your order is now being prepared.",
     ...(input.items ?? []),
-    `${formatItemCount(input.itemCount)}, ${formatMoney(input.totalCents, input.currency)}`
+    `${formatItemCount(input.itemCount)}, ${formatMoney(input.totalCents, input.currency)}`,
+    ...(input.forVisitor ? ["Keep this email. Its link opens your order without signing in, for anyone who has it."] : [])
   ];
 
   return {
@@ -227,7 +237,8 @@ export function renderOrderConfirmationEmail(input: OrderEmailInput): EmailTempl
       heading: `Thanks for your order, ${name}`,
       body,
       actionLabel: "View order",
-      actionUrl: input.orderUrl
+      actionUrl: input.orderUrl,
+      reason: input.forVisitor ? BOUGHT_SOMETHING : undefined
     })
   };
 }
@@ -280,7 +291,8 @@ export function renderShippingUpdateEmail(input: ShippingUpdateEmailInput): Emai
       greeting: `Hi ${name},`,
       body,
       actionLabel: "View order",
-      actionUrl: input.orderUrl
+      actionUrl: input.orderUrl,
+      reason: input.forVisitor ? BOUGHT_SOMETHING : undefined
     })
   };
 }
