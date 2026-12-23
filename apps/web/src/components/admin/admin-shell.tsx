@@ -47,7 +47,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
           { href: "/dashboard/admin", label: "Today" },
           { count: stats?.pendingApprovals.sellerApplications, href: "/dashboard/admin/seller-applications", label: "Stall applications" },
           { count: stats?.pendingApprovals.products, href: "/dashboard/admin/products", label: "Products to review" },
-          { href: "/dashboard/admin/categories", label: "Categories" }
+          { href: "/dashboard/admin/categories", label: "Categories" },
+          { href: "/dashboard/admin/home", label: "Home page" }
         ]}
         title="Marketplace"
         viewLink={{ href: "/", label: "View the shop" }}
