@@ -79,7 +79,7 @@ Both GitHub jobs must pass:
 2. `Marketplace browser and Redis checks`
 
 > [!IMPORTANT]
-> `.github/workflows/ci.yml` currently runs only for `main`. The first pull request into `v2` must add `v2` to both `branches` lists. Until then, pull requests into `v2` run no checks at all.
+> `.github/workflows/ci.yml` runs only for `main` and `v2`. Pull requests into any other branch run no checks at all.
 
 Run these before pushing:
 
