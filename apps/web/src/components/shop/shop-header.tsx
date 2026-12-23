@@ -7,7 +7,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { SearchForm } from "@/components/shop/search-form";
 import { useCartCount } from "@/components/shop/use-cart-count";
 import { useCategories } from "@/components/shop/use-categories";
-import { Bag, Close, Menu, Person } from "@/components/ui/icons";
+import { Bag, Close, Heart, Menu, Person } from "@/components/ui/icons";
 import { Logo } from "@/components/ui/logo";
 import type { Category } from "@/lib/categories";
 
@@ -87,6 +87,10 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
             <Person />
             {account.label}
           </Link>
+          <Link className="hidden items-center gap-2 underline-offset-4 hover:underline lg:flex" href="/saved">
+            <Heart />
+            Saved
+          </Link>
           <Link aria-label={cartLabel} className="-mr-2 flex items-center gap-2 p-2 underline-offset-4 hover:underline lg:mr-0 lg:p-0" href="/cart">
             <Bag className="h-6 w-6 lg:h-[22px] lg:w-[22px]" />
             <span className="hidden lg:inline">{cartLabel}</span>
@@ -136,6 +140,7 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
           </ul>
           <ul className="mt-3 border-t border-line pt-3">
             <MenuLink href={account.href}>{account.label}</MenuLink>
+            <MenuLink href="/saved">Saved</MenuLink>
             {user ? <MenuLink href="/dashboard/orders">Orders</MenuLink> : null}
             <MenuLink href={user?.role === "SELLER" ? "/dashboard/seller" : "/dashboard/seller/apply"}>
               {user?.role === "SELLER" ? "Your stall" : "Open a stall"}
