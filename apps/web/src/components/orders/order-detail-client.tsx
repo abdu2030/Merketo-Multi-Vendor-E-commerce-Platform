@@ -115,6 +115,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
                           <Link className="inline-block break-words py-0.5 font-medium underline-offset-4 hover:underline" href={`/products/${item.product.slug}`}>
                             {item.productTitle}
                           </Link>
+                          {item.optionLabel ? <p className="break-words text-sm text-muted">{item.optionLabel}</p> : null}
                           <p className="text-sm text-muted">
                             Quantity {item.quantity}
                             {item.quantity > 1 ? `, ${formatMoney(item.unitPriceCents, currency)} each` : null}

@@ -72,6 +72,7 @@ export function SellerToday() {
                   {item.productTitle}
                   {item.quantity > 1 ? ` × ${item.quantity}` : ""}
                 </p>
+                {item.optionLabel ? <p className="truncate text-sm font-semibold">{item.optionLabel}</p> : null}
                 <p className="truncate text-sm text-muted">
                   {item.order.orderNumber}, {item.buyer.fullName}
                 </p>

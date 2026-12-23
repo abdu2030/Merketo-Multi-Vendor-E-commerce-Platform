@@ -358,11 +358,12 @@ export function CheckoutPageClient() {
               <Awning color={stallColor(store.slug)} />
               <div className="px-5 pt-2">
                 <h3 className="font-sans text-base font-semibold tracking-normal">{store.name}</h3>
-                {items.map(({ id, pricing, product, quantity }) => (
+                {items.map(({ id, optionLabel, pricing, product, quantity }) => (
                   <div className="mt-3.5 flex items-center gap-4" key={id}>
                     <Photo alt="" className="h-[72px] w-[72px] flex-none" src={product.image?.url} />
                     <div className="min-w-0 flex-1">
                       <p className="break-words font-medium">{product.title}</p>
+                      {optionLabel ? <p className="break-words text-sm text-muted">{optionLabel}</p> : null}
                       <p className="text-sm text-muted">Quantity {quantity}</p>
                     </div>
                     <p className="font-semibold">{formatMoney(pricing.lineTotalCents, pricing.currency)}</p>
