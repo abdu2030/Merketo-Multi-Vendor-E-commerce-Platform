@@ -86,6 +86,11 @@ export function getBuyerOrders(accessToken: string) {
   });
 }
 
+/** The key is the secret part of the link in a visitor's emails. */
+export function getVisitorOrder(linkKey: string) {
+  return apiRequest<BuyerOrderDetail>(`/visitor-orders/${encodeURIComponent(linkKey)}`);
+}
+
 export function getBuyerOrder(accessToken: string, orderId: string) {
   return apiRequest<BuyerOrderDetail>(`/orders/${orderId}`, {
     token: accessToken,

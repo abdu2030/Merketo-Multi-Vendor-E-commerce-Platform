@@ -4,39 +4,19 @@ import Link from "@/components/ui/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SessionRetryCard } from "@/components/auth/session-retry";
+import { AddressForm, AddressInputs, emptyAddress, TextInput, toAddressInput } from "@/components/checkout/address-inputs";
+import { OrderSummary } from "@/components/checkout/order-summary";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { SimpleFrame } from "@/components/shop/simple-frame";
-import { Awning, stallColor } from "@/components/ui/awning";
-import { Field } from "@/components/ui/field";
-import { Photo } from "@/components/ui/photo";
-import { Empty, Loading, Notice, SummaryRow } from "@/components/ui/states";
+import { Empty, Loading, Notice } from "@/components/ui/states";
 import { Address, createAddress, getAddresses, setDefaultAddress } from "@/lib/addresses";
-import { groupByStore } from "@/lib/by-store";
 import { CartSummary, getCartSummary } from "@/lib/cart";
 import { createCheckoutSession } from "@/lib/checkout";
-import { formatMoney, messageFrom, plural } from "@/lib/format";
+import { formatMoney, messageFrom } from "@/lib/format";
 
-type AddressFormState = {
-  label: string;
-  line1: string;
-  line2: string;
-  city: string;
-  state: string;
-  country: string;
-  postalCode: string;
-  isDefault: boolean;
-};
+type AddressFormState = AddressForm & { label: string; isDefault: boolean };
 
-const emptyAddressForm: AddressFormState = {
-  label: "Home",
-  line1: "",
-  line2: "",
-  city: "",
-  state: "",
-  country: "United States",
-  postalCode: "",
-  isDefault: true
-};
+const emptyAddressForm: AddressFormState = { ...emptyAddress, label: "Home", isDefault: true };
 
 export function CheckoutPageClient() {
   const { accessToken, isLoading: authLoading, isSessionUnknown } = useAuth();
@@ -120,13 +100,8 @@ export function CheckoutPageClient() {
 
     try {
       const address = await createAddress(accessToken, {
+        ...toAddressInput(form),
         label: form.label,
-        line1: form.line1,
-        line2: form.line2 || undefined,
-        city: form.city,
-        state: form.state || undefined,
-        country: form.country,
-        postalCode: form.postalCode || undefined,
         isDefault: form.isDefault
       });
       const nextAddresses = await getAddresses(accessToken);
@@ -242,10 +217,9 @@ export function CheckoutPageClient() {
     );
   }
 
-  const stalls = groupByStore(cart.items, (item) => item.product.store);
   const total = formatMoney(cart.totals.subtotalCents, cart.totals.currency ?? "USD");
   const showsAddressForm = isAddingAddress || addresses.length === 0;
-  const setField = (field: keyof AddressFormState) => (value: string) => setForm((current) => ({ ...current, [field]: value }));
+  const change = (changed: Partial<AddressFormState>) => setForm((current) => ({ ...current, ...changed }));
 
   return (
     <CheckoutFrame>
@@ -278,25 +252,14 @@ export function CheckoutPageClient() {
               <form className="mt-5" onSubmit={handleCreateAddress}>
                 {addresses.length ? <h3 className="mb-4 text-xl">New address</h3> : null}
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <TextInput autoComplete="address-line1" className="sm:col-span-2" label="Address" onChange={setField("line1")} required value={form.line1} />
-                  <TextInput
-                    autoComplete="address-line2"
-                    className="sm:col-span-2"
-                    label="Flat, floor or building (optional)"
-                    onChange={setField("line2")}
-                    value={form.line2}
-                  />
-                  <TextInput autoComplete="address-level2" label="City" onChange={setField("city")} required value={form.city} />
-                  <TextInput autoComplete="address-level1" label="State or region (optional)" onChange={setField("state")} value={form.state} />
-                  <TextInput autoComplete="postal-code" label="Postal code (optional)" onChange={setField("postalCode")} value={form.postalCode} />
-                  <TextInput autoComplete="country-name" label="Country" onChange={setField("country")} required value={form.country} />
-                  <TextInput label="Name for this address" onChange={setField("label")} required value={form.label} />
+                  <AddressInputs onChange={change} value={form} />
+                  <TextInput label="Name for this address" minLength={2} onChange={(label) => change({ label })} required value={form.label} />
                 </div>
                 <label className="mt-4 flex w-fit items-center gap-2.5 py-1.5">
                   <input
                     checked={form.isDefault}
                     className="tick"
-                    onChange={(event) => setForm((current) => ({ ...current, isDefault: event.target.checked }))}
+                    onChange={(event) => change({ isDefault: event.target.checked })}
                     type="checkbox"
                   />
                   Use this address next time
@@ -351,36 +314,7 @@ export function CheckoutPageClient() {
           </section>
         </div>
 
-        <aside className="bg-linen px-4 py-8 sm:px-6 lg:px-12 lg:py-10">
-          <h2 className="text-2xl">Your order</h2>
-          {stalls.map(({ items, store }) => (
-            <section aria-label={store.name} className="mt-4 bg-paper pb-4 first-of-type:mt-5" key={store.id}>
-              <Awning color={stallColor(store.slug)} />
-              <div className="px-5 pt-2">
-                <h3 className="font-sans text-base font-semibold tracking-normal">{store.name}</h3>
-                {items.map(({ id, optionLabel, pricing, product, quantity }) => (
-                  <div className="mt-3.5 flex items-center gap-4" key={id}>
-                    <Photo alt="" className="h-[72px] w-[72px] flex-none" src={product.image?.url} />
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words font-medium">{product.title}</p>
-                      {optionLabel ? <p className="break-words text-sm text-muted">{optionLabel}</p> : null}
-                      <p className="text-sm text-muted">Quantity {quantity}</p>
-                    </div>
-                    <p className="font-semibold">{formatMoney(pricing.lineTotalCents, pricing.currency)}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))}
-          <dl className="mt-5">
-            <SummaryRow label={plural(cart.totals.totalQuantity, "item")} value={total} />
-            <SummaryRow label="Parcels" value={stalls.length} />
-          </dl>
-          <div className="figure mt-4 flex justify-between border-t border-edge pt-4 text-3xl">
-            <p>Total</p>
-            <p>{total}</p>
-          </div>
-        </aside>
+        <OrderSummary cart={cart} total={total} />
       </div>
     </CheckoutFrame>
   );
@@ -413,28 +347,6 @@ function AddressOption({ address, isSelected, onSelect }: { address: Address; is
         <span className="block text-muted">{formatAddress(address)}</span>
       </span>
     </label>
-  );
-}
-
-function TextInput({
-  autoComplete,
-  className,
-  label,
-  onChange,
-  required = false,
-  value
-}: {
-  autoComplete?: string;
-  className?: string;
-  label: string;
-  onChange: (value: string) => void;
-  required?: boolean;
-  value: string;
-}) {
-  return (
-    <Field className={className} label={label}>
-      <input autoComplete={autoComplete} className="field" onChange={(event) => onChange(event.target.value)} required={required} value={value} />
-    </Field>
   );
 }
 
