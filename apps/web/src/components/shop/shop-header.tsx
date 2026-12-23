@@ -4,9 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { SearchForm } from "@/components/shop/search-form";
 import { useCartCount } from "@/components/shop/use-cart-count";
 import { useCategories } from "@/components/shop/use-categories";
-import { Bag, Close, Menu, Person, Search } from "@/components/ui/icons";
+import { Bag, Close, Menu, Person } from "@/components/ui/icons";
 import { Logo } from "@/components/ui/logo";
 import type { Category } from "@/lib/categories";
 
@@ -80,7 +81,7 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
           {menuOpen ? <Close size={24} /> : <Menu size={24} />}
         </button>
         <Logo />
-        <SearchForm className="hidden flex-1 lg:block" searchText={searchText} />
+        <SearchForm className="hidden flex-1 lg:block" key={`wide ${searchText}`} searchText={searchText} />
         <div className="flex items-center gap-7 justify-self-end font-medium">
           <Link className="hidden items-center gap-2 underline-offset-4 hover:underline lg:flex" href={account.href}>
             <Person />
@@ -146,27 +147,10 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
 
       {showsSearchOnPhones ? (
         <div className="px-4 pb-3 lg:hidden">
-          <SearchForm searchText={searchText} />
+          <SearchForm key={searchText} searchText={searchText} />
         </div>
       ) : null}
     </header>
-  );
-}
-
-function SearchForm({ className = "", searchText = "" }: { className?: string; searchText?: string }) {
-  return (
-    <form action="/products" className={`relative ${className}`} role="search">
-      <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" size={20} />
-      <input
-        aria-label="Search products"
-        className="field h-12 pl-11"
-        defaultValue={searchText}
-        key={searchText}
-        name="q"
-        placeholder="Search tumblers, running shoes, notebooks"
-        type="search"
-      />
-    </form>
   );
 }
 
