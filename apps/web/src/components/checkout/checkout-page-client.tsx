@@ -1,24 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { MarketplaceHeader } from "@/components/marketplace/marketplace-header";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SessionRetryCard } from "@/components/auth/session-retry";
-import {
-  AlertCircle,
-  ArrowRight,
-  CheckCircle,
-  CreditCard,
-  MapPin,
-  RefreshCw,
-  Shield,
-  ShoppingBag,
-  Truck
-} from "@/components/imported/design-icons";
+import { ShopFrame } from "@/components/shop/shop-frame";
+import { SimpleFrame } from "@/components/shop/simple-frame";
+import { Awning, stallColor } from "@/components/ui/awning";
+import { Field } from "@/components/ui/field";
+import { Photo } from "@/components/ui/photo";
+import { Empty, Loading, Notice, SummaryRow } from "@/components/ui/states";
 import { Address, createAddress, getAddresses, setDefaultAddress } from "@/lib/addresses";
+import { groupByStore } from "@/lib/by-store";
 import { CartSummary, getCartSummary } from "@/lib/cart";
 import { createCheckoutSession } from "@/lib/checkout";
+import { formatMoney, messageFrom, plural } from "@/lib/format";
 
 type AddressFormState = {
   label: string;
@@ -53,6 +49,7 @@ export function CheckoutPageClient() {
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [isAddingAddress, setIsAddingAddress] = useState(false);
 
   const loadCheckout = useCallback(async () => {
     if (!accessToken) {
@@ -80,7 +77,7 @@ export function CheckoutPageClient() {
         return nextAddresses.find((address) => address.isDefault)?.id ?? nextAddresses[0]?.id ?? "";
       });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Checkout could not load.");
+      setError(messageFrom(caught, "We couldn’t load your checkout. Please try again."));
     } finally {
       setIsLoading(false);
     }
@@ -96,7 +93,7 @@ export function CheckoutPageClient() {
     const query = new URLSearchParams(window.location.search);
 
     if (query.get("checkout") === "cancelled") {
-      setNotice("Checkout was cancelled. Your cart is still saved.");
+      setNotice("You haven’t paid. Your cart is still saved, so you can try again.");
     }
   }, []);
 
@@ -137,9 +134,10 @@ export function CheckoutPageClient() {
       setAddresses(nextAddresses);
       setSelectedAddressId(address.id);
       setForm({ ...emptyAddressForm, isDefault: false });
-      setNotice("Shipping address saved.");
+      setIsAddingAddress(false);
+      setNotice("Your address is saved.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Address could not be saved.");
+      setError(messageFrom(caught, "We couldn’t save that address. Please try again."));
     } finally {
       setIsSavingAddress(false);
     }
@@ -176,288 +174,269 @@ export function CheckoutPageClient() {
       const session = await createCheckoutSession(accessToken, selectedAddressId);
 
       if (!session.url) {
-        throw new Error("Stripe did not return a checkout URL.");
+        throw new Error("We couldn’t open the payment page. Please try again.");
       }
 
       window.location.assign(session.url);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Checkout could not start.");
+      setError(messageFrom(caught, "We couldn’t open the payment page. Please try again."));
       setIsRedirecting(false);
     }
   };
 
   if (isSessionUnknown) {
     return (
-      <CheckoutShell>
+      <ShopFrame>
         <SessionRetryCard title="We couldn’t load your checkout" />
-      </CheckoutShell>
+      </ShopFrame>
     );
   }
 
-  if (authLoading || isLoading) {
+  if (authLoading || (isLoading && !cart)) {
     return (
-      <CheckoutShell>
-        <div className="rounded-3xl border border-stone-200 bg-white p-10 shadow-sm">
-          <div className="flex items-center gap-3 text-sm font-extrabold text-stone-600">
-            <RefreshCw className="h-5 w-5 animate-spin text-emerald-600" />
-            Loading checkout
-          </div>
+      <CheckoutFrame>
+        <div className="page">
+          <Loading>Loading your checkout...</Loading>
         </div>
-      </CheckoutShell>
+      </CheckoutFrame>
     );
   }
 
   if (!accessToken) {
     return (
-      <CheckoutShell>
-        <div className="grid gap-6 rounded-3xl border border-stone-200 bg-white p-8 shadow-sm md:grid-cols-[1fr_320px] md:items-center">
-          <div>
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-              <CreditCard className="h-7 w-7" />
-            </div>
-            <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-stone-950">Sign in to checkout</h1>
-            <p className="mt-3 max-w-xl text-sm leading-7 text-stone-500">
-              Checkout uses your saved cart and shipping address, so you need an active buyer session first.
-            </p>
-          </div>
-          <Link className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-stone-950 px-5 text-sm font-extrabold text-white transition hover:bg-stone-700" href="/login">
-            Sign in
-            <ArrowRight className="h-4 w-4" />
-          </Link>
+      <CheckoutFrame>
+        <div className="page py-12">
+          <Empty
+            action={
+              <Link className="btn" href="/login">
+                Sign in
+              </Link>
+            }
+            isPage
+            title="Sign in to check out"
+          >
+            Your cart and your addresses are saved to your account.
+          </Empty>
         </div>
-      </CheckoutShell>
+      </CheckoutFrame>
     );
   }
 
-  return (
-    <CheckoutShell>
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-600">Checkout</p>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-stone-950">Shipping and payment</h1>
+  if (!cart) {
+    return (
+      <CheckoutFrame>
+        <div className="page py-12">
+          <Empty
+            action={
+              <button className="btn" onClick={() => void loadCheckout()} type="button">
+                Try again
+              </button>
+            }
+            isPage
+            title="We couldn’t load your checkout"
+          >
+            {error}
+          </Empty>
         </div>
-        <Link className="inline-flex h-11 items-center justify-center rounded-2xl border border-stone-200 bg-white px-4 text-sm font-extrabold text-stone-700 transition hover:border-stone-300" href="/cart">
-          Back to cart
-        </Link>
-      </div>
+      </CheckoutFrame>
+    );
+  }
 
-      {error ? <Alert tone="red" message={error} /> : null}
-      {notice ? <Alert tone="emerald" message={notice} /> : null}
+  const stalls = groupByStore(cart.items, (item) => item.product.store);
+  const total = formatMoney(cart.totals.subtotalCents, cart.totals.currency ?? "USD");
+  const showsAddressForm = isAddingAddress || addresses.length === 0;
+  const setField = (field: keyof AddressFormState) => (value: string) => setForm((current) => ({ ...current, [field]: value }));
 
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="space-y-5">
-          <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-            <div className="flex items-start gap-4">
-              <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-                <MapPin className="h-6 w-6" />
-              </div>
-              <div>
-                <h2 className="text-xl font-extrabold text-stone-950">Shipping address</h2>
-                <p className="mt-1 text-sm leading-6 text-stone-500">
-                  Choose where this order should ship. This address is attached to the Stripe session metadata for fulfillment.
-                </p>
-              </div>
-            </div>
+  return (
+    <CheckoutFrame>
+      <div className="grid flex-1 lg:grid-cols-[1fr_540px]">
+        <div className="min-w-0 px-4 py-8 sm:px-6 lg:py-10 lg:pl-12 lg:pr-[72px] 2xl:pl-[calc((100vw-90rem)/2+3rem)]">
+          <h1 className="text-4xl lg:text-5xl">Checkout</h1>
+          {error ? <Notice className="mt-6">{error}</Notice> : null}
+          {notice ? (
+            <Notice className="mt-6" tone="good">
+              {notice}
+            </Notice>
+          ) : null}
 
-            <div className="mt-6 grid gap-3">
-              {addresses.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-5 text-sm font-bold text-stone-500">
-                  Add a shipping address to continue.
-                </div>
-              ) : (
-                addresses.map((address) => (
+          <section className="mt-7 border-t border-line py-7">
+            <h2 className="text-2xl">Deliver to</h2>
+            {addresses.length ? (
+              <fieldset className="mt-4 grid gap-2.5">
+                <legend className="sr-only">Choose an address</legend>
+                {addresses.map((address) => (
                   <AddressOption
                     address={address}
                     isSelected={selectedAddressId === address.id}
                     key={address.id}
                     onSelect={() => void handleSelectAddress(address.id)}
                   />
-                ))
-              )}
-            </div>
-          </div>
+                ))}
+              </fieldset>
+            ) : null}
+            {showsAddressForm ? (
+              <form className="mt-5" onSubmit={handleCreateAddress}>
+                {addresses.length ? <h3 className="mb-4 text-xl">New address</h3> : null}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextInput autoComplete="address-line1" className="sm:col-span-2" label="Address" onChange={setField("line1")} required value={form.line1} />
+                  <TextInput
+                    autoComplete="address-line2"
+                    className="sm:col-span-2"
+                    label="Flat, floor or building (optional)"
+                    onChange={setField("line2")}
+                    value={form.line2}
+                  />
+                  <TextInput autoComplete="address-level2" label="City" onChange={setField("city")} required value={form.city} />
+                  <TextInput autoComplete="address-level1" label="State or region (optional)" onChange={setField("state")} value={form.state} />
+                  <TextInput autoComplete="postal-code" label="Postal code (optional)" onChange={setField("postalCode")} value={form.postalCode} />
+                  <TextInput autoComplete="country-name" label="Country" onChange={setField("country")} required value={form.country} />
+                  <TextInput label="Name for this address" onChange={setField("label")} required value={form.label} />
+                </div>
+                <label className="mt-4 flex w-fit items-center gap-2.5 py-1.5">
+                  <input
+                    checked={form.isDefault}
+                    className="tick"
+                    onChange={(event) => setForm((current) => ({ ...current, isDefault: event.target.checked }))}
+                    type="checkbox"
+                  />
+                  Use this address next time
+                </label>
+                <div className="mt-4 flex flex-wrap items-center gap-5">
+                  <button className="btn btn-outline" disabled={isSavingAddress} type="submit">
+                    {isSavingAddress ? "Saving..." : "Save address"}
+                  </button>
+                  {addresses.length ? (
+                    <button className="link" onClick={() => setIsAddingAddress(false)} type="button">
+                      Cancel
+                    </button>
+                  ) : null}
+                </div>
+              </form>
+            ) : (
+              <button className="link mt-4 py-2" onClick={() => setIsAddingAddress(true)} type="button">
+                Add another address
+              </button>
+            )}
+          </section>
 
-          <form className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6" onSubmit={handleCreateAddress}>
-            <div className="flex items-start gap-4">
-              <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-stone-100 text-stone-700">
-                <MapPin className="h-6 w-6" />
-              </div>
-              <div>
-                <h2 className="text-xl font-extrabold text-stone-950">Add address</h2>
-                <p className="mt-1 text-sm leading-6 text-stone-500">Save a delivery address without leaving checkout.</p>
-              </div>
-            </div>
-
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              <TextInput label="Label" value={form.label} onChange={(value) => setForm((current) => ({ ...current, label: value }))} required />
-              <TextInput label="Country" value={form.country} onChange={(value) => setForm((current) => ({ ...current, country: value }))} required />
-              <div className="sm:col-span-2">
-                <TextInput label="Address line 1" value={form.line1} onChange={(value) => setForm((current) => ({ ...current, line1: value }))} required />
-              </div>
-              <div className="sm:col-span-2">
-                <TextInput label="Address line 2" value={form.line2} onChange={(value) => setForm((current) => ({ ...current, line2: value }))} />
-              </div>
-              <TextInput label="City" value={form.city} onChange={(value) => setForm((current) => ({ ...current, city: value }))} required />
-              <TextInput label="State" value={form.state} onChange={(value) => setForm((current) => ({ ...current, state: value }))} />
-              <TextInput label="Postal code" value={form.postalCode} onChange={(value) => setForm((current) => ({ ...current, postalCode: value }))} />
-              <label className="flex h-12 items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 text-sm font-extrabold text-stone-700">
-                <input
-                  checked={form.isDefault}
-                  className="h-4 w-4 accent-emerald-600"
-                  onChange={(event) => setForm((current) => ({ ...current, isDefault: event.target.checked }))}
-                  type="checkbox"
-                />
-                Use as default
-              </label>
-            </div>
-
+          <section className="border-t border-line py-7">
+            <h2 className="text-2xl">Payment</h2>
+            <p className="mt-3">You’ll enter your card on Stripe’s secure page, then come straight back here.</p>
+            {!cart.items.length ? (
+              <Notice className="mt-5">
+                Your cart is empty.{" "}
+                <Link className="link" href="/products">
+                  Find something you like
+                </Link>
+              </Notice>
+            ) : cart.totals.invalidItemCount || cart.totals.hasStockIssues ? (
+              <Notice className="mt-5">
+                Something in your cart has sold out or changed.{" "}
+                <Link className="link" href="/cart">
+                  Check your cart
+                </Link>
+              </Notice>
+            ) : null}
             <button
-              className="mt-5 inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-stone-950 px-5 text-sm font-extrabold text-white transition hover:bg-stone-700 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500"
-              disabled={isSavingAddress}
-              type="submit"
+              className="btn mt-5 h-[60px] w-full text-lg"
+              disabled={!canCheckout || isRedirecting}
+              onClick={() => void handleCheckout()}
+              type="button"
             >
-              {isSavingAddress ? "Saving..." : "Save address"}
+              {isRedirecting ? "Opening the payment page..." : `Continue to Stripe, ${total}`}
             </button>
-          </form>
+            <p className="mt-3 text-sm text-muted">
+              {selectedAddressId ? "We hold your items for 30 minutes while you pay." : "Save an address first, so the stalls know where to send your order."}
+            </p>
+          </section>
         </div>
 
-        <aside className="h-fit rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex items-center justify-between gap-4 border-b border-stone-100 pb-5">
-            <div>
-              <p className="text-xs font-extrabold uppercase tracking-widest text-stone-400">Total due</p>
-              <p className="mt-1 text-3xl font-extrabold text-stone-950">
-                {formatMoney(cart?.totals.subtotalCents ?? 0, cart?.totals.currency ?? "USD")}
-              </p>
-            </div>
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-              <ShoppingBag className="h-6 w-6" />
-            </div>
-          </div>
-
-          <div className="mt-5 grid gap-3 text-sm font-bold text-stone-600">
-            <SummaryRow label="Items" value={String(cart?.totals.itemCount ?? 0)} />
-            <SummaryRow label="Quantity" value={String(cart?.totals.totalQuantity ?? 0)} />
-            <SummaryRow label="Shipping" value="Calculated later" />
-          </div>
-
-          {cart && cart.items.length === 0 ? (
-            <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold leading-6 text-amber-800">
-              Your cart is empty. Add products before checkout.
-            </div>
-          ) : null}
-
-          {cart?.totals.invalidItemCount || cart?.totals.hasStockIssues ? (
-            <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold leading-6 text-amber-800">
-              Resolve unavailable or overstocked items in your cart before payment.
-            </div>
-          ) : null}
-
-          <button
-            className="checkout-action"
-            disabled={!canCheckout || isRedirecting}
-            onClick={() => void handleCheckout()}
-            type="button"
-          >
-            {isRedirecting ? "Redirecting..." : "Continue to Stripe"}
-            <ArrowRight className="h-4 w-4" />
-          </button>
-          <p className="mt-3 text-center text-sm text-stone-500">We hold your items for 30 minutes while you pay.</p>
-
-          <div className="mt-5 grid gap-3 border-t border-stone-100 pt-5">
-            {[
-              { Icon: Shield, text: "Server-side cart validation" },
-              { Icon: Truck, text: "Selected address saved" },
-              { Icon: CreditCard, text: "Stripe test checkout" }
-            ].map(({ Icon, text }) => (
-              <div className="flex items-center gap-3 text-sm font-bold text-stone-500" key={text}>
-                <Icon className="h-4 w-4 text-emerald-600" />
-                {text}
+        <aside className="bg-linen px-4 py-8 sm:px-6 lg:px-12 lg:py-10">
+          <h2 className="text-2xl">Your order</h2>
+          {stalls.map(({ items, store }) => (
+            <section aria-label={store.name} className="mt-4 bg-paper pb-4 first-of-type:mt-5" key={store.id}>
+              <Awning color={stallColor(store.slug)} />
+              <div className="px-5 pt-2">
+                <h3 className="font-sans text-base font-semibold tracking-normal">{store.name}</h3>
+                {items.map(({ id, pricing, product, quantity }) => (
+                  <div className="mt-3.5 flex items-center gap-4" key={id}>
+                    <Photo alt="" className="h-[72px] w-[72px] flex-none" src={product.image?.url} />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words font-medium">{product.title}</p>
+                      <p className="text-sm text-muted">Quantity {quantity}</p>
+                    </div>
+                    <p className="font-semibold">{formatMoney(pricing.lineTotalCents, pricing.currency)}</p>
+                  </div>
+                ))}
               </div>
-            ))}
+            </section>
+          ))}
+          <dl className="mt-5">
+            <SummaryRow label={plural(cart.totals.totalQuantity, "item")} value={total} />
+            <SummaryRow label="Parcels" value={stalls.length} />
+          </dl>
+          <div className="figure mt-4 flex justify-between border-t border-edge pt-4 text-3xl">
+            <p>Total</p>
+            <p>{total}</p>
           </div>
         </aside>
-      </section>
-    </CheckoutShell>
+      </div>
+    </CheckoutFrame>
   );
 }
 
-function CheckoutShell({ children }: { children: React.ReactNode }) {
+function CheckoutFrame({ children }: { children: React.ReactNode }) {
   return (
-    <main className="min-h-screen bg-stone-50 text-stone-900">
-      <MarketplaceHeader active="checkout" />
-      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">{children}</section>
-    </main>
+    <SimpleFrame
+      aside={
+        <>
+          <p className="hidden text-muted sm:block">Secure checkout</p>
+          <Link className="link" href="/cart">
+            Back to cart
+          </Link>
+        </>
+      }
+    >
+      {children}
+    </SimpleFrame>
   );
 }
 
 function AddressOption({ address, isSelected, onSelect }: { address: Address; isSelected: boolean; onSelect: () => void }) {
   return (
-    <button
-      className={`grid gap-3 rounded-2xl border p-4 text-left transition ${
-        isSelected ? "border-emerald-300 bg-emerald-50" : "border-stone-200 bg-white hover:border-stone-300"
-      }`}
-      onClick={onSelect}
-      type="button"
-    >
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-extrabold text-stone-950">{address.label}</span>
-            {address.isDefault ? (
-              <span className="rounded-full bg-white px-3 py-1 text-[11px] font-extrabold text-emerald-700">Default</span>
-            ) : null}
-          </div>
-          <p className="mt-2 text-sm font-bold leading-6 text-stone-600">{formatAddress(address)}</p>
-        </div>
-        {isSelected ? <CheckCircle className="h-5 w-5 flex-shrink-0 text-emerald-700" /> : null}
-      </div>
-    </button>
-  );
-}
-
-function TextInput({ label, value, onChange, required = false }: { label: string; value: string; onChange: (value: string) => void; required?: boolean }) {
-  return (
-    <label className="grid gap-2 text-sm font-extrabold text-stone-700">
-      {label}
-      <input
-        className="h-12 rounded-2xl border border-stone-200 bg-white px-4 text-sm font-bold text-stone-900 outline-none transition placeholder:text-stone-300 focus:border-emerald-400 focus:ring-4 focus:ring-emerald-100"
-        onChange={(event) => onChange(event.target.value)}
-        required={required}
-        value={value}
-      />
+    <label className="flex cursor-pointer items-start gap-3 rounded border border-edge px-4 py-3.5 has-[:checked]:border-2 has-[:checked]:border-green has-[:checked]:px-[15px] has-[:checked]:py-[13px]">
+      <input checked={isSelected} className="tick mt-[3px]" name="address" onChange={onSelect} type="radio" value={address.id} />
+      <span className="min-w-0 break-words">
+        <span className="font-semibold">{address.label}</span>
+        {address.isDefault ? <span className="text-muted">, your usual address</span> : null}
+        <span className="block text-muted">{formatAddress(address)}</span>
+      </span>
     </label>
   );
 }
 
-function Alert({ message, tone }: { message: string; tone: "red" | "emerald" }) {
-  const className = tone === "red" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-100 bg-emerald-50 text-emerald-800";
-
+function TextInput({
+  autoComplete,
+  className,
+  label,
+  onChange,
+  required = false,
+  value
+}: {
+  autoComplete?: string;
+  className?: string;
+  label: string;
+  onChange: (value: string) => void;
+  required?: boolean;
+  value: string;
+}) {
   return (
-    <div className={`mb-5 flex items-start gap-3 rounded-3xl border p-5 text-sm font-bold ${className}`}>
-      <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
-      {message}
-    </div>
-  );
-}
-
-function SummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <span>{label}</span>
-      <span className="font-extrabold text-stone-950">{value}</span>
-    </div>
+    <Field className={className} label={label}>
+      <input autoComplete={autoComplete} className="field" onChange={(event) => onChange(event.target.value)} required={required} value={value} />
+    </Field>
   );
 }
 
 function formatAddress(address: Address) {
-  return [address.line1, address.line2, address.city, address.state, address.postalCode, address.country]
-    .filter(Boolean)
-    .join(", ");
-}
-
-function formatMoney(cents: number, currency: string) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency
-  }).format(cents / 100);
+  return [address.line1, address.line2, address.city, address.state, address.postalCode, address.country].filter(Boolean).join(", ");
 }
