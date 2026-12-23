@@ -75,7 +75,7 @@ test("promotion requires an authenticator and older buyer sessions cannot acquir
   await page.reload();
   await expect(page).toHaveURL(/\/dashboard$/);
   await page.goto("/dashboard/admin");
-  await expect(page.getByText("Loading your workspace...")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Stall applications" })).toBeVisible();
   await expect(page).toHaveURL(/\/dashboard\/admin$/);
 });
 

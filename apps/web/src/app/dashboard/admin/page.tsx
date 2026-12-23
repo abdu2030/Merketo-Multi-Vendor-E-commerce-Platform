@@ -1,7 +1,8 @@
-import { AdminDashboardOverview } from "@/components/admin/admin-dashboard-overview";
+import type { Metadata } from "next";
+import { AdminToday } from "@/components/admin/admin-today";
 
-export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Marketplace admin" };
 
-export default function AdminDashboardPage() {
-  return <AdminDashboardOverview />;
+export default function Page() {
+  return <AdminToday />;
 }
