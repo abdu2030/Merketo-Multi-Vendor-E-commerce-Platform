@@ -7,6 +7,8 @@ import { correctSpelling, listWords, rateMatch, toSearchWords } from "./search-t
 // Far more than a shopper looks through, and few enough to keep in memory for a moment.
 const MOST_RATED = 2000;
 const MOST_READ_FOR_WORDS = 5000;
+const MOST_SUGGESTED_PRODUCTS = 5;
+const MOST_SUGGESTED_PLACES = 3;
 
 @Injectable()
 export class ProductsService {
@@ -50,6 +52,27 @@ export class ProductsService {
     };
   }
 
+  /** A few products, stalls and categories for the words someone is still typing. */
+  async suggest(text: string) {
+    const nothing = { products: [], stalls: [], categories: [], correctedSearch: null };
+    const words = toSearchWords(text);
+
+    if (words.join("").length < 2) {
+      return nothing;
+    }
+
+    const found = await this.findSuggestions(words);
+
+    if (found) {
+      return { ...found, correctedSearch: null };
+    }
+
+    const correctedSearch = correctSpelling(text, await this.findKnownWords(), true);
+    const foundInstead = correctedSearch ? await this.findSuggestions(toSearchWords(correctedSearch)) : null;
+
+    return foundInstead ? { ...foundInstead, correctedSearch } : nothing;
+  }
+
   async getOneBySlug(slug: string) {
     const product = await this.prisma.product.findFirst({
       where: {
@@ -64,6 +87,44 @@ export class ProductsService {
     }
 
     return formatPublicProductDetail(product);
+  }
+
+  private async findSuggestions(words: string[]) {
+    const visible = buildPublicVisibilityWhere();
+    const named = { AND: words.map((word) => ({ name: { contains: word, mode: "insensitive" as const } })) };
+    const [{ products }, stalls, categories] = await Promise.all([
+      // Not in the descriptions: "th" is in nearly all of them.
+      this.findBestMatches({ ...visible, AND: matchEveryWord(words, false) }, words, 0, MOST_SUGGESTED_PRODUCTS),
+      this.prisma.store.findMany({
+        where: { ...named, products: { some: visible } },
+        orderBy: { name: "asc" },
+        take: MOST_SUGGESTED_PLACES,
+        select: { name: true, slug: true }
+      }),
+      this.prisma.category.findMany({
+        where: { ...named, isActive: true },
+        orderBy: { name: "asc" },
+        take: MOST_SUGGESTED_PLACES,
+        select: { name: true, slug: true }
+      })
+    ]);
+
+    if (!products.length && !stalls.length && !categories.length) {
+      return null;
+    }
+
+    return {
+      products: products.map((product) => ({
+        title: product.title,
+        slug: product.slug,
+        priceCents: product.priceCents,
+        hasSeveralPrices: product.variants.length > 0,
+        currency: product.currency,
+        image: product.images[0] ?? null
+      })),
+      stalls,
+      categories
+    };
   }
 
   private async findPage(query: ListProductsQueryDto, categoryIds?: string[]) {
@@ -295,7 +356,7 @@ function buildPublicProductWhere(query: ListProductsQueryDto, categoryIds?: stri
 }
 
 /** The words may be in different places: "clay mug" finds a mug from the stall Fern & Clay. */
-function matchEveryWord(words: string[]): Prisma.ProductWhereInput[] {
+function matchEveryWord(words: string[], inDescriptions = true): Prisma.ProductWhereInput[] {
   if (!words.length) {
     return [];
   }
@@ -305,7 +366,7 @@ function matchEveryWord(words: string[]): Prisma.ProductWhereInput[] {
       AND: words.map((word) => ({
         OR: [
           { title: { contains: word, mode: "insensitive" } },
-          { description: { contains: word, mode: "insensitive" } },
+          ...(inDescriptions ? [{ description: { contains: word, mode: "insensitive" as const } }] : []),
           { tags: { hasSome: [word, `${word}s`, `${word}es`] } },
           { category: { name: { contains: word, mode: "insensitive" } } },
           { store: { name: { contains: word, mode: "insensitive" } } }
