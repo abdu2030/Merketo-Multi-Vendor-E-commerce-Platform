@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { messageFrom } from "@/lib/format";
-import { addSaved, getSaved, MOST_ON_DEVICE, readDeviceList, removeSaved, watchDeviceList, writeDeviceList } from "@/lib/saved";
+import { addSaved, getSaved, MOST_ON_DEVICE, readSavedHere, removeSaved, watchSavedHere, writeSavedHere } from "@/lib/saved";
 
 const MESSAGE_MS = 6000;
 
@@ -38,7 +38,7 @@ export function SavedProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(async () => {
     const thisLoad = ++loadNumber.current;
-    const onDevice = readDeviceList();
+    const onDevice = readSavedHere();
     let list = onDevice;
     let failed = false;
 
@@ -48,7 +48,7 @@ export function SavedProvider({ children }: { children: ReactNode }) {
     if (accessToken) {
       try {
         list = (await (onDevice.length ? addSaved(accessToken, onDevice) : getSaved(accessToken))).productIds;
-        writeDeviceList(readDeviceList().filter((id) => !onDevice.includes(id)));
+        writeSavedHere(readSavedHere().filter((id) => !onDevice.includes(id)));
       } catch {
         failed = true;
       }
@@ -68,7 +68,7 @@ export function SavedProvider({ children }: { children: ReactNode }) {
     void load();
   }, [load]);
 
-  useEffect(() => (accessToken ? undefined : watchDeviceList(() => setIds(readDeviceList()))), [accessToken]);
+  useEffect(() => (accessToken ? undefined : watchSavedHere(() => setIds(readSavedHere()))), [accessToken]);
 
   useEffect(() => {
     if (!message) {
@@ -90,11 +90,11 @@ export function SavedProvider({ children }: { children: ReactNode }) {
       const confirmed = isSaved && !isOnSavedPage ? { text: "Saved." } : null;
 
       if (!accessToken) {
-        const onDevice = change(readDeviceList(), productId, isSaved);
+        const onDevice = change(readSavedHere(), productId, isSaved);
 
         if (onDevice.length > MOST_ON_DEVICE) {
           setMessage({ isProblem: true, text: `Sign in to save more than ${MOST_ON_DEVICE} things.` });
-        } else if (!writeDeviceList(onDevice)) {
+        } else if (!writeSavedHere(onDevice)) {
           setMessage({ isProblem: true, text: "Your browser won’t let us keep a list. Sign in to save things." });
         } else {
           show(isSaved);

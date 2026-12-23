@@ -102,6 +102,13 @@ export function getPublicProducts(query: PublicProductQuery = {}) {
   return apiRequest<PublicProductsResponse>(`/products${toQueryString(query)}`);
 }
 
+/** In the order of the ids, without what is no longer on sale. */
+export async function getProductsByIds(ids: string[]) {
+  const { items } = await getPublicProducts({ ids: ids.join(","), limit: ids.length });
+
+  return items.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+}
+
 export function getPublicProduct(slug: string) {
   return apiRequest<PublicProductDetail>(`/products/${encodeURIComponent(slug)}`);
 }
