@@ -25,8 +25,8 @@ function useChoice(product: Product) {
   const { priceCents, stockQuantity } = variant ?? product;
 
   return {
-    // A colour is enough to show its photo. The size can come later.
-    photoId: chosen.some(Boolean) ? findVariants(variants, chosen)[0]?.imageId : null,
+    // A colour is enough to show its photo. The size can come later, and may not exist in that colour.
+    photoId: (variant ?? variants.find(({ optionValues }) => optionValues[0] === chosen[0]))?.imageId,
     chosen,
     isReminded,
     missing,

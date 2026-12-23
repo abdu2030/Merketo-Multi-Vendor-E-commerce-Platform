@@ -107,11 +107,16 @@ test("a seller gives each colour its photo, one of them new, and shoppers see it
   expect(variants.map(({ imageId }) => images.findIndex(({ id }) => id === imageId))).toEqual([0, 0, 1, 1]);
   expect([status, stockQuantity]).toEqual(["PENDING_REVIEW", 3]);
 
+  // The seller stops making the red one in size 42.
+  await db.productVariant.delete({ where: { id: variants[2].id } });
   await db.product.update({ where: { id: productId }, data: { status: "APPROVED" } });
   await page.goto("/products/" + slug);
   const photos = page.getByRole("img", { name: title });
   await expect(photos.first()).toHaveAttribute("src", front);
   await page.locator("label", { hasText: /^Red/ }).click();
+  await expect(photos.first()).toHaveAttribute("src", red);
+  await page.locator("label", { hasText: /^42/ }).click();
+  await expect(page.getByText("Sold out. Look again soon.")).toBeVisible();
   await expect(photos.first()).toHaveAttribute("src", red);
 });
 
@@ -136,6 +141,7 @@ test("a buyer picks a colour and size, and the choice follows the order to the s
   await page.getByRole("button", { name: "Add to cart, $52.50" }).click();
   await expect(page.getByText("It’s in your cart.")).toBeVisible();
   await pick("Blue");
+  await expect(page.getByRole("radio", { name: "43 (sold out)" })).toBeVisible();
   await pick("42");
   await expect(page.getByText("It’s in your cart.")).toHaveCount(0);
   await page.getByRole("button", { name: "Add to cart, $45.00" }).click();
