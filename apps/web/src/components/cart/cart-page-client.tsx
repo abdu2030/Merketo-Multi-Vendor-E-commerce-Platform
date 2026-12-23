@@ -9,25 +9,27 @@ import { ShopFrame } from "@/components/shop/shop-frame";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead, SummaryRow } from "@/components/ui/states";
+import { signInPath } from "@/lib/after-sign-in";
 import { groupByStore } from "@/lib/by-store";
 import { CartItem, CartSummary, getCartSummary, removeCartItem, updateCartItem } from "@/lib/cart";
 import { formatMoney, messageFrom, plural } from "@/lib/format";
 
+/** Starts again for each person, so that nobody sees the cart of whoever was signed in before them. */
 export function CartPageClient() {
+  const { user } = useAuth();
+
+  return <CartPage key={user?.id ?? "visitor"} />;
+}
+
+function CartPage() {
   const router = useRouter();
-  const { accessToken, isLoading: authLoading, isSessionUnknown } = useAuth();
+  const { accessToken, hasSessionEnded, isLoading: authLoading, isSessionUnknown } = useAuth();
   const [cart, setCart] = useState<CartSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingItemId, setPendingItemId] = useState<string | null>(null);
 
   const loadCart = useCallback(async () => {
-    if (!accessToken) {
-      setCart(null);
-      setIsLoading(false);
-      return;
-    }
-
     setIsLoading(true);
     setError(null);
 
@@ -51,7 +53,7 @@ export function CartPageClient() {
   }, [cart]);
 
   const updateQuantity = async (item: CartItem, quantity: number) => {
-    if (!accessToken || pendingItemId) {
+    if (pendingItemId) {
       return;
     }
 
@@ -74,7 +76,7 @@ export function CartPageClient() {
   };
 
   const removeItem = async (itemId: string) => {
-    if (!accessToken || pendingItemId) {
+    if (pendingItemId) {
       return;
     }
 
@@ -114,28 +116,6 @@ export function CartPageClient() {
     );
   }
 
-  if (!accessToken) {
-    return (
-      <CartFrame>
-        <Empty
-          action={
-            <>
-              <Link className="btn" href="/login">
-                Sign in
-              </Link>
-              <Link className="link" href="/products">
-                Keep looking
-              </Link>
-            </>
-          }
-          title="Sign in to see your cart"
-        >
-          Your cart is saved to your account, so you can carry on from any device.
-        </Empty>
-      </CartFrame>
-    );
-  }
-
   if (!cart) {
     return (
       <CartFrame>
@@ -153,14 +133,38 @@ export function CartPageClient() {
     );
   }
 
+  if (!cart.items.length && hasSessionEnded) {
+    return (
+      <CartFrame>
+        <Empty
+          action={
+            <Link className="btn" href={signInPath("cart")}>
+              Sign in
+            </Link>
+          }
+          title="You’ve been signed out"
+        >
+          Sign in again to see the cart in your account.
+        </Empty>
+      </CartFrame>
+    );
+  }
+
   if (!cart.items.length) {
     return (
       <CartFrame>
         <Empty
           action={
-            <Link className="btn" href="/products?sort=newest">
-              Shop new in
-            </Link>
+            <>
+              <Link className="btn" href="/products?sort=newest">
+                Shop new in
+              </Link>
+              {accessToken ? null : (
+                <Link className="link" href={signInPath("cart")}>
+                  Sign in to see the cart in your account
+                </Link>
+              )}
+            </>
           }
           title="Your cart is empty"
         >
@@ -216,6 +220,15 @@ export function CartPageClient() {
             </button>
           </div>
           <p className="mt-4 text-sm text-muted">Each stall sends its own parcel. You pay once, on Stripe’s secure page.</p>
+          {accessToken ? null : (
+            <p className="mt-3 text-sm text-muted">
+              You don’t need an account to buy. If you have one,{" "}
+              <Link className="link" href={signInPath("cart")}>
+                sign in
+              </Link>{" "}
+              and this cart joins the one you have there.
+            </p>
+          )}
         </aside>
       </div>
     </CartFrame>

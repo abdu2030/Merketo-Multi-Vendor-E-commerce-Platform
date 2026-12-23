@@ -74,7 +74,7 @@ test("the page is complete when the list can't be loaded or is damaged", async (
   await look(page, "First Cup");
   await page.route(api + "/products?ids=**", (route) => route.abort());
   await look(page, "Red Rug");
-  await expect(page.getByRole("button", { name: "Sold out" }).or(page.getByRole("link", { name: /^Sign in to buy/ }))).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sold out" }).or(page.getByRole("button", { name: /^Add to cart/ }))).toBeVisible();
   await expect(recent(page)).toHaveCount(0);
   await page.unroute(api + "/products?ids=**");
   await page.evaluate(() => localStorage.setItem("velabro.viewed", '{"not":"a list"}'));

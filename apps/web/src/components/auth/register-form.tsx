@@ -8,6 +8,7 @@ import { NewPasswordField } from "@/components/auth/new-password-field";
 import { SignInFrame } from "@/components/auth/sign-in-frame";
 import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
+import { pathAfterSignIn, signInPath, type Place } from "@/lib/after-sign-in";
 import { ApiError } from "@/lib/api";
 import type { RegisterInput } from "@/lib/auth";
 import { messageFrom } from "@/lib/format";
@@ -21,7 +22,7 @@ function FieldError({ field, errors }: { field: keyof RegisterInput; errors: Fie
   ) : null;
 }
 
-export function RegisterForm() {
+export function RegisterForm({ backTo }: { backTo?: Place }) {
   const router = useRouter();
   const { signUp } = useAuth();
   const [fullName, setFullName] = useState("");
@@ -72,7 +73,7 @@ export function RegisterForm() {
 
     try {
       await signUp(input);
-      router.replace("/dashboard");
+      router.replace(pathAfterSignIn(backTo));
     } catch (caughtError) {
       if (caughtError instanceof ApiError) {
         for (const { field, messages } of caughtError.fields) {
@@ -110,7 +111,7 @@ export function RegisterForm() {
       <h1 className="text-5xl">Create an account</h1>
       <p className="mt-3">
         Already have one?{" "}
-        <Link className="link" href="/login">
+        <Link className="link" href={signInPath(backTo)}>
           Sign in
         </Link>
       </p>
