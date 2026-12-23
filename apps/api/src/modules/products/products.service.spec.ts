@@ -218,6 +218,33 @@ describe("ProductsService", () => {
     expect(await whereFor({})).not.toHaveProperty("variants");
   });
 
+  it("shows the photo of the colour that was chosen", async () => {
+    const image = (id: string) => ({ id, url: id + ".jpg", altText: null, sortOrder: 0 });
+    const prisma = {
+      product: { count: jest.fn(), findMany: jest.fn() },
+      productVariant: {
+        findMany: jest.fn().mockResolvedValue([
+          { productId: "product_1", stockQuantity: 0, image: image("sold_out") },
+          { productId: "product_1", stockQuantity: 2, image: image("later") },
+          { productId: "product_1", stockQuantity: 2, image: image("first") },
+          { productId: "product_1", stockQuantity: 0, image: image("also_sold_out") }
+        ])
+      },
+      $queryRaw: jest.fn().mockResolvedValue([{ spelling: "Blue" }]),
+      $transaction: jest.fn().mockResolvedValue([2, [buildProduct(), { ...buildProduct(), id: "product_2" }]])
+    };
+    const service = new ProductsService(prisma as never);
+    const photosFor = async (query: object) =>
+      (await service.getAll({ sort: "newest", page: 1, limit: 12, ...query })).items.map(({ image: shown }) => shown?.id);
+
+    expect(await photosFor({ colours: ["blue"] })).toEqual(["first", "image_1"]);
+    expect(prisma.productVariant.findMany.mock.calls[0][0].where).toEqual({
+      productId: { in: ["product_1", "product_2"] }, optionValues: { hasSome: ["Blue"] }, imageId: { not: null }
+    });
+    expect(await photosFor({ sizes: ["M"] })).toEqual(["image_1", "image_1"]);
+    expect(prisma.productVariant.findMany).toHaveBeenCalledTimes(1);
+  });
+
   describe("suggesting", () => {
     function setUp(titles: string[]) {
       const matches = (where: { AND?: { AND: { OR: { title?: { contains: string } }[] }[] }[] }) =>

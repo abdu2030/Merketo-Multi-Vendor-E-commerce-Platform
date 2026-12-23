@@ -38,9 +38,14 @@ export class ProductsService {
     const { products, total } = found;
     const totalPages = Math.ceil(total / limit);
     const choices = query.withChoices ? await this.findChoices({ ...query, q: correctedSearch ?? query.q }, categoryIds) : undefined;
+    const photos = await this.findColourPhotos(products, query.colours);
 
     return {
-      items: products.map((product) => formatPublicProduct(product, product.variants.length > 0)),
+      items: products.map((product) => {
+        const photo = photos.get(product.id);
+
+        return formatPublicProduct(photo ? { ...product, images: [photo] } : product, product.variants.length > 0);
+      }),
       meta: {
         page,
         limit,
@@ -173,6 +178,25 @@ export class ProductsService {
     return { products: products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)), total: matches.length };
   }
 
+  /** Someone looking for blue sees the blue one, when the seller has said which photo that is. */
+  private async findColourPhotos(products: { id: string }[], colours: string[] = []) {
+    const spellings = products.length ? (await this.findSpellings({ colours }))?.colours : undefined;
+    const variants = spellings
+      ? await this.prisma.productVariant.findMany({
+          where: { productId: { in: products.map(({ id }) => id) }, optionValues: { hasSome: spellings }, imageId: { not: null } },
+          // The first one in stock wins, because later entries replace earlier ones.
+          orderBy: [{ sortOrder: "desc" }],
+          select: { productId: true, stockQuantity: true, image: { select: publicProductSelect.images.select } }
+        })
+      : [];
+
+    return new Map(
+      variants
+        .sort((a, b) => Number(a.stockQuantity > 0) - Number(b.stockQuantity > 0))
+        .flatMap(({ image, productId }) => (image ? [[productId, image] as const] : []))
+    );
+  }
+
   /** The other filters are left out, so a shopper can still add a second colour after choosing the first. */
   private async findChoices({ q, storeId, storeSlug }: ListProductsQueryDto, categoryIds?: string[]) {
     const products = await this.prisma.product.findMany({
@@ -186,7 +210,7 @@ export class ProductsService {
   }
 
   /** Sellers write "Blue", "blue" or "BLUE". The database can only look for the exact words, so find out which are used. */
-  private async findSpellings({ colours = [], sizes = [] }: ListProductsQueryDto): Promise<Spellings | undefined> {
+  private async findSpellings({ colours = [], sizes = [] }: Pick<ListProductsQueryDto, "colours" | "sizes">): Promise<Spellings | undefined> {
     const wanted = [...new Set([...colours, ...sizes].map((value) => value.toLowerCase()))];
 
     if (!wanted.length) {
