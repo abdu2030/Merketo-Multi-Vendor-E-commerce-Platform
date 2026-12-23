@@ -40,15 +40,12 @@ export type AdminProduct = {
     sortOrder: number;
     createdAt?: string;
   }>;
+  optionNames?: string[];
   variants?: Array<{
     id: string;
-    name: string;
-    value: string;
-    sku: string | null;
+    optionValues: string[];
     priceDeltaCents: number;
     stockQuantity: number;
-    createdAt: string;
-    updatedAt: string;
   }>;
 };
 
