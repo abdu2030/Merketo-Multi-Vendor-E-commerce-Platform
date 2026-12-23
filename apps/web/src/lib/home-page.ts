@@ -1,4 +1,4 @@
-import { ApiError, apiRequest } from "./api";
+import { apiRequest, orNull } from "./api";
 import { PublicProduct, getPublicProducts } from "./public-products";
 
 export type SitePhoto = { url: string; width: number; height: number; alt: string };
@@ -6,7 +6,7 @@ export type SitePhoto = { url: string; width: number; height: number; alt: strin
 /** A product in the main photo. It sits this far across and down the photo, from 0 to 100. */
 export type SceneTag = { product: PublicProduct; x: number; y: number };
 
-export type HomeStall = { id: string; name: string; slug: string; description?: string | null; products: PublicProduct[] };
+export type HomeStall = { id: string; name: string; slug: string; description?: string | null; photoUrl?: string | null; products: PublicProduct[] };
 
 export type HomeCollection = {
   slug: string;
@@ -57,14 +57,6 @@ export async function getHomeShelves(): Promise<HomeShelves> {
 }
 
 /** Null when there is no such collection. */
-export async function getCollection(slug: string) {
-  try {
-    return await apiRequest<Collection>(`/home/collections/${encodeURIComponent(slug)}`);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) {
-      return null;
-    }
-
-    throw error;
-  }
+export function getCollection(slug: string) {
+  return orNull(apiRequest<Collection>(`/home/collections/${encodeURIComponent(slug)}`));
 }

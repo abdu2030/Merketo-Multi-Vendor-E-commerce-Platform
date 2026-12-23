@@ -9,7 +9,7 @@ import { ProductGrid } from "@/components/shop/product-card";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { StallName } from "@/components/ui/awning";
 import { Card, Star, Truck } from "@/components/ui/icons";
-import { ApiError } from "@/lib/api";
+import { orNull } from "@/lib/api";
 import { getCategories } from "@/lib/categories";
 import { plural } from "@/lib/format";
 import { getPublicProduct, getPublicProducts } from "@/lib/public-products";
@@ -20,17 +20,7 @@ export const fetchCache = "force-no-store";
 
 type ProductPageProps = { params: Promise<{ slug: string }> };
 
-const findProduct = cache(async (slug: string) => {
-  try {
-    return await getPublicProduct(slug);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) {
-      notFound();
-    }
-
-    throw error;
-  }
-});
+const findProduct = cache(async (slug: string) => (await orNull(getPublicProduct(slug))) ?? notFound());
 
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
   const product = await findProduct((await params).slug);
@@ -49,7 +39,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
   const mainCategory = categories.find(({ id }) => id === mainCategoryId) ?? category;
   const photos = product.images.length ? product.images : product.image ? [product.image] : [];
   const more = sameStall?.items.filter((other) => other.id !== id).slice(0, 4) ?? [];
-  const stallHref = `/products?storeSlug=${store.slug}`;
+  const stallHref = `/stalls/${store.slug}`;
 
   return (
     <ShopFrame active={mainCategory.slug} categories={categories}>

@@ -65,7 +65,7 @@ export function SellerShell({ children }: { children: ReactNode }) {
           { href: "/dashboard/seller/settings", label: "Stall settings" }
         ]}
         title={store?.name ?? "Your stall"}
-        viewLink={store ? { href: `/products?storeSlug=${store.slug}`, label: "View my stall" } : { href: "/", label: "View the shop" }}
+        viewLink={store ? { href: `/stalls/${store.slug}`, label: "View my stall" } : { href: "/", label: "View the shop" }}
       >
         {children}
       </WorkShell>

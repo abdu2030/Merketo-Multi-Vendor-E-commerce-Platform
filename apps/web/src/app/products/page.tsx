@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ColourDot, FilterChoices } from "@/components/shop/filter-choices";
 import { FilterPanel, SortSelect } from "@/components/shop/filter-panel";
+import { PageLinks } from "@/components/shop/page-links";
 import { ProductGrid } from "@/components/shop/product-card";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { Awning, stallColor } from "@/components/ui/awning";
@@ -29,9 +31,15 @@ const usualSortOptions = [
 
 export default async function ProductsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
+  const storeSlug = read(params.storeSlug);
+
+  if (storeSlug) {
+    // Stalls used to live here, and people may have shared or saved the address.
+    redirect(`/stalls/${encodeURIComponent(storeSlug)}`);
+  }
+
   const search = read(params.q).trim();
   const categorySlug = read(params.categorySlug);
-  const storeSlug = read(params.storeSlug);
   const minPrice = read(params.minPrice);
   const maxPrice = read(params.maxPrice);
   const inStock = read(params.inStock) === "true";
@@ -45,7 +53,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     getPublicProducts({
       q: search || undefined,
       categorySlug: categorySlug || undefined,
-      storeSlug: storeSlug || undefined,
       minPriceCents: toCents(minPrice),
       maxPriceCents: toCents(maxPrice),
       inStock,
@@ -64,7 +71,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const category = categories.find(({ slug }) => slug === categorySlug);
   const mainCategory = category?.parentId ? categories.find(({ id }) => id === category.parentId) : category;
   const correctedSearch = products?.meta.correctedSearch;
-  const stallName = storeSlug ? await findStallName(storeSlug, products?.items[0]?.store.name) : "";
   const choices = products?.choices ?? { stalls: [], colours: [], sizes: [] };
   const filters = [
     ...stalls.map((slug) => ({ label: choices.stalls.find((stall) => stall.slug === slug)?.name ?? slug, without: [`stall=${slug}`] })),
@@ -72,16 +78,13 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     ...sizes.map((size) => ({ label: `Size ${size}`, without: [`size=${size}`] })),
     minPrice && { label: `From $${minPrice}`, without: ["minPrice"] },
     maxPrice && { label: `Up to $${maxPrice}`, without: ["maxPrice"] },
-    inStock && { label: "In stock", without: ["inStock"] },
-    search && storeSlug && { label: `“${search}”`, without: ["q"] },
-    category && storeSlug && { label: category.name, without: ["categorySlug"] }
+    inStock && { label: "In stock", without: ["inStock"] }
   ].filter((filter) => typeof filter === "object");
-  const title = stallName || category?.name || (search ? `Results for “${correctedSearch ?? search}”` : params.sort === "newest" ? "New in" : "Everything");
-  const active = storeSlug || search ? undefined : (mainCategory?.slug ?? (params.sort === "newest" ? "new" : maxPrice === "50" ? "gifts" : undefined));
+  const title = category?.name || (search ? `Results for “${correctedSearch ?? search}”` : params.sort === "newest" ? "New in" : "Everything");
+  const active = search ? undefined : (mainCategory?.slug ?? (params.sort === "newest" ? "new" : maxPrice === "50" ? "gifts" : undefined));
 
   return (
-    <ShopFrame active={active} categories={categories} searchText={storeSlug ? "" : search}>
-      {storeSlug ? <Awning color={stallColor(storeSlug)} size="large" /> : null}
+    <ShopFrame active={active} categories={categories} searchText={search}>
       <div className="page pt-5">
         <nav aria-label="Breadcrumb" className="text-sm text-muted">
           <Link className="py-1 hover:underline" href="/">
@@ -96,11 +99,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
               {" / "}
             </>
           ) : null}
-          {storeSlug ? "Stalls" : title}
+          {title}
         </nav>
 
         <div className="mb-7 mt-2 flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-          <h1 className={`min-w-0 break-words ${storeSlug ? "text-5xl lg:text-7xl" : "text-4xl lg:text-6xl"}`}>{title}</h1>
+          <h1 className="min-w-0 break-words text-4xl lg:text-6xl">{title}</h1>
           <CategoryChips categories={categories} category={category} mainCategory={mainCategory} params={params} />
         </div>
 
@@ -108,7 +111,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           <FilterPanel count={filters.length}>
             {/* A new form for every address, so that removing a filter also unticks its box. */}
             <form action="/products" id={FILTER_FORM} key={linkWith(params, [])}>
-              {(["q", "categorySlug", "storeSlug"] as const).map((name) =>
+              {(["q", "categorySlug"] as const).map((name) =>
                 read(params[name]) ? <input key={name} name={name} type="hidden" value={read(params[name])} /> : null
               )}
               <fieldset className="border-t border-line py-5">
@@ -119,7 +122,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                   <input aria-label="Highest price" className="field h-[42px]" defaultValue={maxPrice} inputMode="decimal" name="maxPrice" placeholder="Up to" />
                 </div>
               </fieldset>
-              {storeSlug || (choices.stalls.length < 2 && !stalls.length) ? null : (
+              {choices.stalls.length < 2 && !stalls.length ? null : (
                 <FilterChoices
                   chosen={stalls}
                   items={choices.stalls.map(({ name, slug }) => ({ label: name, picture: <Awning color={stallColor(slug)} size="small" />, value: slug }))}
@@ -199,26 +202,12 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
               </Empty>
             )}
 
-            {products && products.meta.totalPages > 1 ? (
-              <nav aria-label="Pages" className="mt-12 flex items-center justify-between gap-4 border-t border-line pt-6">
-                {products.meta.hasPreviousPage ? (
-                  <Link className="btn btn-outline btn-small" href={linkWith(params, ["page"], { page: String(products.meta.page - 1) })} rel="prev">
-                    Previous
-                  </Link>
-                ) : (
-                  <span className="w-24" />
-                )}
-                <span className="text-muted">
-                  Page {products.meta.page} of {products.meta.totalPages}
-                </span>
-                {products.meta.hasNextPage ? (
-                  <Link className="btn btn-outline btn-small" href={linkWith(params, ["page"], { page: String(products.meta.page + 1) })} rel="next">
-                    Next
-                  </Link>
-                ) : (
-                  <span className="w-24" />
-                )}
-              </nav>
+            {products ? (
+              <PageLinks
+                hrefFor={(other) => linkWith(params, ["page"], { page: String(other) })}
+                page={products.meta.page}
+                totalPages={products.meta.totalPages}
+              />
             ) : null}
           </section>
         </div>
@@ -265,17 +254,6 @@ function CategoryChips({
       ))}
     </nav>
   );
-}
-
-/** Filters can hide every product, so ask for one without them to learn whose stall this is. */
-async function findStallName(storeSlug: string, known?: string) {
-  if (known) {
-    return known;
-  }
-
-  const result = await getPublicProducts({ storeSlug, limit: 1 }).catch(() => null);
-
-  return result?.items[0]?.store.name ?? "This stall";
 }
 
 function read(value: string | string[] | undefined) {

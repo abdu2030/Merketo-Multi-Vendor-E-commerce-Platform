@@ -98,7 +98,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
                 <div className="px-3.5 pb-5 pt-2.5 sm:px-6">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-6">
                     <h2 className="font-sans text-base font-semibold tracking-normal">{store.name}</h2>
-                    <Link className="link text-sm" href={`/products?storeSlug=${store.slug}`}>
+                    <Link className="link text-sm" href={`/stalls/${store.slug}`}>
                       Visit stall
                     </Link>
                   </div>
