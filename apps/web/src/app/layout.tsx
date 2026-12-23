@@ -2,6 +2,7 @@ import "./globals.css";
 import type { Metadata } from "next";
 import { Familjen_Grotesk, Hanken_Grotesk } from "next/font/google";
 import { AuthProvider } from "@/components/auth/auth-provider";
+import { SavedProvider } from "@/components/saved/saved-provider";
 import { BRAND } from "@/lib/brand";
 
 // Next.js keeps a copy of both fonts on this site, so browsers never ask Google for them.
@@ -18,7 +19,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html className={`${display.variable} ${text.variable}`} lang="en">
       <body>
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <SavedProvider>{children}</SavedProvider>
+        </AuthProvider>
       </body>
     </html>
   );

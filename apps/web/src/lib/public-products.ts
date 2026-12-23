@@ -81,6 +81,8 @@ export type PublicProductsResponse = {
 };
 
 export type PublicProductQuery = {
+  /** Only these products, with commas between their ids. */
+  ids?: string;
   q?: string;
   categorySlug?: string;
   storeSlug?: string;

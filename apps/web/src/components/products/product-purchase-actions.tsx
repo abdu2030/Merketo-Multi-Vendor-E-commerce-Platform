@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useProductChoice } from "@/components/products/product-choice";
+import { SaveButton } from "@/components/saved/save-button";
 import { Notice } from "@/components/ui/states";
 import { addCartItem } from "@/lib/cart";
 import { messageFrom } from "@/lib/format";
@@ -68,31 +69,34 @@ export function ProductPurchaseActions() {
         {error ? <Notice className="mb-3">{error}</Notice> : null}
         {isSessionUnknown ? <Notice className="mb-3">We couldn’t check whether you’re signed in. Wait a minute, then try again.</Notice> : null}
 
-        {isLoading ? (
-          <button className="btn w-full lg:h-[58px] lg:text-lg" disabled type="button">
-            One moment...
-          </button>
-        ) : isSessionUnknown ? (
-          <button className="btn w-full lg:h-[58px] lg:text-lg" onClick={retrySession} type="button">
-            Try again
-          </button>
-        ) : !canBuy ? (
-          <button className="btn w-full lg:h-[58px] lg:text-lg" disabled type="button">
-            Sold out
-          </button>
-        ) : accessToken && missing.length ? (
-          <button className="btn w-full lg:h-[58px] lg:text-lg" onClick={remindToChoose} type="button">
-            Choose your {listMissing(missing)}
-          </button>
-        ) : accessToken ? (
-          <button className="btn w-full lg:h-[58px] lg:text-lg" disabled={isAdding} onClick={() => void handleAddToCart()} type="button">
-            {isAdding ? "Adding..." : `Add to cart, ${price}`}
-          </button>
-        ) : (
-          <Link className="btn w-full lg:h-[58px] lg:text-lg" href="/login">
-            Sign in to buy, {missing.length ? price.toLowerCase() : price}
-          </Link>
-        )}
+        <div className="flex gap-2.5">
+          {isLoading ? (
+            <button className="btn flex-1 lg:h-[58px] lg:text-lg" disabled type="button">
+              One moment...
+            </button>
+          ) : isSessionUnknown ? (
+            <button className="btn flex-1 lg:h-[58px] lg:text-lg" onClick={retrySession} type="button">
+              Try again
+            </button>
+          ) : !canBuy ? (
+            <button className="btn flex-1 lg:h-[58px] lg:text-lg" disabled type="button">
+              Sold out
+            </button>
+          ) : accessToken && missing.length ? (
+            <button className="btn flex-1 lg:h-[58px] lg:text-lg" onClick={remindToChoose} type="button">
+              Choose your {listMissing(missing)}
+            </button>
+          ) : accessToken ? (
+            <button className="btn flex-1 lg:h-[58px] lg:text-lg" disabled={isAdding} onClick={() => void handleAddToCart()} type="button">
+              {isAdding ? "Adding..." : `Add to cart, ${price}`}
+            </button>
+          ) : (
+            <Link className="btn flex-1 lg:h-[58px] lg:text-lg" href="/login">
+              Sign in to buy, {missing.length ? price.toLowerCase() : price}
+            </Link>
+          )}
+          <SaveButton className="hidden lg:flex" product={product} shape="square" />
+        </div>
       </div>
     </div>
   );

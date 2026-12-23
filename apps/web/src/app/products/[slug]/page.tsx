@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { OptionPicker, ProductChoice, ProductPhotos, ProductPrice } from "@/components/products/product-choice";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
+import { SaveButton } from "@/components/saved/save-button";
 import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
 import { ProductGrid } from "@/components/shop/product-card";
 import { ShopFrame } from "@/components/shop/shop-frame";
@@ -66,9 +67,12 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
         <ProductChoice
           className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:gap-14"
-          product={{ currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, variants }}
+          product={{ currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, title, variants }}
         >
-          <ProductPhotos photos={photos} title={title} />
+          <div className="relative">
+            <ProductPhotos photos={photos} title={title} />
+            <SaveButton className="absolute right-0 top-3.5 sm:right-3.5 lg:hidden" product={{ id, title }} />
+          </div>
 
           <div>
             <div className="flex items-center justify-between gap-4">
