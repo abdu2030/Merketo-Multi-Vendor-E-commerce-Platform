@@ -245,7 +245,10 @@ model Product {
   description   String
   priceCents    Int
   currency      String           @default("USD")
+  /// For a product with options, the stock of all its variants together.
   stockQuantity Int
+  /// What a buyer chooses, such as ["Colour", "Size"]. Empty when there is nothing to choose.
+  optionNames   String[]         @default([])
   status        ProductStatus    @default(DRAFT)
   tags          String[]         @default([])
   averageRating Decimal          @default(0) @db.Decimal(3, 2)
@@ -286,15 +289,22 @@ model ProductImage {
 model ProductVariant {
   id              String         @id @default(cuid())
   productId       String
-  name            String
-  value           String
+  /// One value for each of the product's option names, in the same order, such as ["Blue", "42"].
+  optionValues    String[]       @default([])
+  sortOrder       Int            @default(0)
   sku             String?
+  /// Added to the product's price, which is the price of its cheapest variant.
   priceDeltaCents Int            @default(0)
   stockQuantity   Int            @default(0)
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   product         Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
   inventoryLogs   InventoryLog[]
+  cartItems       CartItem[]
+  orderItems      OrderItem[]
+  /// Replaced by optionValues. Kept so that the API version before options still works. Drop them later.
+  name            String         @default("")
+  value           String         @default("")
 
   @@index([productId])
   @@map("product_variants")
@@ -331,17 +341,21 @@ model Cart {
 }
 
 model CartItem {
-  id        String   @id @default(cuid())
+  id        String          @id @default(cuid())
   cartId    String
   productId String
+  /// What the buyer chose. Null for a product without options, or when the seller has removed the choice.
+  variantId String?
   quantity  Int
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  product   Product  @relation(fields: [productId], references: [id])
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  cart      Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product         @relation(fields: [productId], references: [id])
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 
-  @@unique([cartId, productId])
+  @@unique([cartId, productId, variantId])
   @@index([productId])
+  @@index([variantId])
   @@map("cart_items")
 }
 
@@ -369,25 +383,30 @@ model Order {
 }
 
 model OrderItem {
-  id                      String      @id @default(cuid())
+  id                      String          @id @default(cuid())
   orderId                 String
   productId               String
   storeId                 String
   productTitle            String
   productImage            String?
+  variantId               String?
+  /// What the buyer chose, in words, such as "Colour: Blue, Size: 42". It outlives the variant.
+  optionLabel             String?
   unitPriceCents          Int
   quantity                Int
   totalCents              Int
-  sellerFulfillmentStatus OrderStatus @default(PAID)
+  sellerFulfillmentStatus OrderStatus     @default(PAID)
   trackingNumber          String?
-  createdAt               DateTime    @default(now())
-  updatedAt               DateTime    @updatedAt
-  order                   Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product                 Product     @relation(fields: [productId], references: [id])
-  store                   Store       @relation(fields: [storeId], references: [id])
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
+  order                   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product                 Product         @relation(fields: [productId], references: [id])
+  store                   Store           @relation(fields: [storeId], references: [id])
+  variant                 ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 
   @@index([orderId])
   @@index([productId])
+  @@index([variantId])
   @@index([storeId])
   @@map("order_items")
 }
@@ -496,7 +515,6 @@ model Notification {
   @@map("notifications")
 }
 
-
 model EmailJobDelivery {
   id           String    @id @default(cuid())
   jobId        String    @unique
@@ -514,6 +532,7 @@ model EmailJobDelivery {
   @@index([userId])
   @@map("email_job_deliveries")
 }
+
 model AuditLog {
   id          String   @id @default(cuid())
   actorUserId String?

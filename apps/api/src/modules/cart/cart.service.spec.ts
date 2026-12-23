@@ -14,10 +14,13 @@ describe("CartService", () => {
       ...cache
     } as unknown as CartCacheService;
 
-    return {
-      cache: resolvedCache,
-      service: new CartService({ payment: { findMany: jest.fn().mockResolvedValue([]) }, ...prisma } as never, resolvedCache)
+    const client: Record<string, unknown> = {
+      payment: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn((change: (tx: unknown) => unknown) => change(client)),
+      ...prisma
     };
+
+    return { cache: resolvedCache, service: new CartService(client as never, resolvedCache) };
   }
 
   it("returns a cached cart summary without querying Prisma", async () => {
@@ -33,13 +36,14 @@ describe("CartService", () => {
     const prisma = {
       cart: {
         upsert: jest.fn().mockResolvedValue({ id: "cart_1" }),
+        update: jest.fn(),
         findUniqueOrThrow: jest.fn().mockResolvedValue(buildSelectedCart({ quantity: 3 }))
       },
       product: {
         findFirst: jest.fn().mockResolvedValue({ id: "product_1", stockQuantity: 5 })
       },
       cartItem: {
-        findUnique: jest.fn().mockResolvedValue({ id: "cart_item_1", quantity: 1 }),
+        findFirst: jest.fn().mockResolvedValue({ id: "cart_item_1", quantity: 1 }),
         update: jest.fn(),
         create: jest.fn()
       }
@@ -67,9 +71,9 @@ describe("CartService", () => {
 
   it("rejects adding more than available stock", async () => {
     const prisma = {
-      cart: { upsert: jest.fn().mockResolvedValue({ id: "cart_1" }) },
+      cart: { upsert: jest.fn().mockResolvedValue({ id: "cart_1" }), update: jest.fn() },
       product: { findFirst: jest.fn().mockResolvedValue({ id: "product_1", stockQuantity: 2 }) },
-      cartItem: { findUnique: jest.fn().mockResolvedValue({ id: "cart_item_1", quantity: 1 }) }
+      cartItem: { findFirst: jest.fn().mockResolvedValue({ id: "cart_item_1", quantity: 1 }) }
     };
     const { service, cache } = createService(prisma);
 
