@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
-import { AccountCard, AccountError, accountButtonClass, AccountText } from "@/components/auth/account-card";
+import { AccountCard, AccountError, AccountText } from "@/components/auth/account-card";
 import { useAuth } from "@/components/auth/auth-provider";
 import { EmailLinkCard } from "@/components/auth/email-link-card";
 import { NewPasswordField } from "@/components/auth/new-password-field";
 import { ApiError } from "@/lib/api";
 import { isBadEmailLink, requestPasswordReset, resetPassword } from "@/lib/auth";
+import { messageFrom } from "@/lib/format";
 import { passwordError } from "@/lib/password";
 
 export function PasswordResetClient({ token }: { token: string }) {
@@ -47,7 +48,7 @@ export function PasswordResetClient({ token }: { token: string }) {
       } else if (caughtError instanceof ApiError && caughtError.status >= 500) {
         setError("We couldn’t save your password. Try again in a few minutes.");
       } else {
-        setError(caughtError instanceof Error ? caughtError.message : "We couldn’t save your password. Please try again.");
+        setError(messageFrom(caughtError, "We couldn’t save your password. Please try again."));
       }
     } finally {
       setIsSaving(false);
@@ -71,7 +72,7 @@ export function PasswordResetClient({ token }: { token: string }) {
     return (
       <AccountCard title="Your password is changed">
         <AccountText>We signed you out on every device. Sign in with your new password to continue.</AccountText>
-        <Link className={`mt-6 ${accountButtonClass}`} href="/login">
+        <Link className="btn mt-6" href="/login">
           Sign in
         </Link>
       </AccountCard>
@@ -80,7 +81,7 @@ export function PasswordResetClient({ token }: { token: string }) {
 
   return (
     <AccountCard title="Choose a new password">
-      <form className="mt-6 grid gap-4" noValidate onSubmit={handleSubmit}>
+      <form className="mt-6 grid gap-5" noValidate onSubmit={handleSubmit}>
         <NewPasswordField
           error={fieldError ?? (password ? passwordError(password) : undefined)}
           label="New password"
@@ -91,7 +92,7 @@ export function PasswordResetClient({ token }: { token: string }) {
           value={password}
         />
         {error ? <AccountError>{error}</AccountError> : null}
-        <button className={accountButtonClass} disabled={isSaving} type="submit">
+        <button className="btn" disabled={isSaving} type="submit">
           {isSaving ? "Saving..." : "Save new password"}
         </button>
       </form>

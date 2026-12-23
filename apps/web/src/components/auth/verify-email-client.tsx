@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccountCard, accountButtonClass, AccountText } from "@/components/auth/account-card";
+import { AccountCard, AccountText } from "@/components/auth/account-card";
 import { useAuth } from "@/components/auth/auth-provider";
 import { EmailLinkCard } from "@/components/auth/email-link-card";
 import { confirmEmail, isBadEmailLink, requestEmailVerification } from "@/lib/auth";
@@ -50,7 +50,7 @@ export function VerifyEmailClient({ token }: { token: string }) {
     return (
       <AccountCard title="Your email is confirmed">
         <AccountText>Thanks. There’s nothing else you need to do.</AccountText>
-        <Link className={`mt-6 ${accountButtonClass}`} href={user ? "/dashboard" : "/login"}>
+        <Link className="btn mt-6" href={user ? "/dashboard" : "/login"}>
           {user ? "Go to your account" : "Sign in"}
         </Link>
       </AccountCard>
@@ -61,7 +61,7 @@ export function VerifyEmailClient({ token }: { token: string }) {
     return (
       <AccountCard title="We couldn’t confirm your email">
         <AccountText>Your link may still be fine. Check your connection, then try again.</AccountText>
-        <button className={`mt-6 ${accountButtonClass}`} onClick={() => void confirm()} type="button">
+        <button className="btn mt-6" onClick={() => void confirm()} type="button">
           Try again
         </button>
       </AccountCard>

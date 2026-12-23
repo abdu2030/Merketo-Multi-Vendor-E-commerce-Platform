@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PasswordResetClient } from "@/components/auth/password-reset-client";
 
 // The address holds a one-time token, so it must not be passed on to other sites.
-export const metadata: Metadata = { title: "Reset your password | Marketo", referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Reset your password", referrer: "no-referrer" };
 
 export default async function PasswordResetPage({
   searchParams,
