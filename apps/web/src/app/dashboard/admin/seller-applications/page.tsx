@@ -1,5 +1,8 @@
-import { AdminSellerApprovalTable } from "@/components/admin/admin-seller-approval-table";
+import type { Metadata } from "next";
+import { StallApplications } from "@/components/admin/stall-applications";
 
-export default function AdminSellerApplicationsPage() {
-  return <AdminSellerApprovalTable />;
+export const metadata: Metadata = { title: "Stall applications" };
+
+export default function Page() {
+  return <StallApplications />;
 }

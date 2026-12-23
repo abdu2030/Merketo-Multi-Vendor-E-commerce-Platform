@@ -1,7 +1,8 @@
-import { AdminCategoryManager } from "@/components/admin/admin-category-manager";
+import type { Metadata } from "next";
+import { CategoryManager } from "@/components/admin/category-manager";
 
-export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Categories" };
 
-export default function AdminCategoriesPage() {
-  return <AdminCategoryManager />;
+export default function Page() {
+  return <CategoryManager />;
 }
