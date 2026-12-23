@@ -20,6 +20,7 @@ import { OrdersModule } from "./modules/orders/orders.module";
 import { PrismaModule } from "./modules/prisma/prisma.module";
 import { ProductsModule } from "./modules/products/products.module";
 import { ReviewsModule } from "./modules/reviews/reviews.module";
+import { SavedModule } from "./modules/saved/saved.module";
 import { SellerApplicationsModule } from "./modules/seller-applications/seller-applications.module";
 import { SellerDashboardModule } from "./modules/seller-dashboard/seller-dashboard.module";
 import { SellerOrdersModule } from "./modules/seller-orders/seller-orders.module";
@@ -60,6 +61,7 @@ const nodeEnv = process.env.NODE_ENV?.trim() || "development";
     ProductsModule,
     HomePageModule,
     StallsModule,
+    SavedModule,
     SellerUploadsModule,
     UsersModule
   ],

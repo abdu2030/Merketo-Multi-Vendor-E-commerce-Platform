@@ -119,6 +119,7 @@ model User {
   refreshTokens       RefreshToken[]
   emailJobDeliveries  EmailJobDelivery[]
   follows             StoreFollow[]
+  savedProducts       SavedProduct[]
 
   @@index([role])
   @@index([emailVerificationTokenHash])
@@ -280,6 +281,7 @@ model Product {
   orderItems    OrderItem[]
   reviews       Review[]
   inventoryLogs InventoryLog[]
+  savedBy       SavedProduct[]
 
   @@index([status, createdAt])
   @@index([categoryId])
@@ -287,6 +289,18 @@ model Product {
   @@index([priceCents])
   @@index([stockQuantity])
   @@map("products")
+}
+
+model SavedProduct {
+  userId    String
+  productId String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([userId, productId])
+  @@index([productId])
+  @@map("saved_products")
 }
 
 model ProductImage {
