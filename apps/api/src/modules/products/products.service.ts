@@ -137,6 +137,15 @@ export class ProductsService {
       }));
   }
 
+  /** Every stall that shoppers can visit, by name. */
+  listStalls() {
+    return this.prisma.store.findMany({
+      where: { products: { some: buildPublicVisibilityWhere() } },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, slug: true }
+    });
+  }
+
   private async findSuggestions(words: string[]) {
     const visible = buildPublicVisibilityWhere();
     const named = { AND: words.map((word) => ({ name: { contains: word, mode: "insensitive" as const } })) };
