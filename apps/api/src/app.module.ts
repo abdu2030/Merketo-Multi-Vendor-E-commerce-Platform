@@ -12,6 +12,7 @@ import { AuthModule } from "./modules/auth/auth.module";
 import { CartModule } from "./modules/cart/cart.module";
 import { CategoriesModule } from "./modules/categories/categories.module";
 import { CheckoutModule } from "./modules/checkout/checkout.module";
+import { HomePageModule } from "./modules/home-page/home-page.module";
 import { JobsModule } from "./modules/jobs/jobs.module";
 import { MailModule } from "./modules/mail/mail.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
@@ -56,6 +57,7 @@ const nodeEnv = process.env.NODE_ENV?.trim() || "development";
     SellerOrdersModule,
     SellerProductsModule,
     ProductsModule,
+    HomePageModule,
     SellerUploadsModule,
     UsersModule
   ],
