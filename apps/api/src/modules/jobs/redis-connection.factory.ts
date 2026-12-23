@@ -14,11 +14,11 @@ export class RedisConnectionFactory {
     return Boolean(this.redisUrl);
   }
 
-  createProducerConnection(): RedisOptions {
+  createProducerConnection() {
     return this.createConnection(1, false);
   }
 
-  createWorkerConnection(): RedisOptions {
+  createWorkerConnection() {
     return this.createConnection(null, true);
   }
 
