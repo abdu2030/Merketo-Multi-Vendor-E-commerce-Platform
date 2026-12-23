@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { CollectionFields, moveUp } from "@/components/admin/home/collection-fields";
 import { SceneFields } from "@/components/admin/home/scene-fields";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Dialog } from "@/components/ui/dialog";
@@ -12,6 +13,7 @@ import {
   HomeCollectionContent,
   HomeContent,
   HomeEditorData,
+  MOST_COLLECTIONS,
   MOST_STALLS,
   discardHomeDraft,
   findHomeProblem,
@@ -142,7 +144,7 @@ export function HomeEditor() {
     );
   }
 
-  const { scene, storeIds } = form;
+  const { collections, scene, storeIds } = form;
 
   return (
     <>
@@ -195,6 +197,44 @@ export function HomeEditor() {
             </Field>
           ))}
         </div>
+      </section>
+
+      <section className="mt-14 border-t border-line pt-10">
+        <h2 className="text-3xl">Collections</h2>
+        <p className="mt-2 max-w-2xl text-muted">
+          Your own lists, such as gifts or things for the garden. Each one gets its own page. Until you add one, the shop shows “Good
+          gifts under $50”.
+        </p>
+        <ul className="mt-6">
+          {collections.map(({ key, ...collection }, index) => (
+            <CollectionFields
+              collection={collection}
+              key={key}
+              onAddProduct={addProduct}
+              onChange={(next) =>
+                change((current) => ({ collections: current.collections.map((other) => (other.key === key ? { ...other, ...next } : other)) }))
+              }
+              onMoveUp={index ? () => change(() => ({ collections: moveUp(collections, index) })) : undefined}
+              onRemove={() => change(() => ({ collections: collections.filter((other) => other.key !== key) }))}
+              onUpload={upload}
+              photos={photos}
+              products={products}
+            />
+          ))}
+        </ul>
+        {collections.length < MOST_COLLECTIONS ? (
+          <button
+            className="btn btn-outline btn-small"
+            onClick={() =>
+              change(() => ({ collections: [...collections, { key: crypto.randomUUID(), photoId: null, photoAlt: "", title: "", text: "", productIds: [] }] }))
+            }
+            type="button"
+          >
+            Add a collection
+          </button>
+        ) : (
+          <p className="text-sm text-muted">Four is the most the home page can show.</p>
+        )}
       </section>
 
       {/* Stays on screen, because the page is long. */}
