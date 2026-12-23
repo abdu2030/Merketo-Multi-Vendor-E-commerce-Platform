@@ -120,6 +120,11 @@ export function getCartSummary(accessToken: string | null) {
   return requestAsCartOwner<CartSummary>(accessToken, "/cart/summary");
 }
 
+/** For when something other than the shopper changed the cart, such as an order taking its things out. */
+export async function recountCart(accessToken: string | null) {
+  await announceCart(getCartSummary(accessToken)).catch(() => undefined);
+}
+
 export function updateCartItem(
   accessToken: string | null,
   itemId: string,

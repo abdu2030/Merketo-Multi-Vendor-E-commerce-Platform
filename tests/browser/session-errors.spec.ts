@@ -148,8 +148,8 @@ test("shop pages offer another try instead of asking a signed-in buyer to sign i
 
   const pages = [
     { path: "/cart", message: "We couldn’t load your cart", loaded: page.getByRole("heading", { name: "Your cart is empty" }) },
-    { path: "/checkout", message: "We couldn’t load your checkout", loaded: page.getByRole("heading", { name: "Checkout", exact: true }) },
-    { path: "/checkout/success?session_id=cs_test_unknown", message: "We couldn’t check your order", loaded: page.getByRole("heading", { name: "Confirming your payment" }) },
+    { path: "/checkout", message: "We couldn’t load your checkout", loaded: page.getByRole("heading", { name: "Your cart is empty" }) },
+    { path: "/checkout/success?session_id=cs_test_unknown", message: "We couldn’t check your order", loaded: page.getByRole("heading", { name: "Look for our email about your order" }) },
     { path: "/products/" + userId, message: "We couldn’t check whether you’re signed in.", loaded: page.getByRole("button", { name: "Add to cart" }) }
   ];
   for (const { path, message, loaded } of pages) {
