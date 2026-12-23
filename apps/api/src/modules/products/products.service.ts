@@ -13,7 +13,7 @@ export class ProductsService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 12;
     const skip = (page - 1) * limit;
-    const where = buildPublicProductWhere(query);
+    const where = buildPublicProductWhere(query, await this.findCategoryIds(query));
     const orderBy = buildProductOrderBy(query.sort ?? "newest");
 
     const [total, products] = await this.prisma.$transaction([
@@ -56,6 +56,22 @@ export class ProductsService {
     }
 
     return formatPublicProductDetail(product);
+  }
+
+  private async findCategoryIds({ categoryId, categorySlug }: ListProductsQueryDto) {
+    if (!categoryId && !categorySlug) {
+      return undefined;
+    }
+
+    const categories = await this.prisma.category.findMany({
+      where: { isActive: true },
+      select: { id: true, parentId: true, slug: true }
+    });
+    const chosen = categories.find((category) =>
+      (!categoryId || category.id === categoryId) && (!categorySlug || category.slug === categorySlug)
+    );
+
+    return chosen ? collectCategoryIds(chosen.id, categories) : [];
   }
 }
 
@@ -147,7 +163,22 @@ function buildPublicVisibilityWhere(): Prisma.ProductWhereInput {
   };
 }
 
-function buildPublicProductWhere(query: ListProductsQueryDto): Prisma.ProductWhereInput {
+// The set grows while it is read, so every level is reached and a loop still ends.
+function collectCategoryIds(rootId: string, categories: { id: string; parentId: string | null }[]) {
+  const ids = new Set([rootId]);
+
+  for (const id of ids) {
+    for (const category of categories) {
+      if (category.parentId === id) {
+        ids.add(category.id);
+      }
+    }
+  }
+
+  return [...ids];
+}
+
+function buildPublicProductWhere(query: ListProductsQueryDto, categoryIds?: string[]): Prisma.ProductWhereInput {
   const search = query.q?.trim();
   const priceCents: Prisma.IntFilter = {};
   const where = buildPublicVisibilityWhere();
@@ -164,8 +195,7 @@ function buildPublicProductWhere(query: ListProductsQueryDto): Prisma.ProductWhe
     ...where,
     category: {
       isActive: true,
-      ...(query.categoryId ? { id: query.categoryId } : {}),
-      ...(query.categorySlug ? { slug: query.categorySlug } : {})
+      ...(categoryIds ? { id: { in: categoryIds } } : {})
     },
     store: {
       status: SellerStatus.APPROVED,
