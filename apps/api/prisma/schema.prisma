@@ -118,6 +118,7 @@ model User {
   inventoryLogs       InventoryLog[]      @relation("InventoryActor")
   refreshTokens       RefreshToken[]
   emailJobDeliveries  EmailJobDelivery[]
+  follows             StoreFollow[]
 
   @@index([role])
   @@index([emailVerificationTokenHash])
@@ -216,9 +217,22 @@ model Store {
   products        Product[]
   orderItems      OrderItem[]
   payouts         Payout[]
+  followers       StoreFollow[]
 
   @@index([status])
   @@map("stores")
+}
+
+model StoreFollow {
+  userId    String
+  storeId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storeId])
+  @@index([storeId])
+  @@map("store_follows")
 }
 
 model Category {
