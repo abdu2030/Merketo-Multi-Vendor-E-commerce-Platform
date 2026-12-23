@@ -29,7 +29,7 @@ export class ProductsService {
     const totalPages = Math.ceil(total / limit);
 
     return {
-      items: products.map(formatPublicProduct),
+      items: products.map((product) => formatPublicProduct(product, product.variants.length > 0)),
       meta: {
         page,
         limit,
@@ -113,6 +113,8 @@ const publicProductSelect = {
       sortOrder: true
     }
   },
+  // One dearer variant is enough to know that the product's price is only where its prices start.
+  variants: { where: { priceDeltaCents: { gt: 0 } }, take: 1, select: { id: true } },
   _count: {
     select: {
       variants: true,
@@ -123,6 +125,7 @@ const publicProductSelect = {
 
 const publicProductDetailSelect = {
   ...publicProductSelect,
+  optionNames: true,
   images: {
     orderBy: { sortOrder: "asc" },
     select: {
@@ -133,12 +136,10 @@ const publicProductDetailSelect = {
     }
   },
   variants: {
-    orderBy: { createdAt: "asc" },
+    orderBy: { sortOrder: "asc" },
     select: {
       id: true,
-      name: true,
-      value: true,
-      sku: true,
+      optionValues: true,
       priceDeltaCents: true,
       stockQuantity: true
     }
@@ -243,13 +244,14 @@ function buildProductOrderBy(sort: ProductSort): Prisma.ProductOrderByWithRelati
   return [newestFirst];
 }
 
-function formatPublicProduct(product: PublicProduct) {
+function formatPublicProduct(product: Omit<PublicProduct, "variants">, hasSeveralPrices: boolean) {
   return {
     id: product.id,
     title: product.title,
     slug: product.slug,
     description: product.description,
     priceCents: product.priceCents,
+    hasSeveralPrices,
     currency: product.currency,
     stockQuantity: product.stockQuantity,
     tags: product.tags,
@@ -269,9 +271,13 @@ function formatPublicProduct(product: PublicProduct) {
 
 function formatPublicProductDetail(product: PublicProductDetail) {
   return {
-    ...formatPublicProduct(product),
+    ...formatPublicProduct(product, product.variants.some((variant) => variant.priceDeltaCents > 0)),
     images: product.images,
-    variants: product.variants
+    optionNames: product.optionNames,
+    variants: product.variants.map(({ priceDeltaCents, ...variant }) => ({
+      ...variant,
+      priceCents: product.priceCents + priceDeltaCents
+    }))
   };
 }
 

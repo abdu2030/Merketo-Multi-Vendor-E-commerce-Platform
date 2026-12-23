@@ -65,9 +65,17 @@ export class CreateSellerProductDto {
   @Type(() => ProductImageInputDto)
   images?: ProductImageInputDto[];
 
+  /** What a buyer chooses, such as a colour and a size. Send an empty list, with no variants, to remove them. */
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(50)
+  @ArrayMaxSize(2)
+  @IsString({ each: true })
+  @Length(1, 30, { each: true })
+  optionNames?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => ProductVariantInputDto)
   variants?: ProductVariantInputDto[];

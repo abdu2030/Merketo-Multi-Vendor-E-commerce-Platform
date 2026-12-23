@@ -9,10 +9,9 @@ export type PublicProductImage = {
 
 export type PublicProductVariant = {
   id: string;
-  name: string;
-  value: string;
-  sku: string | null;
-  priceDeltaCents: number;
+  /** One for each of the product's option names, in the same order. */
+  optionValues: string[];
+  priceCents: number;
   stockQuantity: number;
 };
 
@@ -21,7 +20,9 @@ export type PublicProduct = {
   title: string;
   slug: string;
   description: string;
+  /** For a product with options, the price of the cheapest one. */
   priceCents: number;
+  hasSeveralPrices: boolean;
   currency: string;
   stockQuantity: number;
   tags: string[];
@@ -49,6 +50,8 @@ export type PublicProduct = {
 
 export type PublicProductDetail = PublicProduct & {
   images: PublicProductImage[];
+  /** What a buyer chooses, such as ["Colour", "Size"]. Empty when there is nothing to choose. */
+  optionNames: string[];
   variants: PublicProductVariant[];
 };
 

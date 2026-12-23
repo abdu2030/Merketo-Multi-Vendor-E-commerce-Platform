@@ -124,7 +124,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                       className={`rounded border px-3.5 py-2.5 text-sm font-medium ${variant.stockQuantity > 0 ? "border-edge" : "border-dashed border-edge text-muted"}`}
                       key={variant.id}
                     >
-                      {variant.name}: {variant.value}
+                      {variant.optionValues.join(", ")}
                       {variant.stockQuantity > 0 ? null : ", sold out"}
                     </li>
                   ))}

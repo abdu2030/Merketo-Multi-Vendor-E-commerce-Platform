@@ -5,12 +5,12 @@ import {
   Injectable,
   NotFoundException
 } from "@nestjs/common";
-import { ProductStatus, SellerStatus } from "@prisma/client";
+import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateSellerProductDto } from "./dto/create-seller-product.dto";
 import { ProductImageInputDto } from "./dto/product-image-input.dto";
-import { ProductVariantInputDto } from "./dto/product-variant-input.dto";
 import { UpdateSellerProductDto } from "./dto/update-seller-product.dto";
+import { optionKey, readOptions, SellerOptions } from "./option-input";
 
 const sellerEditableStatuses = new Set<ProductStatus>([
   ProductStatus.DRAFT,
@@ -43,9 +43,7 @@ export class SellerProductsService {
   }
 
   async getOne(userId: string, productId: string) {
-    const product = await this.findOwnedProduct(userId, productId);
-
-    return product;
+    return formatSellerProduct(await this.findOwnedProduct(userId, productId));
   }
 
   async create(userId: string, dto: CreateSellerProductDto) {
@@ -55,9 +53,9 @@ export class SellerProductsService {
     ]);
     const title = dto.title.trim();
     const slug = await this.createUniqueProductSlug(dto.slug?.trim() || title);
-    const stockQuantity = dto.stockQuantity;
     const images = normalizeImages(dto.images);
-    const variants = normalizeVariants(dto.variants);
+    const options = readOptions(dto);
+    const stockQuantity = options?.variants.length ? 0 : dto.stockQuantity;
     const status = dto.status ?? ProductStatus.DRAFT;
 
     if (!sellerEditableStatuses.has(status)) {
@@ -72,13 +70,13 @@ export class SellerProductsService {
           title,
           slug,
           description: dto.description.trim(),
-          priceCents: dto.priceCents,
+          priceCents: options?.priceCents ?? dto.priceCents,
           currency: normalizeCurrency(dto.currency),
           stockQuantity,
+          optionNames: options?.optionNames,
           status,
           tags: normalizeTags(dto.tags),
-          ...(images.length ? { images: { create: images } } : {}),
-          ...(variants.length ? { variants: { create: variants } } : {})
+          ...(images.length ? { images: { create: images } } : {})
         },
         select: productDetailSelect
       });
@@ -94,18 +92,8 @@ export class SellerProductsService {
         });
       }
 
-      for (const variant of product.variants) {
-        if (variant.stockQuantity > 0) {
-          await tx.inventoryLog.create({
-            data: {
-              productId: product.id,
-              variantId: variant.id,
-              change: variant.stockQuantity,
-              reason: `Initial variant stock: ${variant.name} ${variant.value}`,
-              actorUserId: userId
-            }
-          });
-        }
+      if (options) {
+        await saveVariants(tx, product.id, options, userId);
       }
 
       await tx.auditLog.create({
@@ -126,7 +114,7 @@ export class SellerProductsService {
         where: { id: product.id },
         select: productDetailSelect
       });
-    });
+    }).then(formatSellerProduct);
   }
 
   async update(userId: string, productId: string, dto: UpdateSellerProductDto) {
@@ -140,6 +128,17 @@ export class SellerProductsService {
       throw new ForbiddenException("Sellers can only set draft, pending review, or archived status.");
     }
 
+    const options = readOptions(dto);
+    const hasOptions = options ? options.variants.length > 0 : existingProduct.optionNames.length > 0;
+
+    if (hasOptions && !options && (typeof dto.priceCents !== "undefined" || typeof dto.stockQuantity !== "undefined")) {
+      throw new BadRequestException("This product comes in options. Set the price and stock of each choice.");
+    }
+
+    if (hasOptions && options) {
+      dto = { ...dto, priceCents: options.priceCents, stockQuantity: undefined };
+    }
+
     const productChanges = buildProductChanges(existingProduct, dto);
     const data: {
       categoryId?: string;
@@ -149,9 +148,10 @@ export class SellerProductsService {
       priceCents?: number;
       currency?: string;
       stockQuantity?: number;
+      optionNames?: string[];
       status?: ProductStatus;
       tags?: string[];
-    } = {};
+    } = { optionNames: options?.optionNames };
 
     if (typeof dto.categoryId !== "undefined") {
       data.categoryId = dto.categoryId;
@@ -210,19 +210,8 @@ export class SellerProductsService {
         }
       }
 
-      if (typeof dto.variants !== "undefined") {
-        const variants = normalizeVariants(dto.variants);
-
-        await tx.productVariant.deleteMany({ where: { productId } });
-
-        if (variants.length) {
-          await tx.productVariant.createMany({
-            data: variants.map((variant) => ({
-              ...variant,
-              productId
-            }))
-          });
-        }
+      if (options) {
+        await saveVariants(tx, productId, options, userId);
       }
 
       if (
@@ -255,7 +244,7 @@ export class SellerProductsService {
         where: { id: productId },
         select: productDetailSelect
       });
-    });
+    }).then(formatSellerProduct);
   }
 
   async archive(userId: string, productId: string) {
@@ -280,7 +269,7 @@ export class SellerProductsService {
         }
       });
 
-      return product;
+      return formatSellerProduct(product);
     });
   }
 
@@ -360,6 +349,57 @@ export class SellerProductsService {
   }
 }
 
+/** Changes a product's variants in place, because carts and orders point at them. Save the product first, which locks it. */
+async function saveVariants(tx: Prisma.TransactionClient, productId: string, { priceCents = 0, variants }: SellerOptions, actorUserId: string) {
+  const existing = await tx.productVariant.findMany({ where: { productId } });
+  const existingByKey = new Map(existing.map((variant) => [optionKey(variant.optionValues), variant]));
+  const kept = new Set<string>();
+  const added: Prisma.ProductVariantCreateManyInput[] = [];
+  const stockChanges: Prisma.InventoryLogCreateManyInput[] = [];
+  const recordStock = (variantId: string, change: number) => {
+    if (change) {
+      stockChanges.push({ productId, variantId, change, reason: "Seller option stock update", actorUserId });
+    }
+  };
+
+  for (const [sortOrder, variant] of variants.entries()) {
+    const old = existingByKey.get(optionKey(variant.optionValues));
+    const next = {
+      optionValues: variant.optionValues,
+      sku: variant.sku,
+      sortOrder,
+      priceDeltaCents: variant.priceCents - priceCents,
+      stockQuantity: variant.stockQuantity ?? old?.stockQuantity ?? 0
+    };
+
+    if (!old) {
+      added.push({ ...next, productId });
+      continue;
+    }
+
+    kept.add(old.id);
+    recordStock(old.id, next.stockQuantity - old.stockQuantity);
+
+    if (Object.entries(next).some(([field, value]) => String(value) !== String(old[field as keyof typeof next]))) {
+      await tx.productVariant.update({ where: { id: old.id }, data: next });
+    }
+  }
+
+  await tx.productVariant.deleteMany({ where: { productId, id: { notIn: [...kept] } } });
+
+  for (const variant of await tx.productVariant.createManyAndReturn({ data: added })) {
+    recordStock(variant.id, variant.stockQuantity);
+  }
+
+  await tx.inventoryLog.createMany({ data: stockChanges });
+
+  if (variants.length) {
+    const { _sum } = await tx.productVariant.aggregate({ where: { productId }, _sum: { stockQuantity: true } });
+
+    await tx.product.update({ where: { id: productId }, data: { stockQuantity: _sum.stockQuantity ?? 0 } });
+  }
+}
+
 const productListSelect = {
   id: true,
   title: true,
@@ -406,6 +446,7 @@ const productDetailSelect = {
   priceCents: true,
   currency: true,
   stockQuantity: true,
+  optionNames: true,
   status: true,
   tags: true,
   averageRating: true,
@@ -442,19 +483,26 @@ const productDetailSelect = {
     }
   },
   variants: {
-    orderBy: { createdAt: "asc" },
+    orderBy: { sortOrder: "asc" },
     select: {
       id: true,
-      name: true,
-      value: true,
+      optionValues: true,
       sku: true,
       priceDeltaCents: true,
-      stockQuantity: true,
-      createdAt: true,
-      updatedAt: true
+      stockQuantity: true
     }
   }
 } as const;
+
+function formatSellerProduct(product: Prisma.ProductGetPayload<{ select: typeof productDetailSelect }>) {
+  return {
+    ...product,
+    variants: product.variants.map(({ priceDeltaCents, ...variant }) => ({
+      ...variant,
+      priceCents: product.priceCents + priceDeltaCents
+    }))
+  };
+}
 
 type ProductChangeValue = string | number | string[] | ProductStatus | null | undefined;
 type ProductChangeSet = Record<
@@ -471,6 +519,7 @@ function buildProductChanges(
     priceCents: number;
     currency: string;
     stockQuantity: number;
+    optionNames: string[];
     status: ProductStatus;
     tags: string[];
   } : never,
@@ -485,6 +534,7 @@ function buildProductChanges(
     priceCents: dto.priceCents,
     currency: typeof dto.currency === "undefined" ? undefined : normalizeCurrency(dto.currency),
     stockQuantity: dto.stockQuantity,
+    optionNames: dto.optionNames,
     status: dto.status,
     tags: typeof dto.tags === "undefined" ? undefined : normalizeTags(dto.tags)
   };
@@ -513,16 +563,6 @@ function normalizeImages(images?: ProductImageInputDto[]) {
     publicId: image.publicId?.trim() || null,
     altText: image.altText?.trim() || null,
     sortOrder: image.sortOrder ?? index
-  }));
-}
-
-function normalizeVariants(variants?: ProductVariantInputDto[]) {
-  return (variants ?? []).map((variant) => ({
-    name: variant.name.trim(),
-    value: variant.value.trim(),
-    sku: variant.sku?.trim() || null,
-    priceDeltaCents: variant.priceDeltaCents ?? 0,
-    stockQuantity: variant.stockQuantity ?? 0
   }));
 }
 
