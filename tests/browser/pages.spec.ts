@@ -148,6 +148,8 @@ test("every page an administrator can open follows the design, and approving a p
   await look(page, "/dashboard/admin/seller-applications", /stall applications?$/);
   await look(page, "/dashboard/admin/products", /products? to review$/);
   await look(page, "/dashboard/admin/categories", "Categories");
+  await look(page, "/dashboard/admin/home", "Home page");
+  await look(page, "/dashboard/admin/home/preview", "Everything here has a maker.");
   expect((await request.get(api + "/products/vase-" + run)).status()).toBe(404);
   await page.goto("/dashboard/admin/products");
   await page.getByRole("button", { name: "Approve " + waitingProduct }).click();

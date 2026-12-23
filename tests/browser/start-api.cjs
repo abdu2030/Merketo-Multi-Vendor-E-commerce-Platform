@@ -23,6 +23,11 @@ class FixtureStripe extends Stripe {
   }
 }
 require.cache[require.resolve("stripe")].exports = FixtureStripe;
+// Photos aren't kept anywhere either. Each upload becomes one of the shop's own photos.
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (address, options) => String(address).startsWith("https://api.cloudinary.com/")
+  ? Response.json({ public_id: options.body.get("public_id"), secure_url: web + "/images/catalog-collection.webp", resource_type: "image", width: 1440, height: 960 })
+  : realFetch(address, options);
 // Every test shares one address, so leave room under the limit. tests/shared-limit.cjs checks the limit itself.
 Object.assign(process.env, {
   RATE_LIMIT_MAX: "1000",
@@ -30,6 +35,7 @@ Object.assign(process.env, {
   CORS_ORIGIN: web, DATABASE_URL: database, REDIS_URL: "redis://127.0.0.1:16387",
   QUEUE_PREFIX: "marketobrowser", JWT_ACCESS_SECRET: accessSecret, JWT_REFRESH_SECRET: "browser-local-refresh-only",
   STRIPE_SECRET_KEY: "sk_test_fixture", STRIPE_WEBHOOK_SECRET: webhookSecret,
+  CLOUDINARY_CLOUD_NAME: "fixture", CLOUDINARY_API_KEY: "fixture", CLOUDINARY_API_SECRET: "fixture",
   GMAIL_USER: "", GMAIL_APP_PASSWORD: "", ADMIN_TOTP_SECRETS: JSON.stringify({ [process.env.MARKETO_E2E_ADMIN_ID]: process.env.MARKETO_E2E_ADMIN_KEY })
 });
 require("../../apps/api/dist/main.js");
