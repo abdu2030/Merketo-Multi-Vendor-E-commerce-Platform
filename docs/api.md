@@ -165,6 +165,7 @@ Errors use:
 | GET | `/categories/tree` | No | Public category tree |
 | GET | `/products` | No | Public product list |
 | GET | `/products/:slug` | No | Public product detail |
+| GET | `/search/suggestions?q=` | No | Products, stalls and categories for a half-typed search |
 
 ## Cart and Checkout
 

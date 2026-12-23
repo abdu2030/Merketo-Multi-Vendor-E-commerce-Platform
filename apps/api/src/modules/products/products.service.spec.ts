@@ -195,6 +195,57 @@ describe("ProductsService", () => {
     });
   });
 
+  describe("suggesting", () => {
+    function setUp(titles: string[]) {
+      const matches = (where: { AND?: { AND: { OR: { title?: { contains: string } }[] }[] }[] }) =>
+        titles.filter((title) => (where.AND?.[0].AND ?? []).every(({ OR }) => title.toLowerCase().includes(OR[0].title?.contains ?? "")));
+      const prisma = {
+        product: {
+          findMany: jest.fn().mockImplementation(async ({ where }) =>
+            matches(where).map((title) => ({ ...buildProduct(), id: title, title, category: { name: "Home" }, store: { name: "Stall" } })))
+        },
+        store: { findMany: jest.fn().mockResolvedValue([]) },
+        category: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+
+      return { prisma, service: new ProductsService(prisma as never) };
+    }
+
+    it("offers products, stalls and categories that are on sale, without reading descriptions", async () => {
+      const { prisma, service } = setUp(["Hand-thrown Tumbler", "Ink Glaze Vase"]);
+      prisma.store.findMany.mockResolvedValue([{ name: "Tumble & Co", slug: "tumble-co" }]);
+      const result = await service.suggest(" Tumb");
+      const [{ where }] = prisma.product.findMany.mock.calls[0];
+
+      expect(result).toMatchObject({ correctedSearch: null, products: [{ title: "Hand-thrown Tumbler" }], stalls: [{ slug: "tumble-co" }], categories: [] });
+      expect(where).toMatchObject({ status: ProductStatus.APPROVED });
+      expect(JSON.stringify(where)).not.toContain("description");
+      expect(prisma.store.findMany.mock.calls[0][0].where).toMatchObject({
+        AND: [{ name: { contains: "tumb", mode: "insensitive" } }],
+        products: { some: { status: ProductStatus.APPROVED, store: { status: SellerStatus.APPROVED } } }
+      });
+      expect(prisma.category.findMany.mock.calls[0][0].where).toEqual({
+        AND: [{ name: { contains: "tumb", mode: "insensitive" } }],
+        isActive: true
+      });
+    });
+
+    it("corrects a word before it is finished", async () => {
+      expect(await setUp(["Marigold Notebook"]).service.suggest("notbo")).toMatchObject({
+        correctedSearch: "notebook",
+        products: [{ title: "Marigold Notebook" }]
+      });
+    });
+
+    it("asks the database for nothing until there are two letters", async () => {
+      const { prisma, service } = setUp([]);
+
+      expect(await service.suggest("t")).toEqual({ products: [], stalls: [], categories: [], correctedSearch: null });
+      expect(prisma.store.findMany).not.toHaveBeenCalled();
+      expect(prisma.product.findMany).not.toHaveBeenCalled();
+    });
+  });
+
   it("rejects an invalid price range", async () => {
     const service = new ProductsService({} as never);
 
