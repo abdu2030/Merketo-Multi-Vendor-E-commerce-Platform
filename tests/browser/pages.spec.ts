@@ -98,6 +98,7 @@ test("every page a visitor can open follows the design", async ({ page }) => {
   await look(page, "/", "Everything here has a maker.");
   await look(page, "/products", "Everything");
   await look(page, "/products?categorySlug=tableware-" + run, "Tableware");
+  await look(page, "/stalls", "Stalls");
   await look(page, "/stalls/stall-" + run, stallName);
   await look(page, "/products?q=nothing-like-this", /Results for/);
   await look(page, "/products/" + productSlug, /Speckled Cobalt Tumbler/);

@@ -2,8 +2,8 @@ import Link from "next/link";
 import { CollectionPanel } from "@/components/home/collection";
 import { Scene, SceneProducts } from "@/components/home/scene";
 import { ProductGrid } from "@/components/shop/product-card";
-import { Awning, stallColor } from "@/components/ui/awning";
-import { Photo } from "@/components/ui/photo";
+import { StallGrid } from "@/components/shop/stall-card";
+import { Awning } from "@/components/ui/awning";
 import { Empty } from "@/components/ui/states";
 import { BRAND } from "@/lib/brand";
 import { Home, HomeShelves, HomeStall, usualScene } from "@/lib/home-page";
@@ -70,12 +70,8 @@ export function HomeView({
 
         {stalls.length ? (
           <>
-            <SectionHead href="/products" link="See everything" title={chosenStalls.length ? "This week’s stalls" : "Stalls with something new"} />
-            <div className={`grid gap-x-6 gap-y-12 sm:grid-cols-2 ${stalls.length > 2 ? "lg:grid-cols-3" : ""}`}>
-              {stalls.map((stall) => (
-                <Stall key={stall.id} stall={stall} />
-              ))}
-            </div>
+            <SectionHead href="/stalls" link="All stalls" title={chosenStalls.length ? "This week’s stalls" : "Stalls with something new"} />
+            <StallGrid stalls={stalls} />
           </>
         ) : null}
 
@@ -158,32 +154,6 @@ function PanelLink({ href }: { href: string }) {
     <Link className="btn mt-6 bg-ink hover:bg-green" href={href}>
       Shop the list
     </Link>
-  );
-}
-
-function Stall({ stall: { description, name, products, slug } }: { stall: HomeStall }) {
-  const [first, ...others] = products;
-  const more = others.slice(0, 2);
-
-  return (
-    <section>
-      <Photo alt={first.image?.altText ?? first.title} className="aspect-[4/3]" src={first.image?.url} />
-      <Awning color={stallColor(slug)} />
-      <div className="mt-3.5 flex items-baseline justify-between gap-4">
-        <h3 className="min-w-0 truncate text-2xl">{name}</h3>
-        <Link aria-label={`Visit ${name}`} className="link whitespace-nowrap" href={`/products?storeSlug=${slug}`}>
-          Visit stall
-        </Link>
-      </div>
-      {description ? <p className="mt-1 line-clamp-2 text-muted">{description}</p> : null}
-      <div className={`mt-4 grid gap-3 ${more.length > 1 ? "grid-cols-2" : ""}`}>
-        {more.map((product) => (
-          <Link href={`/products/${product.slug}`} key={product.id}>
-            <Photo alt={product.image?.altText ?? product.title} className={more.length > 1 ? "aspect-square" : "aspect-[2/1]"} src={product.image?.url} />
-          </Link>
-        ))}
-      </div>
-    </section>
   );
 }
 

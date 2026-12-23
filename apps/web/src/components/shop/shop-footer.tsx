@@ -7,7 +7,8 @@ const columns = [
       { href: "/products?sort=newest", label: "New in" },
       { href: "/products?sort=rating_desc", label: "Best reviewed" },
       { href: "/products?maxPrice=50", label: "Gifts under $50" },
-      { href: "/products", label: "Everything" }
+      { href: "/products", label: "Everything" },
+      { href: "/stalls", label: "All stalls" }
     ]
   },
   {
