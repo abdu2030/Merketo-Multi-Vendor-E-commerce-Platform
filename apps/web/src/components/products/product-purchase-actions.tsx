@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useProductChoice } from "@/components/products/product-choice";
+import { StockAlert } from "@/components/products/stock-alert";
 import { SaveButton } from "@/components/saved/save-button";
 import { Notice } from "@/components/ui/states";
 import { addCartItem } from "@/lib/cart";
@@ -20,6 +21,7 @@ export function ProductPurchaseActions() {
   const [error, setError] = useState("");
   const chosenId = variant?.id ?? product.id;
   const canBuy = stockQuantity > 0;
+  const isNeverSold = product.optionNames.length > 0 && !missing.length && !variant;
 
   const remindToChoose = () => {
     remind();
@@ -48,15 +50,20 @@ export function ProductPurchaseActions() {
 
   return (
     <div className="mt-6">
-      <p className="mb-3 text-sm text-muted">
-        {!canBuy
-          ? "Sold out. Look again soon."
-          : missing.length
-            ? `Choose your ${listMissing(missing)} to see what’s left.`
-            : stockQuantity <= FEW_LEFT
-              ? `Only ${stockQuantity} left`
-              : "In stock"}
-      </p>
+      <div className="mb-3">
+        <p className="text-sm text-muted">
+          {isNeverSold
+            ? "The stall doesn’t sell this combination."
+            : !canBuy
+              ? `${variant ? `${variant.optionValues.join(", ")} is sold out` : "Sold out"}.`
+              : missing.length
+                ? `Choose your ${listMissing(missing)} to see what’s left.`
+                : stockQuantity <= FEW_LEFT
+                  ? `Only ${stockQuantity} left`
+                  : "In stock"}
+        </p>
+        {canBuy || isNeverSold ? null : <StockAlert key={chosenId} name={product.title} productId={product.id} variantId={variant?.id} />}
+      </div>
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-4 py-3 lg:static lg:border-0 lg:p-0">
         {addedId === chosenId ? (
           <Notice className="mb-3" tone="good">

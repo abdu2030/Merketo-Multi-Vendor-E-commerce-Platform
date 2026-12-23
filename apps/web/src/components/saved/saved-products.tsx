@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { StockAlert } from "@/components/products/stock-alert";
 import { useSaved } from "@/components/saved/saved-provider";
-import { ProductGrid } from "@/components/shop/product-card";
+import { ProductCard } from "@/components/shop/product-card";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { messageFrom, plural } from "@/lib/format";
 import { getPublicProducts, type PublicProduct } from "@/lib/public-products";
@@ -101,7 +102,16 @@ function SavedList({ ids }: { ids: string[] }) {
 
   return (
     <>
-      {products.length ? <ProductGrid className="sm:grid-cols-3 lg:grid-cols-4" products={products} /> : null}
+      {products.length ? (
+        <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 lg:gap-y-10">
+          {products.map((product) => (
+            <div key={product.id}>
+              <ProductCard product={product} />
+              {product.stockQuantity > 0 ? null : <StockAlert name={product.title} productId={product.id} />}
+            </div>
+          ))}
+        </div>
+      ) : null}
       {isLoading ? <Loading>Loading what you saved...</Loading> : null}
       {error ? (
         <Notice className="mt-8">
