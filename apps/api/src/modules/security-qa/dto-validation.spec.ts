@@ -4,6 +4,7 @@ import { ParseCuidPipe } from "../../common/validation/cuid";
 import { createValidationException } from "../../common/validation/validation-errors";
 import { RegisterDto } from "../auth/dto/register.dto";
 import { AddCartItemDto } from "../cart/dto/add-cart-item.dto";
+import { CreateVisitorCheckoutDto } from "../checkout/dto/create-visitor-checkout.dto";
 import { CreateSellerProductDto } from "../seller-products/dto/create-seller-product.dto";
 import { UpdateSellerProductDto } from "../seller-products/dto/update-seller-product.dto";
 import { UpdateStoreSettingsDto } from "../seller-dashboard/dto/update-store-settings.dto";
@@ -33,6 +34,18 @@ describe("DTO validation and mass-assignment protection", () => {
         ])
       }
     });
+  });
+
+  it("takes only an email, a name and an address from someone who pays without an account", async () => {
+    const details = { email: " Visitor@Example.com ", fullName: " Vera Visitor ", line1: "Test Street 1", city: "Addis Ababa", country: "Ethiopia" };
+
+    await expect(validate(CreateVisitorCheckoutDto, details)).resolves.toMatchObject({ email: "visitor@example.com", fullName: "Vera Visitor" });
+
+    for (const [field, value] of Object.entries({ email: "visitor@", fullName: " ", line1: undefined, city: "", country: 7, userId: "buyer_1", amountCents: 1 })) {
+      await expect(validate(CreateVisitorCheckoutDto, { ...details, [field]: value })).rejects.toMatchObject({
+        response: { errors: [expect.objectContaining({ field })] }
+      });
+    }
   });
 
   it("rejects malformed UUID/CUID route identifiers", () => {

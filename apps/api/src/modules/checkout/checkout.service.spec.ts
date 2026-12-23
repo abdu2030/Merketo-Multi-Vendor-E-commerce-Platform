@@ -163,7 +163,7 @@ describe("CheckoutService webhook order handling", () => {
       })
     }));
     expect(tx.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: "payment_1", orderId: null, refundReason: null, holdStatus: StockHoldStatus.HELD },
+      where: { id: "payment_1", cartId: "cart_1", orderId: null, refundReason: null, holdStatus: StockHoldStatus.HELD },
       data: { holdStatus: StockHoldStatus.USED, status: PaymentStatus.PAID, rawEventId: "evt_paid_1" }
     });
     expect(tx.payment.update).toHaveBeenCalledWith({ where: { id: "payment_1" }, data: { orderId: "order_1" } });
@@ -227,6 +227,8 @@ describe("CheckoutService webhook order handling", () => {
           currency: "USD",
           refundReason: "Sold out: Test Shoes",
           refundRef: null,
+          buyerId: "buyer_1",
+          cart: { userId: "buyer_1" },
           buyer: { id: "buyer_1", email: "buyer@example.com", fullName: "Buyer One" }
         })
       }
@@ -258,6 +260,8 @@ function buildHeldPayment(overrides: { holdStatus?: StockHoldStatus } = {}) {
     id: "payment_1",
     orderId: null,
     buyerId: "buyer_1",
+    cartId: "cart_1",
+    cart: { userId: "buyer_1" },
     amountCents: 4000,
     currency: "USD",
     refundReason: null,

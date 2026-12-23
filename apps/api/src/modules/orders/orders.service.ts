@@ -30,6 +30,17 @@ export class OrdersService {
 
     return formatOrderDetail(order);
   }
+
+  /** For someone who bought without an account. The key comes from the link in their email. */
+  async getVisitorOrder(linkKey: string) {
+    const order = await this.prisma.order.findUnique({ where: { linkKey }, select: orderDetailSelect });
+
+    if (!order) {
+      throw new NotFoundException("Order was not found.");
+    }
+
+    return formatOrderDetail(order);
+  }
 }
 
 const orderListSelect = {

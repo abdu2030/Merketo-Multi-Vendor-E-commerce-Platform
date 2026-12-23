@@ -9,6 +9,8 @@ const Stripe = require("stripe");
 const { CartService } = require("../apps/api/dist/modules/cart/cart.service");
 const { VisitorCartCleaner } = require("../apps/api/dist/modules/cart/visitor-cart-cleaner.service");
 const { CheckoutService } = require("../apps/api/dist/modules/checkout/checkout.service");
+const { AdminOrdersService } = require("../apps/api/dist/modules/admin-orders/admin-orders.service");
+const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { database, webhookSecret } = require("./browser/fixture.cjs");
@@ -194,7 +196,7 @@ test("an order that can no longer be made is refunded once and the buyer is told
   assert.equal(await stockOf(product), 2);
   assert.equal(emails.filter((email) => email.to === buyer.email).length, 1);
   assert.equal(await db.notification.count({ where: { userId: buyer.id } }), 1);
-  assert.equal((await checkout.getCheckoutStatus(buyer.id, session.sessionId)).status, "refunded");
+  assert.equal((await checkout.getCheckoutStatus({ userId: buyer.id }, session.sessionId)).status, "refunded");
 });
 
 test("a refund that Stripe cannot take yet is tried again until it succeeds", async () => {
@@ -428,14 +430,15 @@ test("only the buyer can see how their checkout ended", async () => {
   const buyer = await createBuyer([[product, 1]]);
   const stranger = await createBuyer([]);
   const session = await startCheckout(buyer);
-  assert.equal((await checkout.getCheckoutStatus(buyer.id, session.sessionId)).status, "processing");
+  assert.equal((await checkout.getCheckoutStatus({ userId: buyer.id }, session.sessionId)).status, "processing");
 
   await payAndNotify(session);
 
   const [order] = await ordersOf(buyer);
-  assert.deepEqual(await checkout.getCheckoutStatus(buyer.id, session.sessionId),
-    { status: "ordered", order: { id: order.id, orderNumber: order.orderNumber } });
-  await assert.rejects(checkout.getCheckoutStatus(stranger.id, session.sessionId), { status: 404 });
+  assert.deepEqual(await checkout.getCheckoutStatus({ userId: buyer.id }, session.sessionId),
+    { status: "ordered", order: { id: order.id, orderNumber: order.orderNumber, linkKey: null } });
+  await assert.rejects(checkout.getCheckoutStatus({ userId: stranger.id }, session.sessionId), { status: 404 });
+  await assert.rejects(checkout.getCheckoutStatus({ visitorKey: null }, session.sessionId), { status: 404 });
 });
 
 test("a visitor's cart opens only with its own key", async () => {
@@ -460,6 +463,79 @@ test("a visitor's cart opens only with its own key", async () => {
   assert.equal((await cart.updateItem(visitor, line.id, { quantity: 1 })).totals.totalQuantity, 2);
   assert.equal((await cart.removeItem(visitor, line.id)).totals.totalQuantity, 1);
   assert.equal((await cart.clearCart(visitor)).totals.totalQuantity, 0);
+});
+
+test("a visitor pays with only an email, and the link in it opens the order", async () => {
+  const product = await createProduct({ priceCents: 2400, stock: 5 });
+  const visitor = await addAsVisitor([product, 2]);
+  const stranger = await addAsVisitor([product, 1]);
+  const session = await startVisitorCheckout(visitor);
+  assert.equal(session.amountCents, 4800);
+  assert.equal(await stockOf(product), 3);
+  // What this visitor holds is still available to them, and not to anyone else.
+  assert.equal((await cart.getCart(visitor)).items[0].stock.availableQuantity, 5);
+  assert.equal((await cart.getCart(stranger)).items[0].stock.availableQuantity, 3);
+  assert.equal((await checkout.getCheckoutStatus(visitor, session.sessionId)).status, "processing");
+
+  await payAndNotify(session);
+  await notify("checkout.session.async_payment_succeeded", session.sessionId);
+
+  const { status, order: { id, linkKey, orderNumber } } = await checkout.getCheckoutStatus(visitor, session.sessionId);
+  assert.equal(status, "ordered");
+  assert.equal((await cart.getCart(visitor)).items.length, 0);
+  for (const other of [stranger, { visitorKey: null }, { userId: (await createBuyer([])).id }]) {
+    await assert.rejects(checkout.getCheckoutStatus(other, session.sessionId), { status: 404 });
+  }
+
+  const orders = new OrdersService(prisma);
+  const order = await orders.getVisitorOrder(linkKey);
+  assert.deepEqual([order.id, order.totals.totalCents, order.shippingAddress.line1], [id, 4800, contact.line1]);
+  for (const wrong of ["", id, orderNumber, visitor.visitorKey]) await assert.rejects(orders.getVisitorOrder(wrong), { status: 404 });
+
+  // The seller and the administrators see who it is for, but not the key to the order.
+  const { sellerProfile: { userId: sellerId } } = await db.store.findUniqueOrThrow({ where: { id: product.storeId }, include: { sellerProfile: true } });
+  const sellerOrders = new SellerOrdersService(prisma, { enqueue: async (key, job) => emails.push({ key, ...job }) });
+  const sent = await sellerOrders.updateFulfillment(sellerId, order.items[0].id, { status: "SHIPPED", trackingNumber: "T-1" });
+  const { items: [sold] } = await sellerOrders.getAll(sellerId, {});
+  const managed = await new AdminOrdersService(prisma, {}).getOne(id);
+  for (const seen of [sent, sold, managed]) {
+    assert.deepEqual([seen.buyer.fullName, seen.buyer.email], [contact.fullName, contact.email]);
+    assert.ok(!JSON.stringify(seen).includes(linkKey));
+  }
+
+  const theirs = emails.filter((email) => email.to === contact.email);
+  assert.deepEqual(theirs.map((email) => [email.kind, email.linkKey]), [["order-confirmation", linkKey], ["shipping-update", linkKey]]);
+});
+
+test("a visitor's payment that can't become an order is refunded, and they are told by email", async () => {
+  const product = await createProduct({ stock: 2 });
+  const visitor = await addAsVisitor([product, 1]);
+  const session = await startVisitorCheckout(visitor);
+  await db.store.update({ where: { id: product.storeId }, data: { status: "SUSPENDED" } });
+
+  await payAndNotify(session);
+
+  assert.equal((await checkout.getCheckoutStatus(visitor, session.sessionId)).status, "refunded");
+  assert.equal(stripe.refunded.length, 1);
+  assert.equal(await stockOf(product), 2);
+  assert.deepEqual(emails.map(({ forVisitor, kind, to }) => [kind, to, forVisitor]), [["notification", contact.email, true]]);
+});
+
+test("a visitor's new checkout replaces their old one, and a paid one is not charged again", async () => {
+  const product = await createProduct({ stock: 1 });
+  const visitor = await addAsVisitor([product, 1]);
+  const first = await startVisitorCheckout(visitor);
+  const second = await startVisitorCheckout(visitor);
+  assert.equal(stripe.sessions.get(first.sessionId).status, "expired");
+  assert.equal(await stockOf(product), 0);
+
+  // The payment went through, but Stripe's message about it hasn't arrived.
+  stripe.pay(second.sessionId);
+  await assert.rejects(startVisitorCheckout(visitor), { status: 409, message: /We’ve sent you an email/ });
+  assert.equal((await checkout.getCheckoutStatus(visitor, second.sessionId)).status, "ordered");
+  // And now there is nothing left to pay for.
+  await assert.rejects(startVisitorCheckout(visitor), { status: 400 });
+  await assert.rejects(startVisitorCheckout({ visitorKey: null }), { status: 400 });
 });
 
 test("a visitor's cart is kept for 60 days after its last change, and an account's cart for good", async () => {
@@ -562,6 +638,8 @@ async function addAsVisitor([product, quantity]) {
   return { visitorKey: (await cart.addItem({ visitorKey: null }, { productId: product.id, quantity })).visitorKey };
 }
 
+const contact = { email: "visitor@example.invalid", fullName: "Vera Visitor", line1: "Visitor Street 1", city: "Test City", country: "US" };
+const startVisitorCheckout = ({ visitorKey }) => checkout.createVisitorCheckoutSession(visitorKey, contact);
 const startCheckout = (buyer) => checkout.createCheckoutSession(buyer.id, buyer.addressId);
 
 // Before this change, a payment row held no items and no stock was taken.

@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { EmailQueueService } from "../jobs/email-queue.service";
+import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { returnStock } from "../products/product-stock";
@@ -107,7 +108,7 @@ export class SellerOrdersService {
       throw new NotFoundException("Seller order item was not found.");
     }
 
-    const updatedItem = await this.prisma.$transaction(async (tx) => {
+    const { linkKey, updatedItem } = await this.prisma.$transaction(async (tx) => {
       if (dto.status === OrderStatus.CANCELLED) {
         const cancellation = await tx.orderItem.updateMany({
           where: {
@@ -175,7 +176,7 @@ export class SellerOrdersService {
         select: sellerOrderItemDetailSelect
       });
 
-      return formatSellerOrderItemDetail(updatedItem);
+      return { linkKey: updatedItem.order.linkKey, updatedItem: formatSellerOrderItemDetail(updatedItem) };
     });
 
     const shippingDetailsChanged =
@@ -196,6 +197,7 @@ export class SellerOrdersService {
         to: updatedItem.buyer.email,
         recipientName: updatedItem.buyer.fullName,
         orderId: updatedItem.order.id,
+        linkKey: linkKey ?? undefined,
         orderNumber: updatedItem.order.orderNumber,
         productTitle: nameWithOption(updatedItem.productTitle, updatedItem.optionLabel),
         status: dto.status,
@@ -253,6 +255,7 @@ const sellerOrderItemListSelect = {
       orderNumber: true,
       status: true,
       placedAt: true,
+      ...contactSelect,
       buyer: {
         select: {
           id: true,
@@ -289,6 +292,8 @@ const sellerOrderItemDetailSelect = {
       status: true,
       shippingAddress: true,
       placedAt: true,
+      linkKey: true,
+      ...contactSelect,
       buyer: {
         select: {
           id: true,
@@ -330,7 +335,9 @@ type SellerOrderItemListRecord = {
     orderNumber: string;
     status: OrderStatus;
     placedAt: Date;
-    buyer: { id: string; fullName: string; email: string };
+    contactName: string | null;
+    contactEmail: string | null;
+    buyer: { id: string; fullName: string; email: string } | null;
     payment: {
       id: string;
       status: string;
@@ -345,7 +352,8 @@ type SellerOrderItemDetailRecord = SellerOrderItemListRecord & {
   store: { id: string; name: string; slug: string };
   order: SellerOrderItemListRecord["order"] & {
     shippingAddress: unknown;
-    buyer: SellerOrderItemListRecord["order"]["buyer"] & { phone: string | null };
+    linkKey: string | null;
+    buyer: { id: string; fullName: string; email: string; phone: string | null } | null;
     payment: (NonNullable<SellerOrderItemListRecord["order"]["payment"]> & {
       createdAt: Date;
     }) | null;
@@ -373,7 +381,7 @@ function formatSellerOrderItem(item: SellerOrderItemListRecord) {
       status: item.order.status,
       placedAt: item.order.placedAt
     },
-    buyer: item.order.buyer,
+    buyer: buyerOf(item.order),
     payment: item.order.payment
   };
 }
@@ -382,7 +390,7 @@ function formatSellerOrderItemDetail(item: SellerOrderItemDetailRecord) {
   return {
     ...formatSellerOrderItem(item),
     store: item.store,
-    buyer: item.order.buyer,
+    buyer: buyerOf(item.order),
     payment: item.order.payment,
     shippingAddress: item.order.shippingAddress
   };

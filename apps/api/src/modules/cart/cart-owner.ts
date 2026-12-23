@@ -17,11 +17,15 @@ export function hashCartKey(key: string) {
   return createHash("sha256").update(key).digest("hex");
 }
 
-export function readCartKey(request: Request) {
+function readCartKey(request: Request) {
   const key = request.get(CART_KEY_HEADER);
 
   return key && /^[\w-]{43}$/.test(key) ? key : null;
 }
+
+export const CartKey = createParamDecorator((_data: unknown, context: ExecutionContext) =>
+  readCartKey(context.switchToHttp().getRequest<Request>())
+);
 
 /** Use this behind OptionalAuthGuard. A signed-in person always gets their own cart, whatever key they send. */
 export const CurrentCartOwner = createParamDecorator((_data: unknown, context: ExecutionContext): CartOwner => {

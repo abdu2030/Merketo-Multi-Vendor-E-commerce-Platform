@@ -394,6 +394,7 @@ model Cart {
   updatedAt      DateTime   @updatedAt
   user           User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
   items          CartItem[]
+  payments       Payment[]
 
   @@map("carts")
 }
@@ -417,9 +418,14 @@ model CartItem {
   @@map("cart_items")
 }
 
+/// Bought by an account, or by a visitor who left a name and an email address. The database checks that it has one of the two.
 model Order {
   id              String      @id @default(cuid())
-  buyerId         String
+  buyerId         String?
+  contactName     String?
+  contactEmail    String?
+  /// The secret part of the link in a visitor's emails. Whoever has it can see the order.
+  linkKey         String?     @unique
   orderNumber     String      @unique
   status          OrderStatus @default(PENDING)
   subtotalCents   Int
@@ -431,7 +437,7 @@ model Order {
   placedAt        DateTime    @default(now())
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
-  buyer           User        @relation(fields: [buyerId], references: [id])
+  buyer           User?       @relation(fields: [buyerId], references: [id], onDelete: Restrict)
   items           OrderItem[]
   payment         Payment?
 
@@ -472,7 +478,9 @@ model OrderItem {
 model Payment {
   id               String           @id @default(cuid())
   orderId          String?          @unique
-  buyerId          String
+  /// Null while a visitor pays. The cart then tells whose payment it is.
+  buyerId          String?
+  cartId           String?
   provider         String           @default("stripe")
   providerRef      String           @unique
   amountCents      Int
@@ -491,10 +499,12 @@ model Payment {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   order            Order?           @relation(fields: [orderId], references: [id])
-  buyer            User             @relation(fields: [buyerId], references: [id])
+  buyer            User?            @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+  cart             Cart?            @relation(fields: [cartId], references: [id], onDelete: SetNull)
   payouts          Payout[]
 
   @@index([buyerId])
+  @@index([cartId])
   @@index([status])
   @@index([holdStatus, holdExpiresAt])
   @@map("payments")

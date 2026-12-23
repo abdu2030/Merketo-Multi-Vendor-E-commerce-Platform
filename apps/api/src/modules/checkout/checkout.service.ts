@@ -19,18 +19,23 @@ import {
 import Stripe from "stripe";
 import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { CartCacheService } from "../cart/cart-cache.service";
+import { CartOwner, createCartKey, hashCartKey } from "../cart/cart-owner";
 import { EmailQueueService } from "../jobs/email-queue.service";
+import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, nameWithOption, withChosenVariant } from "../products/product-options";
 import { takeStock } from "../products/product-stock";
+import { AddressFieldsDto } from "../users/dto/address-fields.dto";
 import {
   CHECKOUT_HOLD_MS,
   CheckoutSnapshot,
   PurchasedItem,
   readCheckoutSnapshot,
   releaseHeldStock,
-  totalCentsOf
+  totalCentsOf,
+  VisitorContact
 } from "./checkout-purchase";
+import { CreateVisitorCheckoutDto } from "./dto/create-visitor-checkout.dto";
 
 const WEBHOOK_PROVIDER = "stripe";
 const WEBHOOK_STATUS_FAILED = "FAILED";
@@ -64,14 +69,61 @@ export class CheckoutService {
   }
 
   async createCheckoutSession(userId: string, addressId: string) {
+    const stripe = this.requireStripe();
+    const address = await this.findCheckoutAddress(userId, addressId);
+
+    // The second kind was opened by a visitor whose cart has since moved to this account.
+    await this.closeEarlierCheckouts({ OR: [{ buyerId: userId }, { cart: { userId } }] });
+
+    const cart = await this.findCheckoutCart({ userId });
+    const session = await this.openPaymentPage(stripe, cart, {
+      address: snapshotAddress(address),
+      email: cart?.user?.email,
+      metadata: { userId, addressId: address.id }
+    });
+
+    return { ...session, addressId: address.id };
+  }
+
+  /** For someone without an account. Their cart stands in for them: only its key can see how this ends. */
+  async createVisitorCheckoutSession(visitorKey: string | null, dto: CreateVisitorCheckoutDto) {
+    const stripe = this.requireStripe();
+    const visitorKeyHash = visitorKey && hashCartKey(visitorKey);
+
+    if (visitorKeyHash) {
+      await this.closeEarlierCheckouts({ cart: { visitorKeyHash } });
+    }
+
+    const cart = visitorKeyHash ? await this.findCheckoutCart({ visitorKeyHash }) : null;
+    const { email, fullName, ...address } = dto;
+
+    return this.openPaymentPage(stripe, cart, {
+      address: snapshotAddress(address),
+      contact: { email, fullName },
+      email,
+      metadata: {}
+    });
+  }
+
+  private requireStripe() {
     if (!this.stripe) {
       throw new ServiceUnavailableException("Stripe is not configured.");
     }
 
-    const address = await this.findCheckoutAddress(userId, addressId);
-    await this.closeEarlierCheckouts(userId);
-    const cart = await this.findCheckoutCart(userId);
+    return this.stripe;
+  }
 
+  /** Takes the cart's items off the shelf and asks Stripe for a page to pay for them on. */
+  private async openPaymentPage(
+    stripe: Stripe,
+    cart: CheckoutCart | null,
+    payer: {
+      address: Prisma.InputJsonObject;
+      contact?: VisitorContact;
+      email?: string;
+      metadata: Record<string, string>;
+    }
+  ) {
     if (!cart || cart.items.length === 0) {
       throw new BadRequestException("Add at least one item to the cart before checkout.");
     }
@@ -93,7 +145,7 @@ export class CheckoutService {
     }
 
     const currency = cart.items[0].product.currency.toLowerCase();
-    const snapshot = buildCheckoutSnapshot(cart, address);
+    const snapshot = buildCheckoutSnapshot(cart, payer.address, payer.contact);
     const amountCents = totalCentsOf(snapshot.items);
 
     if (amountCents < 1) {
@@ -101,15 +153,11 @@ export class CheckoutService {
     }
 
     const holdExpiresAt = new Date(Date.now() + CHECKOUT_HOLD_MS);
-    const checkoutMetadata = {
-      cartId: cart.id,
-      userId,
-      addressId: address.id
-    };
-    const session = await this.stripe.checkout.sessions.create({
+    const checkoutMetadata = { cartId: cart.id, ...payer.metadata };
+    const session = await stripe.checkout.sessions.create({
       mode: "payment",
       client_reference_id: cart.id,
-      customer_email: cart.user?.email,
+      customer_email: payer.email,
       line_items: cart.items.map((item) => ({
         quantity: item.quantity,
         price_data: {
@@ -137,6 +185,13 @@ export class CheckoutService {
 
     try {
       await this.prisma.$transaction(async (tx) => {
+        // If this cart is moving to an account at this very moment, one of the two waits for the other.
+        const stillThere = await tx.cart.updateMany({ where: { id: cart.id }, data: { updatedAt: new Date() } });
+
+        if (stillThere.count !== 1) {
+          throw new ConflictException("Your cart has changed. Check it, then try again.");
+        }
+
         const soldOut = await takeStock(tx, snapshot.items);
 
         if (soldOut) {
@@ -145,7 +200,8 @@ export class CheckoutService {
 
         await tx.payment.create({
           data: {
-            buyerId: userId,
+            buyerId: cart.userId,
+            cartId: cart.id,
             provider: "stripe",
             providerRef: session.id,
             amountCents,
@@ -159,30 +215,34 @@ export class CheckoutService {
       });
     } catch (error) {
       // The buyer has not been given this payment page yet. Close it so that it can never be paid.
-      await this.stripe.checkout.sessions.expire(session.id).catch(() => undefined);
+      await stripe.checkout.sessions.expire(session.id).catch(() => undefined);
       throw error;
     }
 
-    await this.cartCache.invalidate(userId);
+    await this.forgetCachedCart(cart.userId);
 
     return {
       sessionId: session.id,
       url: session.url,
       amountCents,
-      currency: currency.toUpperCase(),
-      addressId: address.id
+      currency: currency.toUpperCase()
     };
   }
 
   /** Tells a buyer who has come back from Stripe how their checkout ended. */
-  async getCheckoutStatus(userId: string, sessionId: string) {
+  async getCheckoutStatus(owner: CartOwner, sessionId: string) {
     const payment = await this.prisma.payment.findFirst({
-      where: { providerRef: sessionId, buyerId: userId },
+      where: {
+        providerRef: sessionId,
+        ...("userId" in owner
+          ? { buyerId: owner.userId }
+          : { buyerId: null, cart: { visitorKeyHash: hashCartKey(owner.visitorKey ?? "") } })
+      },
       select: {
         status: true,
         refundReason: true,
         refundRef: true,
-        order: { select: { id: true, orderNumber: true } }
+        order: { select: { id: true, orderNumber: true, linkKey: true } }
       }
     });
 
@@ -409,7 +469,7 @@ export class CheckoutService {
   private async closeUnpaidCheckout(sessionId: string, status: PaymentStatus, eventId?: string) {
     const payment = await this.prisma.payment.findUnique({
       where: { providerRef: sessionId },
-      select: { id: true, buyerId: true, checkoutSnapshot: true }
+      select: { id: true, buyerId: true, cart: { select: { userId: true } }, checkoutSnapshot: true }
     });
 
     if (!payment) {
@@ -433,22 +493,33 @@ export class CheckoutService {
       return { action: "payment_already_settled", sessionId };
     }
 
-    await this.cartCache.invalidate(payment.buyerId);
+    await this.forgetCachedCart(cartUserOf(payment));
 
     return { action: "payment_updated", sessionId, paymentStatus: status };
   }
 
   /** A buyer has one open payment page at a time, so the same cart can't be held or paid for twice. */
-  private async closeEarlierCheckouts(userId: string) {
+  private async closeEarlierCheckouts(theirs: Prisma.PaymentWhereInput) {
     const earlier = await this.prisma.payment.findMany({
-      where: { buyerId: userId, orderId: null, holdStatus: StockHoldStatus.HELD },
-      select: { id: true, providerRef: true, refundReason: true }
+      where: { ...theirs, orderId: null, holdStatus: StockHoldStatus.HELD },
+      select: { id: true, providerRef: true, refundReason: true, buyerId: true }
     });
 
     for (const payment of earlier) {
       if ((await this.settleCheckout(payment)) === "ordered") {
-        throw new ConflictException("Your earlier payment went through. Check your orders before paying again.");
+        throw new ConflictException(
+          payment.buyerId
+            ? "Your earlier payment went through. Check your orders before paying again."
+            : "Your earlier payment went through. We’ve sent you an email about that order."
+        );
       }
+    }
+  }
+
+  /** Only accounts' carts are cached. */
+  private async forgetCachedCart(userId: string | null | undefined) {
+    if (userId) {
+      await this.cartCache.invalidate(userId);
     }
   }
 
@@ -521,18 +592,16 @@ export class CheckoutService {
   }
 
   private async createOrderFromPaidCheckoutSession(session: Stripe.Checkout.Session, eventId?: string) {
-    const cartId = session.client_reference_id ?? session.metadata?.cartId;
-    const buyerId = session.metadata?.userId;
-    const addressId = session.metadata?.addressId;
-
-    if (!cartId || !buyerId || !addressId) {
-      throw new BadRequestException("Stripe checkout session is missing order metadata.");
-    }
+    const checkout = {
+      sessionId: session.id,
+      eventId,
+      cartId: session.client_reference_id ?? session.metadata?.cartId,
+      buyerId: session.metadata?.userId,
+      addressId: session.metadata?.addressId
+    };
 
     try {
-      const result = await this.prisma.$transaction((tx) =>
-        this.createOrder(tx, { sessionId: session.id, eventId, cartId, buyerId, addressId })
-      );
+      const result = await this.prisma.$transaction((tx) => this.createOrder(tx, checkout));
 
       if (result.action === "refund_owed") {
         return this.sendRefund(session);
@@ -542,8 +611,8 @@ export class CheckoutService {
         return result;
       }
 
-      const { emailContext, ...response } = result;
-      await this.cartCache.invalidate(buyerId);
+      const { cartUserId, emailContext, ...response } = result;
+      await this.forgetCachedCart(cartUserId);
       await this.enqueueOrderEmails(emailContext);
       return response;
     } catch (error) {
@@ -558,15 +627,17 @@ export class CheckoutService {
 
   private async createOrder(
     tx: Prisma.TransactionClient,
-    checkout: { sessionId: string; eventId?: string; cartId: string; buyerId: string; addressId: string }
+    checkout: { sessionId: string; eventId?: string } & CheckoutMetadata
   ) {
-    const { sessionId, buyerId } = checkout;
+    const { sessionId } = checkout;
     const payment = await tx.payment.findUnique({
       where: { providerRef: sessionId },
       select: {
         id: true,
         orderId: true,
         buyerId: true,
+        cartId: true,
+        cart: { select: { userId: true } },
         amountCents: true,
         currency: true,
         checkoutSnapshot: true,
@@ -583,14 +654,16 @@ export class CheckoutService {
       return { action: "order_already_created" as const, orderId: payment.orderId, sessionId };
     }
 
-    if (payment.buyerId !== buyerId) {
+    const { buyerId } = payment;
+
+    if ((checkout.buyerId ?? null) !== buyerId) {
       this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
         provider: WEBHOOK_PROVIDER,
         reason: "buyer_mismatch",
         sessionId,
         paymentId: payment.id,
-        expectedBuyerId: payment.buyerId,
-        metadataBuyerId: buyerId
+        expectedBuyerId: buyerId,
+        metadataBuyerId: checkout.buyerId
       });
       throw new ConflictException("Stripe payment buyer does not match checkout metadata.");
     }
@@ -600,8 +673,9 @@ export class CheckoutService {
     }
 
     // Two messages about one payment can arrive together. Only the one that claims it makes the order.
+    // If the cart moved to an account a moment ago, Stripe's next message finds the right cart.
     const claimed = await tx.payment.updateMany({
-      where: { id: payment.id, orderId: null, refundReason: null, holdStatus: payment.holdStatus },
+      where: { id: payment.id, cartId: payment.cartId, orderId: null, refundReason: null, holdStatus: payment.holdStatus },
       data: { holdStatus: StockHoldStatus.USED, status: PaymentStatus.PAID, rawEventId: checkout.eventId }
     });
 
@@ -653,7 +727,9 @@ export class CheckoutService {
 
     const order = await tx.order.create({
       data: {
-        buyerId,
+        ...(buyerId
+          ? { buyerId }
+          : { contactName: purchase.contact?.fullName, contactEmail: purchase.contact?.email, linkKey: createCartKey() }),
         orderNumber: generateOrderNumber(),
         status: OrderStatus.PAID,
         subtotalCents: totalCents,
@@ -678,10 +754,11 @@ export class CheckoutService {
     });
 
     await tx.payment.update({ where: { id: payment.id }, data: { orderId: order.id } });
-    await removePurchasedFromCart(tx, purchase.cartId, items);
+    await removePurchasedFromCart(tx, payment.cartId ?? purchase.cartId, items);
 
     return {
       action: "order_created" as const,
+      cartUserId: cartUserOf(payment),
       orderId: order.id,
       orderNumber: order.orderNumber,
       itemCount: order.items.length,
@@ -694,11 +771,15 @@ export class CheckoutService {
   /** For payment pages opened before we saved snapshots: the cart is the only record of what was bought. */
   private async readPurchaseFromCart(
     tx: Prisma.TransactionClient,
-    checkout: { cartId: string; buyerId: string; addressId: string }
+    { addressId, buyerId, cartId }: CheckoutMetadata
   ) {
+    if (!cartId || !buyerId || !addressId) {
+      throw new BadRequestException("Stripe checkout session is missing order metadata.");
+    }
+
     const [cart, address] = await Promise.all([
-      this.findOrderCart(tx, checkout.cartId, checkout.buyerId),
-      this.findOrderAddress(tx, checkout.addressId, checkout.buyerId)
+      this.findOrderCart(tx, cartId, buyerId),
+      this.findOrderAddress(tx, addressId, buyerId)
     ]);
 
     if (!cart || cart.items.length === 0) {
@@ -709,7 +790,7 @@ export class CheckoutService {
       throw new CannotFulfilError("The delivery address was removed before the payment arrived.");
     }
 
-    return buildCheckoutSnapshot(cart, address);
+    return buildCheckoutSnapshot(cart, snapshotAddress(address));
   }
 
   // Saved before Stripe is asked, so a crash or an outage delays the refund but can't lose it.
@@ -740,9 +821,14 @@ export class CheckoutService {
         currency: true,
         refundReason: true,
         refundRef: true,
+        checkoutSnapshot: true,
+        buyerId: true,
+        cart: { select: { userId: true } },
         buyer: { select: { id: true, email: true, fullName: true } }
       }
     });
+    const { buyer } = payment;
+    const recipient = buyer ?? readCheckoutSnapshot(payment.checkoutSnapshot)?.contact;
 
     if (payment.orderId) {
       return { action: "order_already_created" as const, orderId: payment.orderId, sessionId: session.id };
@@ -763,9 +849,9 @@ export class CheckoutService {
         data: { status: PaymentStatus.REFUNDED, refundRef, refundedAt: new Date() }
       });
 
-      if (finished.count === 1) {
+      if (finished.count === 1 && buyer) {
         await tx.notification.create({
-          data: { userId: payment.buyer.id, type: NotificationType.ORDER, title, message }
+          data: { userId: buyer.id, type: NotificationType.ORDER, title, message }
         });
       }
 
@@ -773,11 +859,15 @@ export class CheckoutService {
     });
 
     if (firstToFinish) {
-      await this.cartCache.invalidate(payment.buyer.id);
+      await this.forgetCachedCart(cartUserOf(payment));
+    }
+
+    if (firstToFinish && recipient) {
       await this.emailQueue.enqueue(`payment-refunded-${payment.id}`, {
         kind: "notification",
-        to: payment.buyer.email,
-        recipientName: payment.buyer.fullName,
+        to: recipient.email,
+        recipientName: recipient.fullName,
+        forVisitor: !buyer,
         title,
         message
       });
@@ -828,6 +918,7 @@ export class CheckoutService {
         to: context.buyer.email,
         recipientName: context.buyer.fullName,
         orderId: context.orderId,
+        linkKey: context.linkKey ?? undefined,
         orderNumber: context.orderNumber,
         items: context.items,
         itemCount: context.itemCount,
@@ -851,10 +942,10 @@ export class CheckoutService {
     ]);
   }
 
-  private async findCheckoutCart(userId: string) {
+  private async findCheckoutCart(owner: { userId: string } | { visitorKeyHash: string }) {
     const cart = await this.prisma.cart.findFirst({
       where: {
-        userId,
+        ...owner,
         status: CartStatus.ACTIVE
       },
       select: checkoutCartSelect
@@ -896,10 +987,17 @@ export class CheckoutService {
   }
 }
 
+/** Whose cart a payment is for. A visitor's payment can belong to a cart that has moved to an account since. */
+function cartUserOf(payment: { buyerId: string | null; cart: { userId: string | null } | null }) {
+  return payment.buyerId ?? payment.cart?.userId;
+}
+
 const orderEmailSelect = {
   id: true,
   orderNumber: true,
   totalCents: true,
+  linkKey: true,
+  ...contactSelect,
   buyer: {
     select: {
       fullName: true,
@@ -935,6 +1033,7 @@ const orderEmailSelect = {
 
 const checkoutCartSelect = {
   id: true,
+  userId: true,
   user: {
     select: {
       email: true
@@ -991,7 +1090,10 @@ const addressSnapshotSelect = {
 
 type CheckoutCart = NonNullable<Awaited<ReturnType<CheckoutService["findCheckoutCart"]>>>;
 type CheckoutCartItem = CheckoutCart["items"][number];
-type AddressSnapshot = Prisma.AddressGetPayload<{ select: typeof addressSnapshotSelect }>;
+/** What we asked Stripe to remember. Checkouts by visitors have only a cart. */
+type CheckoutMetadata = { cartId?: string; buyerId?: string; addressId?: string };
+/** One from an account also has an id and a label. */
+type DeliveryAddress = AddressFieldsDto | Prisma.AddressGetPayload<{ select: typeof addressSnapshotSelect }>;
 type CheckoutOutcome = "ordered" | "refunded" | "released" | "waiting";
 type OrderEmailRecord = Prisma.OrderGetPayload<{ select: typeof orderEmailSelect }>;
 type OrderEmailContext = ReturnType<typeof buildOrderEmailContext>;
@@ -1036,7 +1138,8 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
     currency,
     items: order.items.map(describeItem),
     itemCount: order.items.reduce((total, item) => total + item.quantity, 0),
-    buyer: order.buyer,
+    linkKey: order.linkKey,
+    buyer: buyerOf(order),
     sellers: [...sellers.values()]
   };
 }
@@ -1057,7 +1160,11 @@ function isPurchasableCartItem(item: CheckoutCartItem) {
   );
 }
 
-function buildCheckoutSnapshot(cart: CheckoutCart, address: AddressSnapshot): CheckoutSnapshot {
+function buildCheckoutSnapshot(
+  cart: CheckoutCart,
+  shippingAddress: Prisma.InputJsonObject,
+  contact?: VisitorContact
+): CheckoutSnapshot {
   return {
     cartId: cart.id,
     currency: cart.items[0].product.currency.toUpperCase(),
@@ -1071,7 +1178,8 @@ function buildCheckoutSnapshot(cart: CheckoutCart, address: AddressSnapshot): Ch
       unitPriceCents: item.product.priceCents,
       quantity: item.quantity
     })),
-    shippingAddress: snapshotAddress(address)
+    shippingAddress,
+    ...(contact ? { contact } : {})
   };
 }
 
@@ -1143,10 +1251,9 @@ function describeCheckout(payment: {
     : ("processing" as const);
 }
 
-function snapshotAddress(address: AddressSnapshot) {
+function snapshotAddress(address: DeliveryAddress) {
   return {
-    id: address.id,
-    label: address.label,
+    ...("id" in address ? { id: address.id, label: address.label } : {}),
     line1: address.line1,
     line2: address.line2,
     city: address.city,

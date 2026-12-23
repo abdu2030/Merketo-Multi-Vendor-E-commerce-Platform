@@ -200,12 +200,16 @@ export class CartService {
   private async getHeldQuantities(cart: CartRef | null) {
     const held: HeldQuantities = new Map();
 
-    if (!cart?.userId) {
+    if (!cart) {
       return held;
     }
 
     const payments = await this.prisma.payment.findMany({
-      where: { buyerId: cart.userId, orderId: null, holdStatus: StockHoldStatus.HELD },
+      where: {
+        ...(cart.userId ? { buyerId: cart.userId } : { cartId: cart.id }),
+        orderId: null,
+        holdStatus: StockHoldStatus.HELD
+      },
       select: { checkoutSnapshot: true }
     });
 
