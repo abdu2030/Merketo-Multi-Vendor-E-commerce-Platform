@@ -50,7 +50,7 @@ If a secret is ever committed, revoke it at the provider first. Clean up the his
 - Target `v2`, except for repairs to the current site.
 - Use the commit format for the title. Open it as a draft until the checks pass.
 - The repository owner decides what is merged. Claude commits, pushes, opens, merges or tags only after the owner says yes.
-- **Squash and merge** work branches. Use a **merge commit** between `v2` and `main`, in either direction.
+- **Squash and merge** work branches. Use a **merge commit** between `v2` and `main`, in either direction, and for the ten redesign branches, so each page keeps its own commit.
 
 Use this description:
 
