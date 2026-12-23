@@ -47,8 +47,8 @@ function securityHeaders() {
     "frame-ancestors 'none'",
     "form-action 'self'",
     `script-src ${scriptSrc.join(" ")}`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com data:",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
     "img-src 'self' data: blob: https:",
     `connect-src ${connectSrc.join(" ")}`,
     ...(isDevelopment ? [] : ["upgrade-insecure-requests"])

@@ -1,5 +1,7 @@
 import { apiRequest } from "./api";
 
+export const CART_UPDATED_EVENT = "marketplace:cart-updated";
+
 export type CartImage = {
   id: string;
   url: string;
@@ -74,16 +76,28 @@ export type CartSummary = {
   };
 };
 
+/** The header shows how many things are in the cart, so tell it when that changes. */
+async function announceCart(request: Promise<CartSummary>) {
+  const cart = await request;
+  window.dispatchEvent(new CustomEvent(CART_UPDATED_EVENT, { detail: cart.totals.totalQuantity }));
+
+  return cart;
+}
+
+export function getCartCount(accessToken: string) {
+  return apiRequest<{ totalQuantity: number }>("/cart/count", { token: accessToken });
+}
+
 export function addCartItem(
   accessToken: string,
   productId: string,
   quantity: number,
 ) {
-  return apiRequest<CartSummary>("/cart/items", {
+  return announceCart(apiRequest<CartSummary>("/cart/items", {
     method: "POST",
     token: accessToken,
     body: JSON.stringify({ productId, quantity }),
-  });
+  }));
 }
 export function getCartSummary(accessToken: string) {
   return apiRequest<CartSummary>("/cart/summary", {
@@ -96,16 +110,16 @@ export function updateCartItem(
   itemId: string,
   quantity: number,
 ) {
-  return apiRequest<CartSummary>(`/cart/items/${itemId}`, {
+  return announceCart(apiRequest<CartSummary>(`/cart/items/${itemId}`, {
     method: "PATCH",
     token: accessToken,
     body: JSON.stringify({ quantity }),
-  });
+  }));
 }
 
 export function removeCartItem(accessToken: string, itemId: string) {
-  return apiRequest<CartSummary>(`/cart/items/${itemId}`, {
+  return announceCart(apiRequest<CartSummary>(`/cart/items/${itemId}`, {
     method: "DELETE",
     token: accessToken,
-  });
+  }));
 }

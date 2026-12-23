@@ -5,8 +5,6 @@ import { hash } from "bcryptjs";
 const { api, web, database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const password = randomUUID();
-// Pages wait for a web font. Skip it, so a slow connection cannot slow these tests down.
-test.use({ launchOptions: { args: ["--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND"] } });
 let userId: string;
 let email: string;
 
