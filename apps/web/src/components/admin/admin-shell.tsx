@@ -1,0 +1,69 @@
+"use client";
+
+import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { useAuth } from "@/components/auth/auth-provider";
+import { WorkShell } from "@/components/work/work-shell";
+import { AdminDashboardStats, getAdminDashboardStats } from "@/lib/admin-dashboard";
+import { messageFrom } from "@/lib/format";
+
+type AdminState = { error: string; isLoading: boolean; refresh: () => Promise<void>; stats: AdminDashboardStats | null };
+
+const AdminContext = createContext<AdminState | null>(null);
+
+/** Loads the marketplace's numbers once, for the menu and the front page. */
+export function AdminShell({ children }: { children: ReactNode }) {
+  const { accessToken } = useAuth();
+  const [stats, setStats] = useState<AdminDashboardStats | null>(null);
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    if (!accessToken) {
+      return;
+    }
+
+    setIsLoading(true);
+    setError("");
+
+    try {
+      setStats(await getAdminDashboardStats(accessToken));
+    } catch (caught) {
+      setError(messageFrom(caught, "We couldn’t load the numbers. Please try again."));
+    } finally {
+      setIsLoading(false);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  return (
+    <AdminContext.Provider value={{ error, isLoading, refresh, stats }}>
+      <WorkShell
+        awning="ink"
+        label="Marketplace"
+        links={[
+          { href: "/dashboard/admin", label: "Today" },
+          { count: stats?.pendingApprovals.sellerApplications, href: "/dashboard/admin/seller-applications", label: "Stall applications" },
+          { count: stats?.pendingApprovals.products, href: "/dashboard/admin/products", label: "Products to review" },
+          { href: "/dashboard/admin/categories", label: "Categories" }
+        ]}
+        title="Marketplace"
+        viewLink={{ href: "/", label: "View the shop" }}
+      >
+        {children}
+      </WorkShell>
+    </AdminContext.Provider>
+  );
+}
+
+export function useAdmin() {
+  const admin = useContext(AdminContext);
+
+  if (!admin) {
+    throw new Error("useAdmin only works inside AdminShell.");
+  }
+
+  return admin;
+}
