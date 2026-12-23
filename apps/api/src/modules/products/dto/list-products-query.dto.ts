@@ -1,5 +1,5 @@
 import { Transform } from "class-transformer";
-import { ArrayMaxSize, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
 import { IsCuid } from "../../../common/validation/cuid";
 import { MOST_CHOICES } from "../product-filters";
 
@@ -12,6 +12,8 @@ export const productSortOptions = [
   "relevance"
 ] as const;
 
+const MOST_ON_A_PAGE = 60;
+
 export type ProductSort = (typeof productSortOptions)[number];
 
 export class ListProductsQueryDto {
@@ -19,6 +21,14 @@ export class ListProductsQueryDto {
   @IsString()
   @MaxLength(120)
   q?: string;
+
+  /** Only these products, with commas between them. */
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === "string" ? value.split(",") : value))
+  @IsArray()
+  @ArrayMaxSize(MOST_ON_A_PAGE)
+  @IsCuid({ each: true })
+  ids?: string[];
 
   @IsOptional()
   @IsCuid()
@@ -98,7 +108,7 @@ export class ListProductsQueryDto {
   @Transform(({ value }) => toOptionalNumber(value))
   @IsInt()
   @Min(1)
-  @Max(60)
+  @Max(MOST_ON_A_PAGE)
   limit = 12;
 }
 

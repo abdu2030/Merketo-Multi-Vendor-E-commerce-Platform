@@ -438,6 +438,7 @@ function buildPublicProductWhere(query: ListProductsQueryDto, categoryIds?: stri
 
   return {
     ...where,
+    ...(query.ids ? { id: { in: query.ids } } : {}),
     category: {
       isActive: true,
       ...(categoryIds ? { id: { in: categoryIds } } : {})
