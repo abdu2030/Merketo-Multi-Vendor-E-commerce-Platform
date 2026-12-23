@@ -91,6 +91,7 @@ jobs:
       - run: npm run prisma:deploy -w apps/api
       - run: npm run build
       - run: node --test tests/shared-limit.cjs
+      - run: node --test tests/product-options.cjs
       - run: node --test tests/checkout-payments.cjs
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser

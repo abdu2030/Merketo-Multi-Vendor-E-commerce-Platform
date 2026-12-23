@@ -53,6 +53,7 @@ describe("ProductsService", () => {
       items: [{
         id: "product_1",
         averageRating: 4.5,
+        hasSeveralPrices: false,
         image: { id: "image_1", url: "https://example.com/product.jpg" },
         counts: { variants: 2, reviews: 3 }
       }],
@@ -130,7 +131,10 @@ describe("ProductsService", () => {
   });
 
   it("loads a public product detail by slug", async () => {
-    const product = { ...buildProduct(), variants: [{ id: "variant_1", name: "Size", value: "42", sku: null, priceDeltaCents: 0, stockQuantity: 2 }] };
+    const product = { ...buildProduct(), optionNames: ["Size"], variants: [
+      { id: "variant_1", optionValues: ["42"], priceDeltaCents: 0, stockQuantity: 2 },
+      { id: "variant_2", optionValues: ["43"], priceDeltaCents: 300, stockQuantity: 3 }
+    ] };
     const prisma = {
       product: {
         findFirst: jest.fn().mockResolvedValue(product)
@@ -146,7 +150,9 @@ describe("ProductsService", () => {
     expect(result).toMatchObject({
       id: "product_1",
       images: [{ id: "image_1", url: "https://example.com/product.jpg" }],
-      variants: [{ id: "variant_1", name: "Size", value: "42" }]
+      hasSeveralPrices: true,
+      optionNames: ["Size"],
+      variants: [{ id: "variant_1", optionValues: ["42"], priceCents: 2500 }, { id: "variant_2", priceCents: 2800 }]
     });
   });
 
@@ -174,6 +180,7 @@ function buildProduct() {
     category: { id: "category_1", name: "Footwear", slug: "footwear" },
     store: { id: "store_1", name: "Seller Store", slug: "seller-store", logoUrl: null },
     images: [{ id: "image_1", url: "https://example.com/product.jpg", altText: null, sortOrder: 0 }],
+    variants: [],
     _count: { variants: 2, reviews: 3 }
   };
 }
