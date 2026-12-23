@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import Stripe from "stripe";
-const { api, database, webhookSecret } = require("./fixture.cjs");
+const { api, web, database, webhookSecret } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
 const password = randomUUID();
@@ -79,6 +79,42 @@ test("a seller lists a shoe in colours and sizes, and changes one of them later"
   expect(saved.stockQuantity).toBe(3);
 });
 
+test("a seller gives each colour its photo, one of them new, and shoppers see it first", async ({ page }) => {
+  const { id: productId, slug } = await findShoe();
+  const [front, red] = ["catalog-collection", "seller-studio"].map((name) => "http://127.0.0.1:15130/images/" + name + ".webp");
+  await db.productImage.create({ data: { productId, url: front } });
+  // The photo service is outside this test, so answer for it with a picture from the project.
+  await page.route("**/seller/uploads/products/" + productId + "/images", async (route) => {
+    const headers = { "Access-Control-Allow-Origin": web, "Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Headers": "authorization,content-type" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const image = await db.productImage.create({ data: { productId, url: red, sortOrder: 1 } });
+    return route.fulfill({ status: 201, headers, json: { success: true, data: { image } } });
+  });
+  await signIn(page, seller);
+  await page.goto("/dashboard/seller/products");
+  await page.getByRole("button", { name: "Edit " + title }).click();
+  await expect(page.getByRole("group", { name: "Red" })).toHaveCount(0);
+  await page.getByLabel("Add more photos").setInputFiles("apps/web/public/images/seller-studio.webp");
+  const pickPhoto = (colour: string, index: number) => page.getByRole("group", { name: colour, exact: true }).locator("label").nth(index).click();
+  await pickPhoto("Blue", 0);
+  await pickPhoto("Red", 1);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expectToFit(page);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Sent for review")).toBeVisible();
+  const { status, stockQuantity, variants } = await findShoe();
+  const images = await db.productImage.findMany({ where: { productId }, orderBy: { sortOrder: "asc" } });
+  expect(variants.map(({ imageId }) => images.findIndex(({ id }) => id === imageId))).toEqual([0, 0, 1, 1]);
+  expect([status, stockQuantity]).toEqual(["PENDING_REVIEW", 3]);
+
+  await db.product.update({ where: { id: productId }, data: { status: "APPROVED" } });
+  await page.goto("/products/" + slug);
+  const photos = page.getByRole("img", { name: title });
+  await expect(photos.first()).toHaveAttribute("src", front);
+  await page.locator("label", { hasText: /^Red/ }).click();
+  await expect(photos.first()).toHaveAttribute("src", red);
+});
+
 test("a buyer picks a colour and size, and the choice follows the order to the seller", async ({ page, request }) => {
   const { id: productId, slug } = await findShoe();
   const pick = (value: string) => page.locator("label", { hasText: new RegExp("^" + value) }).click();
@@ -107,6 +143,7 @@ test("a buyer picks a colour and size, and the choice follows the order to the s
 
   await page.goto("/cart");
   await expect(page.getByText("Colour: Red, Size: 43", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article").filter({ hasText: "Red" }).locator("img")).toHaveAttribute("src", /seller-studio/);
   await expect(page.getByRole("button", { name: `One more ${title}, Colour: Red, Size: 43` })).toBeDisabled();
   await page.getByRole("button", { name: "Check out, $97.50" }).click();
   await expect(page.getByText("Colour: Blue, Size: 42", { exact: true })).toBeVisible();
