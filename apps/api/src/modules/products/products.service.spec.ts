@@ -118,6 +118,83 @@ describe("ProductsService", () => {
     });
   });
 
+  describe("searching", () => {
+    const light = (id: string, title: string, tags: string[] = []) => ({ id, title, tags, category: { name: "Home" }, store: { name: "Fern & Clay" } });
+
+    function setUp(totals: number[], known: object[]) {
+      const pages = totals.map((total) => [total, total ? [buildProduct()] : []]);
+      const prisma = {
+        product: { count: jest.fn(), findMany: jest.fn().mockResolvedValue(known) },
+        $transaction: jest.fn().mockImplementation(async () => pages.shift())
+      };
+
+      return { prisma, service: new ProductsService(prisma as never) };
+    }
+
+    const search = (service: ProductsService, q: string) => service.getAll({ q, sort: "newest", page: 1, limit: 12 });
+
+    it("needs every word, wherever each of them is", async () => {
+      const { prisma, service } = setUp([1], []);
+      const result = await search(service, "Clay mugs");
+      const everyWord = prisma.product.count.mock.calls[0][0].where.OR.at(-1).AND;
+
+      expect(everyWord).toHaveLength(2);
+      expect(everyWord[0].OR).toContainEqual({ store: { name: { contains: "clay", mode: "insensitive" } } });
+      expect(everyWord[1].OR).toEqual(expect.arrayContaining([
+        { title: { contains: "mug", mode: "insensitive" } },
+        { tags: { hasSome: ["mug", "mugs", "muges"] } }
+      ]));
+      expect(result.meta.correctedSearch).toBeNull();
+    });
+
+    it("looks again with the right spelling only when nothing was found", async () => {
+      const { prisma, service } = setUp([0, 1], [light("1", "Hand-thrown Tumbler")]);
+      const result = await search(service, "tumblr");
+
+      expect(prisma.product.count).toHaveBeenCalledTimes(2);
+      expect(prisma.product.count.mock.calls[1][0].where.OR[0]).toEqual({ title: { contains: "tumbler", mode: "insensitive" } });
+      expect(result.meta).toMatchObject({ total: 1, correctedSearch: "tumbler" });
+    });
+
+    it("keeps the shopper's own words when the right spelling finds nothing either", async () => {
+      const { prisma, service } = setUp([0, 0], [light("1", "Hand-thrown Tumbler")]);
+
+      expect((await search(service, "tumblr")).meta).toMatchObject({ total: 0, correctedSearch: null });
+      expect((await search(setUp([0], [light("1", "Tumbler")]).service, "bicycle")).meta.correctedSearch).toBeNull();
+      expect(prisma.product.count).toHaveBeenCalledTimes(2);
+    });
+
+    it("looks for signs as they are written", async () => {
+      const { prisma, service } = setUp([1], []);
+
+      await search(service, "50%_\\");
+      expect(prisma.product.count.mock.calls[0][0].where.OR[0]).toEqual({ title: { contains: "50\\%\\_\\\\", mode: "insensitive" } });
+    });
+
+    it("reads the shop's words only from products on sale", async () => {
+      const { prisma, service } = setUp([0], []);
+
+      await search(service, "tumblr");
+      expect(prisma.product.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ status: ProductStatus.APPROVED, category: { isActive: true } }),
+        take: 5000
+      }));
+    });
+
+    it("lists the best matches first and pages through them", async () => {
+      const matches = [light("tagged", "Bowl", ["vase"]), light("mentioned", "Shelf"), light("newer", "Blue Vase"), light("older", "Vase")];
+      const findMany = jest.fn().mockImplementation(async ({ where, take }) =>
+        take ? matches : [...where.id.in].sort().map((id: string) => ({ ...buildProduct(), id })));
+      const service = new ProductsService({ product: { findMany } } as never);
+      const page = (number: number) => service.getAll({ q: "vases", sort: "relevance", page: number, limit: 2 });
+      const [first, second] = [await page(1), await page(2)];
+
+      expect(first.items.map(({ id }) => id)).toEqual(["newer", "older"]);
+      expect(second.items.map(({ id }) => id)).toEqual(["tagged", "mentioned"]);
+      expect(second.meta).toMatchObject({ total: 4, totalPages: 2, hasNextPage: false, sort: "relevance" });
+    });
+  });
+
   it("rejects an invalid price range", async () => {
     const service = new ProductsService({} as never);
 
