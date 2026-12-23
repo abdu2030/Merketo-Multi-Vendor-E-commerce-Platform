@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { useProductChoice } from "@/components/products/product-choice";
 import { Notice } from "@/components/ui/states";
 import { addCartItem } from "@/lib/cart";
 import { messageFrom } from "@/lib/format";
@@ -10,12 +11,20 @@ import { messageFrom } from "@/lib/format";
 const FEW_LEFT = 5;
 
 /** Sits under the price, and stays at the bottom of the screen on phones. */
-export function ProductPurchaseActions({ price, productId, stockQuantity }: { price: string; productId: string; stockQuantity: number }) {
+export function ProductPurchaseActions() {
+  const { missing, price, product, remind, stockQuantity, variant } = useProductChoice();
   const { accessToken, isLoading, isSessionUnknown, retrySession } = useAuth();
   const [isAdding, setIsAdding] = useState(false);
-  const [isAdded, setIsAdded] = useState(false);
+  const [addedId, setAddedId] = useState("");
   const [error, setError] = useState("");
+  const chosenId = variant?.id ?? product.id;
   const canBuy = stockQuantity > 0;
+
+  const remindToChoose = () => {
+    remind();
+    // Moving there also scrolls to it, which matters on a phone where the button stays on screen.
+    document.querySelector<HTMLInputElement>("fieldset:not(:has(:checked)) input[name^='option-']")?.focus();
+  };
 
   const handleAddToCart = async () => {
     if (!accessToken || !canBuy || isAdding) {
@@ -23,12 +32,12 @@ export function ProductPurchaseActions({ price, productId, stockQuantity }: { pr
     }
 
     setIsAdding(true);
-    setIsAdded(false);
+    setAddedId("");
     setError("");
 
     try {
-      await addCartItem(accessToken, productId, 1);
-      setIsAdded(true);
+      await addCartItem(accessToken, { productId: product.id, variantId: variant?.id, quantity: 1 });
+      setAddedId(chosenId);
     } catch (caught) {
       setError(messageFrom(caught, "We couldn’t add this to your cart. Please try again."));
     } finally {
@@ -39,10 +48,16 @@ export function ProductPurchaseActions({ price, productId, stockQuantity }: { pr
   return (
     <div className="mt-6">
       <p className="mb-3 text-sm text-muted">
-        {!canBuy ? "Sold out. Look again soon." : stockQuantity <= FEW_LEFT ? `Only ${stockQuantity} left` : "In stock"}
+        {!canBuy
+          ? "Sold out. Look again soon."
+          : missing.length
+            ? `Choose your ${listMissing(missing)} to see what’s left.`
+            : stockQuantity <= FEW_LEFT
+              ? `Only ${stockQuantity} left`
+              : "In stock"}
       </p>
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-4 py-3 lg:static lg:border-0 lg:p-0">
-        {isAdded ? (
+        {addedId === chosenId ? (
           <Notice className="mb-3" tone="good">
             It’s in your cart.{" "}
             <Link className="link" href="/cart">
@@ -65,16 +80,25 @@ export function ProductPurchaseActions({ price, productId, stockQuantity }: { pr
           <button className="btn w-full lg:h-[58px] lg:text-lg" disabled type="button">
             Sold out
           </button>
+        ) : accessToken && missing.length ? (
+          <button className="btn w-full lg:h-[58px] lg:text-lg" onClick={remindToChoose} type="button">
+            Choose your {listMissing(missing)}
+          </button>
         ) : accessToken ? (
           <button className="btn w-full lg:h-[58px] lg:text-lg" disabled={isAdding} onClick={() => void handleAddToCart()} type="button">
             {isAdding ? "Adding..." : `Add to cart, ${price}`}
           </button>
         ) : (
           <Link className="btn w-full lg:h-[58px] lg:text-lg" href="/login">
-            Sign in to buy, {price}
+            Sign in to buy, {missing.length ? price.toLowerCase() : price}
           </Link>
         )}
       </div>
     </div>
   );
+}
+
+/** "colour and size" */
+function listMissing(names: string[]) {
+  return names.map((name) => name.toLowerCase()).join(" and ");
 }

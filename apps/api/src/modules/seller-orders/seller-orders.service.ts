@@ -3,6 +3,7 @@ import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { nameWithOption } from "../products/product-options";
 import { returnStock } from "../products/product-stock";
 import { UpdateSellerOrderFulfillmentDto } from "./dto/update-seller-order-fulfillment.dto";
 
@@ -196,7 +197,7 @@ export class SellerOrdersService {
         recipientName: updatedItem.buyer.fullName,
         orderId: updatedItem.order.id,
         orderNumber: updatedItem.order.orderNumber,
-        productTitle: updatedItem.productTitle,
+        productTitle: nameWithOption(updatedItem.productTitle, updatedItem.optionLabel),
         status: dto.status,
         trackingNumber: trackingNumber ?? undefined
       });
@@ -230,6 +231,7 @@ const sellerOrderItemListSelect = {
   id: true,
   productId: true,
   productTitle: true,
+  optionLabel: true,
   productImage: true,
   unitPriceCents: true,
   quantity: true,
@@ -313,6 +315,7 @@ type SellerOrderItemListRecord = {
   id: string;
   productId: string;
   productTitle: string;
+  optionLabel: string | null;
   productImage: string | null;
   unitPriceCents: number;
   quantity: number;
@@ -354,6 +357,7 @@ function formatSellerOrderItem(item: SellerOrderItemListRecord) {
     id: item.id,
     productId: item.productId,
     productTitle: item.productTitle,
+    optionLabel: item.optionLabel,
     productImage: item.productImage,
     unitPriceCents: item.unitPriceCents,
     quantity: item.quantity,

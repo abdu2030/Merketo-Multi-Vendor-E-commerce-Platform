@@ -230,6 +230,7 @@ function OrderRow({
             </Link>
             {item.quantity > 1 ? ` × ${item.quantity}` : ""}
           </h2>
+          {item.optionLabel ? <p className="break-words font-semibold">{item.optionLabel}</p> : null}
           <p className="break-words text-sm text-muted">
             {item.order.orderNumber}, {item.buyer.fullName}
           </p>

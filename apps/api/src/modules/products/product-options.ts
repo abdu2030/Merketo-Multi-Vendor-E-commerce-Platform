@@ -21,6 +21,11 @@ export function withChosenVariant<Line extends CartLine>({ product, variant, ...
   };
 }
 
+/** "Test Shoes (Colour: Blue, Size: 42)" */
+export function nameWithOption(title: string, optionLabel?: string | null) {
+  return optionLabel ? `${title} (${optionLabel})` : title;
+}
+
 /** "Colour: Blue, Size: 42" */
 function describeOption(optionNames: string[], optionValues: string[]) {
   return optionNames.map((name, index) => `${name}: ${optionValues[index]}`).join(", ");

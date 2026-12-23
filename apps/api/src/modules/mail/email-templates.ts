@@ -39,6 +39,8 @@ type SellerDecisionEmailInput = {
 type OrderEmailInput = {
   recipientName: string;
   orderNumber: string;
+  /** One line for each thing that was bought, such as "2 × Test Shoes (Size: 42)". */
+  items?: string[];
   itemCount: number;
   totalCents: number;
   currency: string;
@@ -206,6 +208,7 @@ export function renderOrderConfirmationEmail(input: OrderEmailInput): EmailTempl
   const subject = `Order ${input.orderNumber} confirmed`;
   const body = [
     "Your payment was successful and your order is now being prepared.",
+    ...(input.items ?? []),
     `${formatItemCount(input.itemCount)}, ${formatMoney(input.totalCents, input.currency)}`
   ];
 
@@ -227,6 +230,7 @@ export function renderSellerNewOrderEmail(input: SellerNewOrderEmailInput): Emai
   const subject = `New order ${input.orderNumber} for ${input.storeName}`;
   const body = [
     "A customer has paid for items from your store. Review the order and begin fulfillment.",
+    ...(input.items ?? []),
     `${formatItemCount(input.itemCount)}, ${formatMoney(input.totalCents, input.currency)}`
   ];
 

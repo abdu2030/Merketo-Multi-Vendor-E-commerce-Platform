@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { OptionPicker, ProductChoice, ProductPrice } from "@/components/products/product-choice";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
 import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
 import { ProductGrid } from "@/components/shop/product-card";
@@ -11,7 +12,7 @@ import { Card, Star, Truck } from "@/components/ui/icons";
 import { Photo } from "@/components/ui/photo";
 import { ApiError } from "@/lib/api";
 import { getCategories } from "@/lib/categories";
-import { formatMoney, plural } from "@/lib/format";
+import { plural } from "@/lib/format";
 import { getPublicProduct, getPublicProducts } from "@/lib/public-products";
 
 export const dynamic = "force-dynamic";
@@ -44,11 +45,11 @@ export default async function ProductPage({ params }: ProductPageProps) {
     getCategories().catch(() => []),
     getPublicProducts({ storeSlug: product.store.slug, limit: 5 }).catch(() => null)
   ]);
-  const { category, currency, priceCents, store, title } = product;
+  const { category, currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, store, title, variants } = product;
   const mainCategoryId = categories.find(({ id }) => id === category.id)?.parentId;
   const mainCategory = categories.find(({ id }) => id === mainCategoryId) ?? category;
   const photos = product.images.length ? product.images : product.image ? [product.image] : [];
-  const more = sameStall?.items.filter(({ id }) => id !== product.id).slice(0, 4) ?? [];
+  const more = sameStall?.items.filter((other) => other.id !== id).slice(0, 4) ?? [];
   const stallHref = `/products?storeSlug=${store.slug}`;
 
   return (
@@ -93,7 +94,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
             )}
           </div>
 
-          <div>
+          <ProductChoice product={{ currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, variants }}>
             <div className="flex items-center justify-between gap-4">
               <StallName className="font-medium" store={store} />
               <Link className="link whitespace-nowrap text-sm" href={stallHref}>
@@ -102,7 +103,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
             </div>
             <h1 className="mt-4 break-words text-3xl lg:text-5xl">{title}</h1>
             <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-1">
-              <p className="figure text-3xl">{formatMoney(priceCents, currency)}</p>
+              <ProductPrice />
               {product.reviewCount ? (
                 <p className="flex items-center gap-1.5">
                   <Star size={16} />
@@ -115,24 +116,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
             </div>
             <p className="mt-4 whitespace-pre-line break-words text-lg">{product.description}</p>
 
-            {product.variants.length ? (
-              <div className="mt-6">
-                <h2 className="font-sans text-base font-semibold tracking-normal">Comes in</h2>
-                <ul className="mt-2 flex flex-wrap gap-2">
-                  {product.variants.map((variant) => (
-                    <li
-                      className={`rounded border px-3.5 py-2.5 text-sm font-medium ${variant.stockQuantity > 0 ? "border-edge" : "border-dashed border-edge text-muted"}`}
-                      key={variant.id}
-                    >
-                      {variant.optionValues.join(", ")}
-                      {variant.stockQuantity > 0 ? null : ", sold out"}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
-            <ProductPurchaseActions price={formatMoney(priceCents, currency)} productId={product.id} stockQuantity={product.stockQuantity} />
+            <OptionPicker />
+            <ProductPurchaseActions />
 
             <div className="mt-5 grid gap-3 bg-linen px-5 py-[18px]">
               <div className="flex gap-3">
@@ -164,11 +149,11 @@ export default async function ProductPage({ params }: ProductPageProps) {
                 ))}
               </p>
             ) : null}
-          </div>
+          </ProductChoice>
         </div>
 
         <div className="mt-14 scroll-mt-4 border-t border-line pt-10 lg:mt-[72px]" id="reviews">
-          <ProductReviewsPanel productId={product.id} productTitle={title} />
+          <ProductReviewsPanel productId={id} productTitle={title} />
         </div>
 
         {more.length ? (

@@ -244,7 +244,8 @@ function CartLine({
   onRemove: () => void;
   onUpdateQuantity: (quantity: number) => void;
 }) {
-  const { pricing, product, quantity, stock, validation } = item;
+  const { optionLabel, pricing, product, quantity, stock, validation } = item;
+  const name = optionLabel ? `${product.title}, ${optionLabel}` : product.title;
   const mostAllowed = Math.max(1, stock.availableQuantity);
 
   return (
@@ -256,6 +257,7 @@ function CartLine({
         <Link className="inline-block break-words py-0.5 font-medium underline-offset-4 hover:underline" href={`/products/${product.slug}`}>
           {product.title}
         </Link>
+        {optionLabel ? <p className="break-words text-sm text-muted">{optionLabel}</p> : null}
         {quantity > 1 ? <p className="text-sm text-muted">{formatMoney(pricing.unitPriceCents, pricing.currency)} each</p> : null}
         {validation.issues.map((issue) => (
           <p className="mt-1 text-sm font-semibold text-tomato" key={issue.code}>
@@ -266,7 +268,7 @@ function CartLine({
           <div className="flex items-center gap-5">
             <div className="flex h-11 items-center rounded border border-edge font-semibold sm:h-[38px]">
               <button
-                aria-label={`One fewer ${product.title}`}
+                aria-label={`One fewer ${name}`}
                 className="grid h-full w-10 place-items-center text-lg hover:bg-linen disabled:cursor-not-allowed disabled:text-edge"
                 disabled={isPending || quantity <= 1}
                 onClick={() => onUpdateQuantity(quantity - 1)}
@@ -278,7 +280,7 @@ function CartLine({
                 {quantity}
               </span>
               <button
-                aria-label={`One more ${product.title}`}
+                aria-label={`One more ${name}`}
                 className="grid h-full w-10 place-items-center text-lg hover:bg-linen disabled:cursor-not-allowed disabled:text-edge"
                 disabled={isPending || quantity >= mostAllowed}
                 onClick={() => onUpdateQuantity(quantity + 1)}
@@ -288,7 +290,7 @@ function CartLine({
               </button>
             </div>
             <button className="link py-2 text-sm" disabled={isPending} onClick={onRemove} type="button">
-              Remove<span className="sr-only"> {product.title}</span>
+              Remove<span className="sr-only"> {name}</span>
             </button>
           </div>
           <p className="font-semibold">{formatMoney(pricing.lineTotalCents, pricing.currency)}</p>

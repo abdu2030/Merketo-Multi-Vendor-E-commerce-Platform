@@ -126,7 +126,7 @@ describe("SellerOrdersService", () => {
         kind: "shipping-update",
         to: "buyer@example.com",
         orderNumber: "ORD-TEST",
-        productTitle: "Seller Product",
+        productTitle: "Seller Product (Size: 42)",
         status: OrderStatus.SHIPPED,
         trackingNumber: "TRACK123"
       })
@@ -147,6 +147,7 @@ function buildSellerOrderItem({
     id,
     productId: "product_1",
     productTitle: "Seller Product",
+    optionLabel: "Size: 42",
     productImage: "https://example.com/product.jpg",
     unitPriceCents: 2500,
     quantity: 1,

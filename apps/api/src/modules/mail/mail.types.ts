@@ -35,6 +35,8 @@ export type QueuedEmailJob = EmailRecipient & (
       kind: "order-confirmation";
       orderId: string;
       orderNumber: string;
+      /** Missing from emails that were already waiting when this was added. */
+      items?: string[];
       itemCount: number;
       totalCents: number;
       currency: string;
@@ -44,6 +46,7 @@ export type QueuedEmailJob = EmailRecipient & (
       orderId: string;
       orderNumber: string;
       storeName: string;
+      items?: string[];
       itemCount: number;
       totalCents: number;
       currency: string;

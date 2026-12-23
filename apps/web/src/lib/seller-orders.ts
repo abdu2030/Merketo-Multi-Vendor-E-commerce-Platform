@@ -6,6 +6,8 @@ export type SellerOrderItem = {
   id: string;
   productId: string;
   productTitle: string;
+  /** What the buyer chose, such as "Colour: Blue, Size: 42". */
+  optionLabel: string | null;
   productImage: string | null;
   unitPriceCents: number;
   quantity: number;
