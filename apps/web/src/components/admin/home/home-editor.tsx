@@ -2,14 +2,19 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { CollectionFields, moveUp } from "@/components/admin/home/collection-fields";
 import { SceneFields } from "@/components/admin/home/scene-fields";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Loading, Notice, PageHead } from "@/components/ui/states";
 import {
+  ChosenProduct,
   HomeCollectionContent,
   HomeContent,
   HomeEditorData,
+  MOST_COLLECTIONS,
+  MOST_STALLS,
   discardHomeDraft,
   findHomeProblem,
   getHomeEditor,
@@ -21,11 +26,14 @@ import { formatDate, messageFrom } from "@/lib/format";
 /** Collections have no address until they are saved, so each one gets a key for as long as the editor is open. */
 type Form = Omit<HomeContent, "collections"> & { collections: (HomeCollectionContent & { key: string })[] };
 
+const stallNames = ["First stall", "Second stall", "Third stall"];
+
 export function HomeEditor() {
   const router = useRouter();
   const token = useAuth().accessToken ?? "";
   const [saved, setSaved] = useState<HomeEditorData | null>(null);
   const [form, setForm] = useState<Form | null>(null);
+  const [products, setProducts] = useState(new Map<string, ChosenProduct>());
   const [photos, setPhotos] = useState<HomeEditorData["photos"]>([]);
   const [isBusy, setIsBusy] = useState(false);
   const [isDiscarding, setIsDiscarding] = useState(false);
@@ -39,6 +47,7 @@ export function HomeEditor() {
 
     setSaved(data);
     setPhotos(data.photos);
+    setProducts((current) => new Map([...current, ...data.products.map((product) => [product.id, product] as const)]));
     setForm((current) => (sent && current !== sent ? current : fresh));
   }, []);
 
@@ -115,6 +124,8 @@ export function HomeEditor() {
     return photo;
   }
 
+  const addProduct = (product: ChosenProduct) => setProducts((current) => new Map(current).set(product.id, product));
+
   if (!form || !saved) {
     return (
       <>
@@ -133,7 +144,7 @@ export function HomeEditor() {
     );
   }
 
-  const { scene } = form;
+  const { collections, scene, storeIds } = form;
 
   return (
     <>
@@ -154,7 +165,76 @@ export function HomeEditor() {
 
       <section className="mt-10">
         <h2 className="text-3xl">Main photo</h2>
-        <SceneFields onChange={(next) => change((current) => ({ scene: { ...current.scene, ...next } }))} onUpload={upload} photos={photos} scene={scene} />
+        <SceneFields onAddProduct={addProduct} onChange={(next) => change((current) => ({ scene: { ...current.scene, ...next } }))} onUpload={upload} photos={photos} products={products} scene={scene} />
+      </section>
+
+      <section className="mt-14 border-t border-line pt-10">
+        <h2 className="text-3xl">Stalls</h2>
+        <p className="mt-2 max-w-2xl text-muted">
+          These appear as “This week’s stalls”. If you choose fewer than three, the newest stalls fill the gaps. If you choose none, the
+          shop shows stalls that added something new. Stalls with three or more products look best.
+        </p>
+        <div className="mt-5 grid gap-5 sm:grid-cols-3">
+          {stallNames.slice(0, Math.min(MOST_STALLS, storeIds.length + 1)).map((label, index) => (
+            <Field key={label} label={label}>
+              <select
+                className="field"
+                onChange={({ target: { value } }) =>
+                  change(() => ({ storeIds: value ? Object.assign([...storeIds], { [index]: value }) : storeIds.filter((_, position) => position !== index) }))
+                }
+                value={storeIds[index] ?? ""}
+              >
+                <option value="">No choice</option>
+                {storeIds[index] && !saved.stalls.some(({ id }) => id === storeIds[index]) ? (
+                  <option value={storeIds[index]}>A stall with nothing on sale</option>
+                ) : null}
+                {saved.stalls.map(({ id, name }) => (
+                  <option disabled={storeIds.includes(id) && storeIds[index] !== id} key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ))}
+        </div>
+      </section>
+
+      <section className="mt-14 border-t border-line pt-10">
+        <h2 className="text-3xl">Collections</h2>
+        <p className="mt-2 max-w-2xl text-muted">
+          Your own lists, such as gifts or things for the garden. Each one gets its own page. Until you add one, the shop shows “Good
+          gifts under $50”.
+        </p>
+        <ul className="mt-6">
+          {collections.map(({ key, ...collection }, index) => (
+            <CollectionFields
+              collection={collection}
+              key={key}
+              onAddProduct={addProduct}
+              onChange={(next) =>
+                change((current) => ({ collections: current.collections.map((other) => (other.key === key ? { ...other, ...next } : other)) }))
+              }
+              onMoveUp={index ? () => change(() => ({ collections: moveUp(collections, index) })) : undefined}
+              onRemove={() => change(() => ({ collections: collections.filter((other) => other.key !== key) }))}
+              onUpload={upload}
+              photos={photos}
+              products={products}
+            />
+          ))}
+        </ul>
+        {collections.length < MOST_COLLECTIONS ? (
+          <button
+            className="btn btn-outline btn-small"
+            onClick={() =>
+              change(() => ({ collections: [...collections, { key: crypto.randomUUID(), photoId: null, photoAlt: "", title: "", text: "", productIds: [] }] }))
+            }
+            type="button"
+          >
+            Add a collection
+          </button>
+        ) : (
+          <p className="text-sm text-muted">Four is the most the home page can show.</p>
+        )}
       </section>
 
       {/* Stays on screen, because the page is long. */}
