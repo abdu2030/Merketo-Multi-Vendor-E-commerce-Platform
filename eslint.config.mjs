@@ -41,5 +41,12 @@ export default [
         }
       ]
     }
+  },
+  {
+    files: ["apps/web/src/**/*.{ts,tsx}"],
+    ignores: ["apps/web/src/components/ui/link.tsx"],
+    rules: {
+      "no-restricted-imports": ["error", { name: "next/link", message: "Use @/components/ui/link, which doesn't ask the API about every link on the screen." }]
+    }
   }
 ];

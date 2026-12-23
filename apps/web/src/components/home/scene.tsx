@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { Photo } from "@/components/ui/photo";
 import { formatMoney } from "@/lib/format";

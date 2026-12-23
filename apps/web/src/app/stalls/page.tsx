@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { PageLinks } from "@/components/shop/page-links";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { StallGrid } from "@/components/shop/stall-card";

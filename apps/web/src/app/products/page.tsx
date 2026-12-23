@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { redirect } from "next/navigation";
 import { ColourDot, FilterChoices } from "@/components/shop/filter-choices";
 import { FilterPanel, SortSelect } from "@/components/shop/filter-panel";

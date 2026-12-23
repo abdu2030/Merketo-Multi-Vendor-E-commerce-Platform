@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { SaveButton } from "@/components/saved/save-button";
 import { StallName } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";

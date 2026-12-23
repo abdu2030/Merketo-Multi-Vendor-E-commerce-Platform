@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountCard, AccountText } from "@/components/auth/account-card";
 import { useAuth } from "@/components/auth/auth-provider";

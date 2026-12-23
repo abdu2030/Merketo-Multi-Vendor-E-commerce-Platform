@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { CollectionPanel } from "@/components/home/collection";
 import { Scene, SceneProducts } from "@/components/home/scene";
 import { ProductGrid } from "@/components/shop/product-card";

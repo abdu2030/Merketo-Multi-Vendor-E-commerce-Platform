@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useAdmin } from "@/components/admin/admin-shell";
 import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
 import { AdminDashboardStats } from "@/lib/admin-dashboard";

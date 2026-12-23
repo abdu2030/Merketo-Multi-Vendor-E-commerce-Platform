@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ShopFrame } from "@/components/shop/shop-frame";
 
 export default function ErrorPage({ reset }: { reset: () => void }) {
