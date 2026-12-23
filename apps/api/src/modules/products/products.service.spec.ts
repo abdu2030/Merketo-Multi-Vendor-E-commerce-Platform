@@ -195,6 +195,29 @@ describe("ProductsService", () => {
     });
   });
 
+  it("filters by options as sellers spell them, and needs one option to be all of it", async () => {
+    const prisma = {
+      product: { count: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ spelling: "Blue" }, { spelling: "BLUE" }, { spelling: "m" }]),
+      $transaction: jest.fn().mockResolvedValue([0, []])
+    };
+    const service = new ProductsService(prisma as never);
+    const whereFor = async (query: object) => {
+      await service.getAll({ sort: "newest", page: 1, limit: 12, ...query });
+      return prisma.product.count.mock.lastCall[0].where;
+    };
+
+    const where = await whereFor({ colours: ["blue"], sizes: ["M"], stalls: ["ada", "bea"], inStock: true });
+    expect(where.variants).toEqual({
+      some: { AND: [{ optionValues: { hasSome: ["Blue", "BLUE"] } }, { optionValues: { hasSome: ["m"] } }], stockQuantity: { gt: 0 } }
+    });
+    expect(where.store.AND).toEqual({ slug: { in: ["ada", "bea"] } });
+
+    // A colour nobody sells finds nothing, instead of everything.
+    expect((await whereFor({ colours: ["Purple"] })).variants).toEqual({ some: { AND: [{ optionValues: { hasSome: [] } }] } });
+    expect(await whereFor({})).not.toHaveProperty("variants");
+  });
+
   describe("suggesting", () => {
     function setUp(titles: string[]) {
       const matches = (where: { AND?: { AND: { OR: { title?: { contains: string } }[] }[] }[] }) =>

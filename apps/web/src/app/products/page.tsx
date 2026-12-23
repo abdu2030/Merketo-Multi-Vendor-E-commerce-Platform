@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ColourDot, FilterChoices } from "@/components/shop/filter-choices";
 import { FilterPanel, SortSelect } from "@/components/shop/filter-panel";
 import { ProductGrid } from "@/components/shop/product-card";
 import { ShopFrame } from "@/components/shop/shop-frame";
@@ -34,6 +35,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const minPrice = read(params.minPrice);
   const maxPrice = read(params.maxPrice);
   const inStock = read(params.inStock) === "true";
+  const stalls = readAll(params.stall);
+  const colours = readAll(params.colour);
+  const sizes = readAll(params.size);
   const sortOptions = search ? [bestMatch, ...usualSortOptions] : usualSortOptions;
   const sort = sortOptions.some(({ value }) => value === read(params.sort)) ? read(params.sort) : sortOptions[0].value;
 
@@ -45,6 +49,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       minPriceCents: toCents(minPrice),
       maxPriceCents: toCents(maxPrice),
       inStock,
+      stalls,
+      colours,
+      sizes,
+      withChoices: true,
       sort,
       page: Math.max(1, Math.floor(Number(read(params.page))) || 1),
       limit: 12
@@ -57,7 +65,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const mainCategory = category?.parentId ? categories.find(({ id }) => id === category.parentId) : category;
   const correctedSearch = products?.meta.correctedSearch;
   const stallName = storeSlug ? await findStallName(storeSlug, products?.items[0]?.store.name) : "";
+  const choices = products?.choices ?? { stalls: [], colours: [], sizes: [] };
   const filters = [
+    ...stalls.map((slug) => ({ label: choices.stalls.find((stall) => stall.slug === slug)?.name ?? slug, without: [`stall=${slug}`] })),
+    ...colours.map((colour) => ({ label: colour, without: [`colour=${colour}`] })),
+    ...sizes.map((size) => ({ label: `Size ${size}`, without: [`size=${size}`] })),
     minPrice && { label: `From $${minPrice}`, without: ["minPrice"] },
     maxPrice && { label: `Up to $${maxPrice}`, without: ["maxPrice"] },
     inStock && { label: "In stock", without: ["inStock"] },
@@ -94,7 +106,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
 
         <div className="grid gap-6 lg:grid-cols-[230px_1fr] lg:gap-11">
           <FilterPanel count={filters.length}>
-            <form action="/products" id={FILTER_FORM}>
+            {/* A new form for every address, so that removing a filter also unticks its box. */}
+            <form action="/products" id={FILTER_FORM} key={linkWith(params, [])}>
               {(["q", "categorySlug", "storeSlug"] as const).map((name) =>
                 read(params[name]) ? <input key={name} name={name} type="hidden" value={read(params[name])} /> : null
               )}
@@ -106,6 +119,21 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                   <input aria-label="Highest price" className="field h-[42px]" defaultValue={maxPrice} inputMode="decimal" name="maxPrice" placeholder="Up to" />
                 </div>
               </fieldset>
+              {storeSlug || (choices.stalls.length < 2 && !stalls.length) ? null : (
+                <FilterChoices
+                  chosen={stalls}
+                  items={choices.stalls.map(({ name, slug }) => ({ label: name, picture: <Awning color={stallColor(slug)} size="small" />, value: slug }))}
+                  legend="Stall"
+                  name="stall"
+                />
+              )}
+              <FilterChoices
+                chosen={colours}
+                items={choices.colours.map((colour) => ({ label: colour, picture: <ColourDot name={colour} />, value: colour }))}
+                legend="Colour"
+                name="colour"
+              />
+              <FilterChoices asChips chosen={sizes} items={choices.sizes.map((size) => ({ label: size, value: size }))} legend="Size" name="size" />
               <fieldset className="border-t border-line py-5">
                 <legend className="float-left mb-1 w-full font-semibold">Availability</legend>
                 <label className="clear-both flex h-9 w-fit items-center gap-2.5">
@@ -130,7 +158,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
                   <p className="font-semibold">{plural(products.meta.total, "piece")}</p>
                   {filters.map(({ label, without }) => (
-                    <Link className="flex min-h-9 items-center gap-1.5 text-sm" href={linkWith(params, without)} key={label}>
+                    <Link className="flex min-h-9 items-center gap-1.5 text-sm" href={linkWith(params, without)} key={without[0]}>
                       <span className="border-b-[1.5px] border-ink">{label}</span>
                       <Close className="text-muted" size={15} />
                       <span className="sr-only">Remove this filter</span>
@@ -251,7 +279,11 @@ async function findStallName(storeSlug: string, known?: string) {
 }
 
 function read(value: string | string[] | undefined) {
-  return (Array.isArray(value) ? value[0] : value) ?? "";
+  return readAll(value)[0] ?? "";
+}
+
+function readAll(value: string | string[] | undefined) {
+  return [value ?? []].flat().filter(Boolean);
 }
 
 function toCents(value: string) {
@@ -260,13 +292,19 @@ function toCents(value: string) {
   return Number.isFinite(amount) && amount >= 0 ? Math.round(amount * 100) : undefined;
 }
 
-/** The same list with some choices changed. Any change goes back to the first page. */
+/** The same list with some choices changed, such as without "size" or only without "size=42". Any change goes back to the first page. */
 function linkWith(params: Params, without: string[], changes: Record<string, string> = {}) {
   const next = new URLSearchParams();
 
   for (const key of Object.keys(params)) {
-    if (read(params[key]) && !without.includes(key) && (key !== "page" || !without.length)) {
-      next.set(key, read(params[key]));
+    if (without.includes(key) || (key === "page" && without.length)) {
+      continue;
+    }
+
+    for (const value of readAll(params[key])) {
+      if (!without.includes(`${key}=${value}`)) {
+        next.append(key, value);
+      }
     }
   }
 
