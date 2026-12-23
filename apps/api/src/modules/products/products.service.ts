@@ -124,6 +124,7 @@ export class ProductsService {
           name: true,
           slug: true,
           description: true,
+          bannerUrl: true,
           products: { where: buildPublicVisibilityWhere(), orderBy: { createdAt: "desc" }, take: MOST_STALL_PRODUCTS, select: publicProductSelect }
         }
       });
@@ -131,8 +132,9 @@ export class ProductsService {
     const others = chosen.length < count ? await find({ id: { notIn: ids } }, count - chosen.length) : [];
 
     return [...chosen, ...others]
-      .map(({ products, ...stall }) => ({
+      .map(({ bannerUrl, products, ...stall }) => ({
         ...stall,
+        photoUrl: bannerUrl,
         products: products.map((product) => formatPublicProduct(product, product.variants.length > 0))
       }));
   }
@@ -386,18 +388,21 @@ type PublicProductDetail = Prisma.ProductGetPayload<{ select: typeof publicProdu
 
 type Spellings = { colours?: string[]; sizes?: string[] };
 
-function buildPublicVisibilityWhere(): Prisma.ProductWhereInput {
+/** A stall that shoppers can visit. */
+export const openStallWhere = {
+  status: SellerStatus.APPROVED,
+  sellerProfile: {
+    status: SellerStatus.APPROVED
+  }
+} satisfies Prisma.StoreWhereInput;
+
+export function buildPublicVisibilityWhere(): Prisma.ProductWhereInput {
   return {
     status: ProductStatus.APPROVED,
     category: {
       isActive: true
     },
-    store: {
-      status: SellerStatus.APPROVED,
-      sellerProfile: {
-        status: SellerStatus.APPROVED
-      }
-    }
+    store: openStallWhere
   };
 }
 
