@@ -8,6 +8,7 @@ const { PrismaClient } = require("@prisma/client");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
 const { SellerProductsService } = require("../apps/api/dist/modules/seller-products/seller-products.service");
+const { StockAlertsService } = require("../apps/api/dist/modules/stock-alerts/stock-alerts.service");
 const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
@@ -104,6 +105,42 @@ test("a seller can take the options away again", async () => {
   const saved = await sellerProducts.update(sellerId, product.id, { optionNames: [], variants: [], priceCents: 3000, stockQuantity: 7 });
 
   assert.deepEqual([saved.optionNames, saved.variants, saved.priceCents, saved.stockQuantity], [[], [], 3000, 7]);
+});
+
+test("people are emailed once when what they wanted is back, however often they asked", async () => {
+  const email = "waiting-" + randomUUID() + "@example.invalid";
+  const sent = [];
+  const alerts = new StockAlertsService(prisma, { enqueue: async (id, job) => (job.to === email ? sent.push(job) > 0 : false) }, { isConfigured: () => true });
+  const waiting = () => db.stockAlert.count({ where: { email } });
+  const shoe = await createShoe();
+  const plain = await sellerProducts.create(sellerId, { categoryId, title: "Cup " + randomUUID(), description: "A fixture cup without options.", priceCents: 900, stockQuantity: 0 });
+  await db.product.updateMany({ where: { id: { in: [shoe.id, plain.id] } }, data: { status: "APPROVED" } });
+  const [blue42, blue43] = shoe.variants;
+
+  await alerts.ask({ email, productId: shoe.id, variantId: blue43.id });
+  await alerts.ask({ email, productId: shoe.id, variantId: blue43.id });
+  await alerts.ask({ email, productId: plain.id });
+  await alerts.ask({ email, productId: plain.id });
+  await assert.rejects(alerts.ask({ email, productId: shoe.id, variantId: blue42.id }), /back in stock already/);
+  await assert.rejects(alerts.ask({ email, productId: plain.id, variantId: blue43.id }), /not found/);
+  assert.equal(await waiting(), 2);
+
+  // The shoe has other sizes in stock, but not the one that was asked for.
+  await alerts.sendDue();
+  assert.deepEqual(sent, []);
+
+  await sellerProducts.update(sellerId, shoe.id, { optionNames: ["Colour", "Size"], variants: [choice(["Blue", "42"], 4500, 0), choice(["Blue", "43"], 4500, 1)] });
+  await alerts.sendDue();
+  await alerts.sendDue();
+  assert.deepEqual(sent.map(({ productTitle, productSlug }) => [productTitle, productSlug]), [[shoe.title + " (Colour: Blue, Size: 43)", shoe.slug]]);
+
+  // Nothing is sent for something that shoppers can't open.
+  await db.product.update({ where: { id: plain.id }, data: { stockQuantity: 4, status: "ARCHIVED" } });
+  await alerts.sendDue();
+  assert.equal(await waiting(), 1);
+  await db.product.update({ where: { id: plain.id }, data: { status: "APPROVED" } });
+  await alerts.sendDue();
+  assert.deepEqual([sent.length, await waiting()], [2, 0]);
 });
 
 function choice(optionValues, priceCents, stockQuantity) {

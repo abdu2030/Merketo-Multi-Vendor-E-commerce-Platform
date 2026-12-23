@@ -27,6 +27,7 @@ import { SellerOrdersModule } from "./modules/seller-orders/seller-orders.module
 import { SellerProductsModule } from "./modules/seller-products/seller-products.module";
 import { SellerUploadsModule } from "./modules/seller-uploads/seller-uploads.module";
 import { StallsModule } from "./modules/stalls/stalls.module";
+import { StockAlertsModule } from "./modules/stock-alerts/stock-alerts.module";
 import { UsersModule } from "./modules/users/users.module";
 
 const nodeEnv = process.env.NODE_ENV?.trim() || "development";
@@ -62,6 +63,7 @@ const nodeEnv = process.env.NODE_ENV?.trim() || "development";
     HomePageModule,
     StallsModule,
     SavedModule,
+    StockAlertsModule,
     SellerUploadsModule,
     UsersModule
   ],
