@@ -37,6 +37,9 @@ Principles applied:
 | GET | `/orders/:id` | Yes | Any authenticated user | `Order.id + buyerId`; 404 if not owned | Own order detail; processor ref omitted |
 | GET | `/products` | No | Public | Public catalog filters approved data | Public product data |
 | GET | `/products/:slug` | No | Public | Public approved product by slug | Public product detail |
+| GET | `/search/suggestions` | No | Public | Public catalog filters approved data | Public product, stall and category names |
+| GET | `/home` | No | Public | Published home page only; never a draft | Public product and stall data |
+| GET | `/home/collections/:slug` | No | Public | Published collections only; 404 otherwise | Public product data |
 | GET | `/products/:productId/reviews` | No | Public | Product reviews only | Public review data |
 | POST | `/products/:productId/reviews` | Yes | Any authenticated user | Review created with `user.id`; product id from route | Own review content |
 | POST | `/seller-applications` | Yes | Any authenticated user | Application created for `user.id` | Own application data |
@@ -76,6 +79,13 @@ Principles applied:
 | PATCH | `/admin/categories/:id` | Yes | ADMIN | Admin role gate; actor from `user.id` | Updated category |
 | PATCH | `/admin/categories/:id/activate` | Yes | ADMIN | Admin role gate; actor from `user.id` | Updated category |
 | PATCH | `/admin/categories/:id/deactivate` | Yes | ADMIN | Admin role gate; actor from `user.id` | Updated category |
+| GET | `/admin/home` | Yes | ADMIN | Admin role gate | Draft home page, uploaded photos, product and stall names |
+| GET | `/admin/home/preview` | Yes | ADMIN | Admin role gate | Draft home page |
+| GET | `/admin/home/preview/collections/:slug` | Yes | ADMIN | Admin role gate; 404 if missing | Draft collection |
+| PUT | `/admin/home/draft` | Yes | ADMIN | Admin role gate; 409 if someone else changed it first | Draft home page |
+| POST | `/admin/home/draft/discard` | Yes | ADMIN | Admin role gate; 409 if someone else changed it first | Published home page |
+| POST | `/admin/home/publish` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 if someone else changed it first | Published home page |
+| POST | `/admin/home/photos` | Yes | ADMIN | Admin role gate; actor from `user.id`; image files only | Uploaded photo address |
 | GET | `/admin/seller-applications/pending` | Yes | ADMIN | Admin role gate | Pending seller applications |
 | PATCH | `/admin/seller-applications/:id/approve` | Yes | ADMIN | Admin role gate; actor from `user.id` | Reviewed seller application |
 | PATCH | `/admin/seller-applications/:id/reject` | Yes | ADMIN | Admin role gate; actor from `user.id` | Reviewed seller application |

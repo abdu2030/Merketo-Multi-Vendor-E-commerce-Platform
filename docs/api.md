@@ -167,6 +167,8 @@ Errors use:
 | GET | `/products/:slug` | No | Public product detail |
 | GET | `/products?colours=Blue&sizes=42&stalls=fern-clay` | No | Repeat a filter for more than one. `withChoices=true` also lists what there is to choose |
 | GET | `/search/suggestions?q=` | No | Products, stalls and categories for a half-typed search |
+| GET | `/home` | No | The published home page, or null while nothing is published |
+| GET | `/home/collections/:slug` | No | One published collection with all its products |
 
 ## Cart and Checkout
 
@@ -267,6 +269,13 @@ Admin routes require an authenticated `ADMIN` user.
 | PATCH | `/admin/categories/:id` | Update category |
 | PATCH | `/admin/categories/:id/activate` | Activate category |
 | PATCH | `/admin/categories/:id/deactivate` | Deactivate category |
+| GET | `/admin/home` | Draft home page, or the published one when there is no draft |
+| GET | `/admin/home/preview` | The draft as shoppers would see it |
+| GET | `/admin/home/preview/collections/:slug` | One drafted collection |
+| PUT | `/admin/home/draft` | Save the draft |
+| POST | `/admin/home/draft/discard` | Go back to the published page |
+| POST | `/admin/home/publish` | Publish the draft |
+| POST | `/admin/home/photos` | Upload a photo for the home page |
 | GET | `/admin/orders` | Admin order list |
 | GET | `/admin/orders/:id` | Admin order detail |
 | PATCH | `/admin/orders/:id/status` | Update order status |
