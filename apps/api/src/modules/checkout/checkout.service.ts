@@ -109,7 +109,7 @@ export class CheckoutService {
     const session = await this.stripe.checkout.sessions.create({
       mode: "payment",
       client_reference_id: cart.id,
-      customer_email: cart.user.email,
+      customer_email: cart.user?.email,
       line_items: cart.items.map((item) => ({
         quantity: item.quantity,
         price_data: {

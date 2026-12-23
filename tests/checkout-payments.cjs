@@ -57,7 +57,7 @@ test("the order matches what was paid for when the cart changes during payment",
   assert.equal(session.amountCents, 21400);
 
   await setCartQuantity(buyer, planter, 3);
-  await cart.addItem(buyer.id, { productId: vase.id, quantity: 1 });
+  await cart.addItem({ userId: buyer.id }, { productId: vase.id, quantity: 1 });
   await payAndNotify(session);
 
   const [order] = await ordersOf(buyer);
@@ -76,7 +76,7 @@ test("the order still arrives when the cart is emptied during payment", async ()
   const buyer = await createBuyer([[product, 1]]);
   const session = await startCheckout(buyer);
 
-  await cart.clearCart(buyer.id);
+  await cart.clearCart({ userId: buyer.id });
   await payAndNotify(session);
 
   assert.equal((await ordersOf(buyer)).length, 1);
@@ -156,7 +156,7 @@ test("a buyer's own held items stay available to them, and a new checkout replac
   const buyer = await createBuyer([[product, 1]]);
   const first = await startCheckout(buyer);
 
-  const summary = await cart.getCartSummary(buyer.id);
+  const summary = await cart.getCartSummary({ userId: buyer.id });
   assert.equal(summary.totals.hasStockIssues, false);
   await setCartQuantity(buyer, product, 1);
 
@@ -314,9 +314,9 @@ test("each option in the cart is bought at its own price and from its own stock"
   const buyer = await createBuyer([]);
   const [front, red] = await db.productImage.createManyAndReturn({ data: ["front", "red"].map((url, sortOrder) => ({ productId: shoe.id, url, sortOrder })) });
   await db.productVariant.update({ where: { id: shoe.Red }, data: { imageId: red.id } });
-  await cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 });
-  await cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Red, quantity: 1 });
-  const { items, totals } = await cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 });
+  await cart.addItem({ userId: buyer.id }, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 });
+  await cart.addItem({ userId: buyer.id }, { productId: shoe.id, variantId: shoe.Red, quantity: 1 });
+  const { items, totals } = await cart.addItem({ userId: buyer.id }, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 });
   assert.deepEqual(items.map(({ optionLabel, quantity, pricing, stock }) => [optionLabel, quantity, pricing.unitPriceCents, stock.availableQuantity]),
     [["Colour: Blue", 2, 1000, 3], ["Colour: Red", 1, 1500, 2]]);
   assert.deepEqual(items.map(({ product }) => product.image.url), [front.url, red.url]);
@@ -326,7 +326,7 @@ test("each option in the cart is bought at its own price and from its own stock"
   assert.equal(session.amountCents, 3500);
   assert.deepEqual(await stockLeft(shoe), { Blue: 1, Red: 1, total: 2 });
   // The buyer still sees the ones they hold as available, and the others as they are.
-  assert.deepEqual((await cart.getCart(buyer.id)).items.map(({ stock }) => stock.availableQuantity), [3, 2]);
+  assert.deepEqual((await cart.getCart({ userId: buyer.id })).items.map(({ stock }) => stock.availableQuantity), [3, 2]);
   await payAndNotify(session);
 
   const [order] = await ordersOf(buyer);
@@ -340,7 +340,7 @@ test("a buyer has to choose an option that exists and is in stock", async () => 
   const shoe = await createShoe({ Blue: 1, Red: 0 });
   const other = await createShoe({ Blue: 1 });
   const buyer = await createBuyer([]);
-  const add = (variantId) => cart.addItem(buyer.id, { productId: shoe.id, variantId, quantity: 1 });
+  const add = (variantId) => cart.addItem({ userId: buyer.id }, { productId: shoe.id, variantId, quantity: 1 });
 
   await assert.rejects(add(undefined), { status: 400 });
   await assert.rejects(add(other.Blue), { status: 404 });
@@ -354,10 +354,10 @@ test("adding the same thing twice at once makes one line in the cart", async () 
   const shoe = await createShoe({ Blue: 9 });
   const buyer = await createBuyer([]);
 
-  await Promise.all([1, 2, 3].flatMap(() => [cart.addItem(buyer.id, { productId: plain.id, quantity: 1 }),
-    cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 })]));
+  await Promise.all([1, 2, 3].flatMap(() => [cart.addItem({ userId: buyer.id }, { productId: plain.id, quantity: 1 }),
+    cart.addItem({ userId: buyer.id }, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 })]));
 
-  assert.deepEqual((await cart.getCart(buyer.id)).items.map(({ quantity }) => quantity), [3, 3]);
+  assert.deepEqual((await cart.getCart({ userId: buyer.id })).items.map(({ quantity }) => quantity), [3, 3]);
 });
 
 test("only one of two simultaneous checkouts gets the last of an option", async () => {
@@ -403,9 +403,9 @@ test("an option removed during payment is still delivered, and one in a cart has
   assert.deepEqual([order.items[0].optionLabel, order.items[0].variantId], ["Colour: Red", null]);
   assert.equal(await db.cartItem.count({ where: { cart: { userId: paying.id } } }), 0);
   assert.deepEqual(await stockLeft(shoe), { Blue: 2, total: 2 });
-  const { items: [line] } = await cart.getCart(looking.id);
+  const { items: [line] } = await cart.getCart({ userId: looking.id });
   assert.deepEqual(line.validation.issues.map(({ code }) => code), ["OPTION_UNAVAILABLE"]);
-  await assert.rejects(cart.updateItem(looking.id, line.id, { quantity: 2 }), { status: 409 });
+  await assert.rejects(cart.updateItem({ userId: looking.id }, line.id, { quantity: 2 }), { status: 409 });
   await assert.rejects(startCheckout(looking), { status: 409 });
 });
 
@@ -435,6 +435,30 @@ test("only the buyer can see how their checkout ended", async () => {
   assert.deepEqual(await checkout.getCheckoutStatus(buyer.id, session.sessionId),
     { status: "ordered", order: { id: order.id, orderNumber: order.orderNumber } });
   await assert.rejects(checkout.getCheckoutStatus(stranger.id, session.sessionId), { status: 404 });
+});
+
+test("a visitor's cart opens only with its own key", async () => {
+  const [mug, vase] = [await createProduct({ stock: 5 }), await createProduct({ stock: 5 })];
+  const visitor = await addAsVisitor([mug, 2]);
+  const other = await addAsVisitor([vase, 1]);
+  await cart.addItem(visitor, { productId: vase.id, quantity: 1 });
+
+  const { items: [line], ...mine } = await cart.getCartSummary(visitor);
+  assert.equal(mine.totals.totalQuantity, 3);
+  assert.equal(mine.visitorKey, undefined);
+  assert.deepEqual(quantities((await db.cart.findUnique({ where: { id: mine.id }, include: { items: true } })).items), { [mug.id]: 2, [vase.id]: 1 });
+  // The key itself is not in the database.
+  assert.equal(await db.cart.count({ where: { visitorKeyHash: visitor.visitorKey } }), 0);
+
+  for (const stranger of [other, { visitorKey: null }, { visitorKey: "x".repeat(43) }, { userId: (await createBuyer([])).id }]) {
+    assert.ok(!(await cart.getCart(stranger)).items.some(({ product }) => product.id === mug.id));
+    await assert.rejects(cart.updateItem(stranger, line.id, { quantity: 1 }), { status: 404 });
+    await assert.rejects(cart.removeItem(stranger, line.id), { status: 404 });
+  }
+
+  assert.equal((await cart.updateItem(visitor, line.id, { quantity: 1 })).totals.totalQuantity, 2);
+  assert.equal((await cart.removeItem(visitor, line.id)).totals.totalQuantity, 1);
+  assert.equal((await cart.clearCart(visitor)).totals.totalQuantity, 0);
 });
 
 function createStripe() {
@@ -515,6 +539,10 @@ async function createBuyer(lines) {
   return { id: user.id, email, addressId: address.id, cartId };
 }
 
+async function addAsVisitor([product, quantity]) {
+  return { visitorKey: (await cart.addItem({ visitorKey: null }, { productId: product.id, quantity })).visitorKey };
+}
+
 const startCheckout = (buyer) => checkout.createCheckoutSession(buyer.id, buyer.addressId);
 
 // Before this change, a payment row held no items and no stock was taken.
@@ -527,7 +555,7 @@ async function startOldCheckout(buyer, amountCents) {
 
 async function setCartQuantity(buyer, product, quantity) {
   const item = await db.cartItem.findFirstOrThrow({ where: { productId: product.id, cart: { userId: buyer.id } } });
-  await cart.updateItem(buyer.id, item.id, { quantity });
+  await cart.updateItem({ userId: buyer.id }, item.id, { quantity });
 }
 
 function notify(type, sessionId, id = "evt_" + randomUUID()) {

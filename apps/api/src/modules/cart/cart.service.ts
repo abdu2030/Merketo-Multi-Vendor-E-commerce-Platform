@@ -4,6 +4,7 @@ import { readCheckoutSnapshot } from "../checkout/checkout-purchase";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
 import { CartCacheService } from "./cart-cache.service";
+import { CartOwner, createCartKey, hashCartKey } from "./cart-owner";
 import { AddCartItemDto } from "./dto/add-cart-item.dto";
 import { UpdateCartItemDto } from "./dto/update-cart-item.dto";
 
@@ -14,21 +15,25 @@ export class CartService {
     private readonly cache: CartCacheService
   ) {}
 
-  async getCart(userId: string) {
-    const cart = await this.getOrCreateActiveCart(userId);
+  async getCart(owner: CartOwner) {
+    const cart = await this.findCart(owner);
 
-    return this.findCartById(cart.id);
+    return cart ? this.findCartById(cart.id) : formatCart(noCartYet());
   }
 
-  async getCartSummary(userId: string) {
+  async getCartSummary(owner: CartOwner) {
+    if (!("userId" in owner)) {
+      return this.getCart(owner);
+    }
+
+    const { userId } = owner;
     const cachedSummary = await this.cache.getSummary<FormattedCart>(userId);
 
     if (cachedSummary) {
       return cachedSummary;
     }
 
-    const cart = await this.getOrCreateActiveCart(userId);
-    const summary = await this.findCartById(cart.id);
+    const summary = await this.getCart(owner);
 
     await Promise.all([
       this.cache.setSummary(userId, summary),
@@ -38,27 +43,32 @@ export class CartService {
     return summary;
   }
 
-  async getCartCount(userId: string) {
-    const cachedCount = await this.cache.getCount(userId);
+  async getCartCount(owner: CartOwner) {
+    const userId = "userId" in owner ? owner.userId : null;
+    const cachedCount = userId && (await this.cache.getCount(userId));
 
-    if (cachedCount !== null) {
+    if (typeof cachedCount === "number") {
       return { totalQuantity: cachedCount };
     }
 
-    const cart = await this.getOrCreateActiveCart(userId);
-    const count = await this.calculateCartCount(cart.id);
+    const cart = await this.findCart(owner);
+    const count = cart ? await this.calculateCartCount(cart.id) : 0;
 
-    await this.cache.setCount(userId, count);
+    if (userId) {
+      await this.cache.setCount(userId, count);
+    }
 
     return { totalQuantity: count };
   }
 
-  async addItem(userId: string, dto: AddCartItemDto) {
-    const held = await this.getHeldQuantities(userId);
-    const [cart, { product, variantId }] = await Promise.all([
-      this.getOrCreateActiveCart(userId),
-      this.findPurchasableProduct(dto, held)
-    ]);
+  /** A visitor without a cart gets one here, together with the key that opens it. We show that key only once. */
+  async addItem(owner: CartOwner, dto: AddCartItemDto) {
+    const ownCart = await this.findCart(owner);
+    const { product, variantId } = await this.findPurchasableProduct(dto, await this.getHeldQuantities(ownCart));
+    assertStockAvailable(product.stockQuantity, dto.quantity);
+
+    const visitorKey = ownCart ? undefined : createCartKey();
+    const cart = ownCart ?? (await this.createVisitorCart(visitorKey!));
 
     await this.prisma.$transaction(async (tx) => {
       // This makes others wait their turn, so adding a thing twice at once can't make two lines of it.
@@ -79,16 +89,16 @@ export class CartService {
       }
     });
 
-    await this.cache.invalidate(userId);
+    await this.forgetCached(cart);
 
-    return this.findCartById(cart.id);
+    return { ...(await this.findCartById(cart.id)), visitorKey };
   }
 
-  async updateItem(userId: string, itemId: string, dto: UpdateCartItemDto) {
-    const cart = await this.getActiveCartOrThrow(userId);
+  async updateItem(owner: CartOwner, itemId: string, dto: UpdateCartItemDto) {
+    const cart = await this.getActiveCartOrThrow(owner);
     const [item, held] = await Promise.all([
       this.findOwnedCartItem(cart.id, itemId),
-      this.getHeldQuantities(userId)
+      this.getHeldQuantities(cart)
     ]);
     const { needsChoice, product } = withHeldStock(withChosenVariant(item), held);
 
@@ -103,13 +113,13 @@ export class CartService {
       where: { id: item.id },
       data: { quantity: dto.quantity }
     });
-    await this.cache.invalidate(userId);
+    await this.forgetCached(cart);
 
     return this.findCartById(cart.id);
   }
 
-  async removeItem(userId: string, itemId: string) {
-    const cart = await this.getActiveCartOrThrow(userId);
+  async removeItem(owner: CartOwner, itemId: string) {
+    const cart = await this.getActiveCartOrThrow(owner);
     const result = await this.prisma.cartItem.deleteMany({
       where: {
         id: itemId,
@@ -121,45 +131,57 @@ export class CartService {
       throw new NotFoundException("Cart item was not found.");
     }
 
-    await this.cache.invalidate(userId);
+    await this.forgetCached(cart);
 
     return this.findCartById(cart.id);
   }
 
-  async clearCart(userId: string) {
-    const cart = await this.getActiveCartOrThrow(userId);
+  async clearCart(owner: CartOwner) {
+    const cart = await this.getActiveCartOrThrow(owner);
 
     await this.prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
-    await this.cache.invalidate(userId);
+    await this.forgetCached(cart);
 
     return this.findCartById(cart.id);
   }
 
-  private getOrCreateActiveCart(userId: string) {
-    return this.prisma.cart.upsert({
-      where: { userId },
-      create: {
-        userId,
-        status: CartStatus.ACTIVE
-      },
-      update: {
-        status: CartStatus.ACTIVE
-      },
-      select: { id: true }
-    });
+  /** An account always has a cart. Visitors have none until they add something, so that looking around stores nothing. */
+  private async findCart(owner: CartOwner): Promise<CartRef | null> {
+    if ("userId" in owner) {
+      return this.prisma.cart.upsert({
+        where: { userId: owner.userId },
+        create: { userId: owner.userId, status: CartStatus.ACTIVE },
+        update: { status: CartStatus.ACTIVE },
+        select: cartRefSelect
+      });
+    }
+
+    return owner.visitorKey
+      ? this.prisma.cart.findUnique({ where: { visitorKeyHash: hashCartKey(owner.visitorKey) }, select: cartRefSelect })
+      : null;
   }
 
-  private async getActiveCartOrThrow(userId: string) {
-    const cart = await this.prisma.cart.findUnique({
-      where: { userId },
-      select: { id: true, status: true }
-    });
+  private createVisitorCart(key: string): Promise<CartRef> {
+    return this.prisma.cart.create({ data: { visitorKeyHash: hashCartKey(key) }, select: cartRefSelect });
+  }
 
-    if (!cart || cart.status !== CartStatus.ACTIVE) {
+  private async getActiveCartOrThrow(owner: CartOwner) {
+    const cart = "userId" in owner
+      ? await this.prisma.cart.findUnique({ where: { userId: owner.userId, status: CartStatus.ACTIVE }, select: cartRefSelect })
+      : await this.findCart(owner);
+
+    if (!cart) {
       throw new NotFoundException("Active cart was not found.");
     }
 
     return cart;
+  }
+
+  /** Only accounts' carts are cached. */
+  private async forgetCached({ userId }: CartRef) {
+    if (userId) {
+      await this.cache.invalidate(userId);
+    }
   }
 
   private calculateCartCount(cartId: string) {
@@ -175,12 +197,17 @@ export class CartService {
    * Starting a checkout takes its items out of stock. For the buyer who holds them they are still
    * available, so a buyer who comes back from the payment page doesn't find their own cart sold out.
    */
-  private async getHeldQuantities(userId: string) {
+  private async getHeldQuantities(cart: CartRef | null) {
+    const held: HeldQuantities = new Map();
+
+    if (!cart?.userId) {
+      return held;
+    }
+
     const payments = await this.prisma.payment.findMany({
-      where: { buyerId: userId, orderId: null, holdStatus: StockHoldStatus.HELD },
+      where: { buyerId: cart.userId, orderId: null, holdStatus: StockHoldStatus.HELD },
       select: { checkoutSnapshot: true }
     });
-    const held: HeldQuantities = new Map();
 
     for (const payment of payments) {
       for (const item of readCheckoutSnapshot(payment.checkoutSnapshot)?.items ?? []) {
@@ -279,7 +306,7 @@ export class CartService {
       where: { id: cartId },
       select: cartSelect
     });
-    const held = await this.getHeldQuantities(cart.userId);
+    const held = await this.getHeldQuantities(cart);
 
     return formatCart({
       ...cart,
@@ -288,9 +315,10 @@ export class CartService {
   }
 }
 
+const cartRefSelect = { id: true, userId: true } as const;
+
 const cartSelect = {
-  id: true,
-  userId: true,
+  ...cartRefSelect,
   status: true,
   createdAt: true,
   updatedAt: true,
@@ -349,9 +377,11 @@ const cartSelect = {
   }
 } as const;
 
+type CartRef = { id: string; userId: string | null };
+
 type SelectedCart = {
-  id: string;
-  userId: string;
+  id: string | null;
+  userId: string | null;
   status: CartStatus;
   createdAt: Date;
   updatedAt: Date;
@@ -387,6 +417,12 @@ type SelectedCart = {
 /** How many the buyer already holds of each variant, or of each product without options. */
 type HeldQuantities = Map<string, number>;
 type FormattedCart = ReturnType<typeof formatCart>;
+
+function noCartYet(): SelectedCart {
+  const now = new Date();
+
+  return { id: null, userId: null, status: CartStatus.ACTIVE, createdAt: now, updatedAt: now, items: [] };
+}
 
 function formatCart(cart: SelectedCart) {
   const recalculatedAt = new Date();
