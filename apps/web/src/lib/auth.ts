@@ -49,16 +49,16 @@ export function refreshSession() {
   });
 }
 
-const RENEWAL_PAUSES_MS = [1000, 4000];
+const RETRY_PAUSES_MS = [1000, 4000];
 const LONGEST_PAUSE_MS = 10_000;
 
-/** Renews the session, trying again for a few seconds if the API can’t say whether it is still valid. */
-export async function restoreSession(signal: AbortSignal) {
+/** Renews or ends the session, trying again for a few seconds if the API doesn’t give a clear answer. */
+export async function requestWithRetries<T>(request: () => Promise<T>, signal: AbortSignal) {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await refreshSession();
+      return await request();
     } catch (error) {
-      const pause = RENEWAL_PAUSES_MS[attempt];
+      const pause = RETRY_PAUSES_MS[attempt];
       const requested = error instanceof ApiError ? error.retryAfterMs : 0;
 
       if (pause === undefined || requested > LONGEST_PAUSE_MS || isSessionRejected(error)) {
