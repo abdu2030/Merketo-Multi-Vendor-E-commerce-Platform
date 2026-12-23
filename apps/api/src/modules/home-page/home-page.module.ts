@@ -11,6 +11,7 @@ import { HomePageService } from "./home-page.service";
 @Module({
   imports: [PrismaModule, ProductsModule, CloudinaryModule, AuditLogsModule],
   controllers: [HomePageController, AdminHomePageController],
-  providers: [HomePageService, AdminHomePageService]
+  providers: [HomePageService, AdminHomePageService],
+  exports: [HomePageService]
 })
 export class HomePageModule {}
