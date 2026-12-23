@@ -1,0 +1,21 @@
+/** Where signing in can bring someone back to. A fixed list, so that a link can't send them anywhere else. */
+const places = { cart: "/cart", checkout: "/checkout" };
+
+export type Place = keyof typeof places;
+
+/** Reads what a sign-in page was opened with, as in /login?to=checkout. */
+export function readPlace(value: unknown) {
+  return typeof value === "string" && Object.hasOwn(places, value) ? (value as Place) : undefined;
+}
+
+export function pathAfterSignIn(place?: Place) {
+  return place ? places[place] : "/dashboard";
+}
+
+export function signInPath(place?: Place) {
+  return place ? `/login?to=${place}` : "/login";
+}
+
+export function registerPath(place?: Place) {
+  return place ? `/register?to=${place}` : "/register";
+}

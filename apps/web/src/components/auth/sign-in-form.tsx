@@ -7,9 +7,10 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { SignInFrame } from "@/components/auth/sign-in-frame";
 import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
+import { pathAfterSignIn, registerPath, type Place } from "@/lib/after-sign-in";
 import { messageFrom } from "@/lib/format";
 
-export function SignInForm() {
+export function SignInForm({ backTo }: { backTo?: Place }) {
   const router = useRouter();
   const { hasSessionEnded, isLoading, signIn } = useAuth();
   const [email, setEmail] = useState("");
@@ -32,7 +33,7 @@ export function SignInForm() {
 
     try {
       await signIn({ email: email.trim(), password, ...(needsOtp && { otp }) });
-      router.replace("/dashboard");
+      router.replace(pathAfterSignIn(backTo));
     } catch (caughtError) {
       if (caughtError instanceof Error && caughtError.message === "An administrator authenticator code is required.") {
         setNeedsOtp(true);
@@ -50,7 +51,7 @@ export function SignInForm() {
       <h1 className="text-5xl">Welcome back</h1>
       <p className="mt-3">
         New here?{" "}
-        <Link className="link" href="/register">
+        <Link className="link" href={registerPath(backTo)}>
           Create an account
         </Link>
       </p>
