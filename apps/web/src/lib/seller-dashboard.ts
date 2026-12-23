@@ -11,6 +11,8 @@ export type SellerStore = {
   description: string;
   logoUrl?: string | null;
   bannerUrl?: string | null;
+  deliveryNote: string | null;
+  returnsNote: string | null;
   status: StoreStatus;
   createdAt: string;
   updatedAt: string;
@@ -40,8 +42,11 @@ export type SellerStoreSettings = {
 export type StoreSettingsInput = {
   name?: string;
   description?: string;
-  phone?: string;
-  bio?: string;
+  /** For this and everything below, null takes away what was there. */
+  phone?: string | null;
+  bio?: string | null;
+  deliveryNote?: string | null;
+  returnsNote?: string | null;
 };
 
 export function getSellerDashboard(accessToken: string) {
@@ -61,5 +66,13 @@ export function updateStoreSettings(input: StoreSettingsInput, accessToken: stri
     method: "PATCH",
     token: accessToken,
     body: JSON.stringify(input)
+  });
+}
+
+export function uploadStallPhoto(file: string, accessToken: string) {
+  return apiRequest<{ store: { bannerUrl: string } }>("/seller/uploads/store/banner", {
+    method: "POST",
+    token: accessToken,
+    body: JSON.stringify({ file })
   });
 }

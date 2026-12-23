@@ -101,11 +101,11 @@ test("a long form keeps what was typed, and saves it", async ({ page }) => {
   const session = await signIn(page, "seller");
   await page.goto("/dashboard/seller/settings");
   await page.getByLabel("What you sell").fill("Mugs for people who take their time.");
-  await page.getByLabel("About you (optional)").fill("Written over twenty slow minutes.");
+  await page.getByLabel(/^Your story/).fill("Written over twenty slow minutes.");
   await session.expire();
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Saved. Shoppers see your changes right away.")).toBeVisible();
-  await expect(page.getByLabel("About you (optional)")).toHaveValue("Written over twenty slow minutes.");
+  await expect(page.getByLabel(/^Your story/)).toHaveValue("Written over twenty slow minutes.");
   // Loading the settings again would have replaced anything typed since.
   expect(session.count("GET /seller/store/settings")).toBe(0);
   expect(session.count(RENEW)).toBe(1);
@@ -115,16 +115,16 @@ test("a long form keeps what was typed, and saves it", async ({ page }) => {
 test("an outage during a renewal keeps the form, and signs nobody out", async ({ page }) => {
   const session = await signIn(page, "seller");
   await page.goto("/dashboard/seller/settings");
-  await page.getByLabel("About you (optional)").fill("Typed during an outage.");
+  await page.getByLabel(/^Your story/).fill("Typed during an outage.");
   await session.expire();
   await page.route(api + "/auth/refresh", (route) => route.abort());
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("The marketplace isn’t answering. Wait a minute, then try again.")).toBeVisible();
-  await expect(page.getByLabel("About you (optional)")).toHaveValue("Typed during an outage.");
+  await expect(page.getByLabel(/^Your story/)).toHaveValue("Typed during an outage.");
   await page.unroute(api + "/auth/refresh");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Saved. Shoppers see your changes right away.")).toBeVisible();
-  await expect(page.getByLabel("About you (optional)")).toHaveValue("Typed during an outage.");
+  await expect(page.getByLabel(/^Your story/)).toHaveValue("Typed during an outage.");
 });
 
 test("a sign-in that has really ended asks the person to sign in again", async ({ page }) => {

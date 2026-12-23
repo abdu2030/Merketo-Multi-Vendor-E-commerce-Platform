@@ -5,7 +5,9 @@ import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
+import { StallPhotoField } from "@/components/sellers/stall-photo-field";
 import { Loading, Notice, PageHead } from "@/components/ui/states";
+import { RETURN_DAYS } from "@/lib/brand";
 import { messageFrom } from "@/lib/format";
 import {
   SellerStoreSettings,
@@ -14,11 +16,15 @@ import {
   updateStoreSettings,
 } from "@/lib/seller-dashboard";
 
+const LONGEST_NOTE = 600;
+
 type FormState = {
   name: string;
   description: string;
   phone: string;
   bio: string;
+  deliveryNote: string;
+  returnsNote: string;
 };
 
 const emptyForm: FormState = {
@@ -26,6 +32,8 @@ const emptyForm: FormState = {
   description: "",
   phone: "",
   bio: "",
+  deliveryNote: "",
+  returnsNote: "",
 };
 
 export function StoreSettingsForm() {
@@ -50,7 +58,10 @@ export function StoreSettingsForm() {
           name: data.store.name,
           description: data.store.description,
           phone: data.sellerProfile.phone ?? "",
-          bio: data.sellerProfile.bio ?? "",
+          // It starts as a copy of the description, and the stall's page doesn't say the same thing twice.
+          bio: data.sellerProfile.bio === data.store.description ? "" : (data.sellerProfile.bio ?? ""),
+          deliveryNote: data.store.deliveryNote ?? "",
+          returnsNote: data.store.returnsNote ?? "",
         });
       })
       .catch((caughtError) => {
@@ -85,8 +96,10 @@ export function StoreSettingsForm() {
     const payload: StoreSettingsInput = {
       name: form.name.trim(),
       description: form.description.trim(),
-      phone: form.phone.trim() || undefined,
-      bio: form.bio.trim() || undefined,
+      phone: form.phone.trim() || null,
+      bio: form.bio.trim() || null,
+      deliveryNote: form.deliveryNote.trim() || null,
+      returnsNote: form.returnsNote.trim() || null,
     };
 
     setIsSubmitting(true);
@@ -123,18 +136,37 @@ export function StoreSettingsForm() {
 
   return (
     <>
-      <PageHead title="Stall settings" />
-      <form className="mt-7 grid max-w-2xl gap-5" onSubmit={handleSubmit}>
+      <PageHead title="Stall settings">
+        Everything here except your phone number is on{" "}
+        <Link className="link text-ink" href={`/stalls/${settings.store.slug}`}>
+          your stall’s page
+        </Link>
+        .
+      </PageHead>
+      <StallPhotoField
+        onSaved={(bannerUrl) => setSettings((current) => current && { ...current, store: { ...current.store, bannerUrl } })}
+        photoUrl={settings.store.bannerUrl}
+      />
+      <form className="mt-9 grid max-w-2xl gap-5 border-t border-line pt-8" onSubmit={handleSubmit}>
         <Field label="Stall name">
           <input {...field("name")} type="text" />
         </Field>
-        <Field label="What you sell">
-          <textarea {...field("description")} rows={4} />
+        <Field hint="One or two sentences, right under your stall’s name." label="What you sell">
+          <textarea {...field("description")} rows={3} />
         </Field>
-        <Field label="About you (optional)">
-          <textarea {...field("bio")} rows={3} />
+        <Field hint="Who you are, how you started and how things are made." label="Your story (optional)">
+          <textarea {...field("bio")} rows={6} />
         </Field>
-        <Field className="sm:max-w-xs" label="Phone (optional)">
+        <Field hint="For example “We fire on Tuesdays, so most pots leave us on Wednesday.”" label="How you send orders (optional)">
+          <textarea {...field("deliveryNote")} maxLength={LONGEST_NOTE} rows={3} />
+        </Field>
+        <Field
+          hint={`Buyers always get ${RETURN_DAYS} days. Add what else they should know, such as “Please send it back unused and in its box.”`}
+          label="Returns (optional)"
+        >
+          <textarea {...field("returnsNote")} maxLength={LONGEST_NOTE} rows={3} />
+        </Field>
+        <Field className="sm:max-w-xs" hint="Only the marketplace team sees this." label="Phone (optional)">
           <input {...field("phone")} autoComplete="tel" type="tel" />
         </Field>
         {error ? <Notice>{error}</Notice> : null}
@@ -160,6 +192,10 @@ function validateStoreSettings(form: FormState) {
 
   if (form.description.trim().length < 10) {
     return "Write at least 10 characters about what you sell.";
+  }
+
+  if (form.bio.trim() && form.bio.trim().length < 10) {
+    return "Write at least 10 characters for your story, or leave it empty.";
   }
 
   if (form.phone.trim() && form.phone.trim().length < 7) {
