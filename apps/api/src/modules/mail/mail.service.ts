@@ -28,7 +28,7 @@ export class MailService implements OnModuleDestroy {
     const appPassword = config.get<string>("GMAIL_APP_PASSWORD")?.replace(/\s/g, "");
 
     this.fromAddress = user;
-    this.fromName = config.get<string>("GMAIL_FROM_NAME")?.trim() || "Marketo";
+    this.fromName = config.get<string>("GMAIL_FROM_NAME")?.trim() || "Velabro";
     this.frontendUrl = (config.get<string>("FRONTEND_URL")?.trim() || "http://localhost:3000").replace(/\/$/, "");
 
     if (!user || !appPassword) {

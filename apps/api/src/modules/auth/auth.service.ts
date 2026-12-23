@@ -93,7 +93,7 @@ export class AuthService {
 
     await this.notifications.create({
       userId: user.id,
-      title: "Welcome to Marketo",
+      title: "Welcome to Velabro",
       message: "Your marketplace account is ready. Discover products or start building your storefront.",
       idempotencyKey: `user-welcome-${user.id}`,
       emailTemplate: "welcome"

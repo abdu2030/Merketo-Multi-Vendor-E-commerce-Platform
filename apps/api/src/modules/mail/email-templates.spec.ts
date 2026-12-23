@@ -16,10 +16,10 @@ describe("email templates", () => {
       marketplaceUrl: "https://marketo.example"
     });
 
-    expect(email.subject).toBe("Welcome to Marketo");
+    expect(email.subject).toBe("Welcome to Velabro");
     expect(email.text).toContain("Hi Amina,");
     expect(email.text).toContain("https://marketo.example");
-    expect(email.html).toContain("Explore Marketo");
+    expect(email.html).toContain("Explore Velabro");
     expect(email.html).toContain("https://marketo.example");
   });
 
@@ -51,10 +51,10 @@ describe("email templates", () => {
       expiresInHours: 24
     });
 
-    expect(reset.subject).toBe("Reset your Marketo password");
+    expect(reset.subject).toBe("Reset your Velabro password");
     expect(reset.text).toContain("expires in 30 minutes");
     expect(reset.html).toContain("https://marketo.example/password-reset?token=abc");
-    expect(verification.subject).toBe("Verify your Marketo email");
+    expect(verification.subject).toBe("Verify your Velabro email");
     expect(verification.text).toContain("expires in 24 hours");
     expect(verification.html).toContain("https://marketo.example/verify-email?token=abc");
   });
