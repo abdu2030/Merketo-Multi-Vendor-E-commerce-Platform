@@ -10,6 +10,7 @@ import {
   useRef,
   useState
 } from "react";
+import { ApiError, setTokenKeeper } from "@/lib/api";
 import {
   AuthSession,
   AuthUser,
@@ -39,6 +40,18 @@ type AuthState = {
   refreshCurrentSession: () => Promise<AuthSession | null>;
 };
 
+/** One sign-in. Pages only ever see `token`, because many of them load their data again when it changes. */
+type SignedIn = {
+  token: string;
+  latest: string;
+  userId: string;
+  /** Stops when the person signs out, or signs in again. */
+  over: AbortController;
+  renewal: Promise<string> | null;
+};
+
+const signedOutError = () => new ApiError("You’ve been signed out. Please sign in again.", 401);
+
 const LEGACY_ACCESS_TOKEN_KEY = "multivendor.accessToken";
 const LEGACY_REFRESH_TOKEN_KEY = "multivendor.refreshToken";
 const USER_KEY = "multivendor.user";
@@ -54,22 +67,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isSessionUnknown, setIsSessionUnknown] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const checking = useRef<AbortController | null>(null);
+  const signedIn = useRef<SignedIn | null>(null);
 
-  const settleSession = useCallback((nextUser: AuthUser | null, nextAccessToken: string | null) => {
+  const replaceToken = useCallback((session: AuthSession | null) => {
+    signedIn.current?.over.abort();
+    signedIn.current = session && {
+      token: session.accessToken,
+      latest: session.accessToken,
+      userId: session.user.id,
+      over: new AbortController(),
+      renewal: null
+    };
+    setAccessToken(session?.accessToken ?? null);
+  }, []);
+
+  const settleSession = useCallback((session: AuthSession | null) => {
     // Signing in or out answers the question, so a request that is still trying must not undo it.
     checking.current?.abort();
-    setAccessToken(nextAccessToken);
-    setUser(nextUser);
+    replaceToken(session);
+    setUser(session?.user ?? null);
     setIsSessionUnknown(false);
     setIsSigningOut(false);
     setIsLoading(false);
-  }, []);
+  }, [replaceToken]);
 
   const persistSession = useCallback((session: AuthSession) => {
     localStorage.removeItem(LEGACY_ACCESS_TOKEN_KEY);
     localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
     localStorage.setItem(USER_KEY, JSON.stringify(session.user));
-    settleSession(session.user, session.accessToken);
+    settleSession(session);
   }, [settleSession]);
 
   const clearSession = useCallback(() => {
@@ -77,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(SIGNING_OUT_KEY);
-    settleSession(null, null);
+    settleSession(null);
   }, [settleSession]);
 
   const refreshCurrentSession = useCallback(async () => {
@@ -179,10 +205,73 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     localStorage.setItem(SIGNING_OUT_KEY, "true");
     localStorage.removeItem(USER_KEY);
-    setAccessToken(null);
+    replaceToken(null);
     setUser(null);
     await checkSession();
-  }, [checkSession]);
+  }, [checkSession, replaceToken]);
+
+  const renewSignIn = useCallback(async (current: SignedIn) => {
+    // Another tab couldn’t finish signing out, so this one must not keep the session going.
+    if (localStorage.getItem(SIGNING_OUT_KEY) !== null) {
+      void signOut();
+      throw signedOutError();
+    }
+
+    const session = await requestWithRetries(requestRefreshSession, current.over.signal).catch((error) => {
+      if (current.over.signal.aborted) {
+        throw signedOutError();
+      }
+
+      if (isSessionRejected(error)) {
+        clearSession();
+        throw signedOutError();
+      }
+
+      throw new Error("The marketplace isn’t answering. Wait a minute, then try again.");
+    });
+
+    if (current.over.signal.aborted) {
+      throw signedOutError();
+    }
+
+    // Tabs share one sign-in. Never do for one person what another person asked for.
+    if (session.user.id !== current.userId) {
+      persistSession(session);
+      throw new Error("Someone else has signed in on this browser. Check whose account this is, then try again.");
+    }
+
+    current.latest = session.accessToken;
+    localStorage.setItem(USER_KEY, JSON.stringify(session.user));
+    setUser((known) => (JSON.stringify(known) === JSON.stringify(session.user) ? known : session.user));
+
+    return session.accessToken;
+  }, [clearSession, persistSession, signOut]);
+
+  useEffect(() => {
+    setTokenKeeper({
+      latest: (token) => (signedIn.current?.token === token ? signedIn.current.latest : token),
+      renew: async (token, refused) => {
+        const current = signedIn.current;
+
+        if (current?.token !== token) {
+          throw signedOutError();
+        }
+
+        // Another request has already renewed it.
+        if (current.latest !== refused) {
+          return current.latest;
+        }
+
+        current.renewal ??= renewSignIn(current).finally(() => {
+          current.renewal = null;
+        });
+
+        return current.renewal;
+      }
+    });
+
+    return () => setTokenKeeper(null);
+  }, [renewSignIn]);
 
   const value = useMemo(
     () => ({
