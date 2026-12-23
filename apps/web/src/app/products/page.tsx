@@ -18,7 +18,8 @@ export const metadata: Metadata = { title: "Shop" };
 type Params = Record<string, string | string[] | undefined>;
 
 const FILTER_FORM = "filters";
-const sortOptions = [
+const bestMatch = { value: "relevance", label: "Best match" };
+const usualSortOptions = [
   { value: "newest", label: "Newest" },
   { value: "rating_desc", label: "Best reviewed" },
   { value: "price_asc", label: "Lowest price" },
@@ -33,7 +34,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const minPrice = read(params.minPrice);
   const maxPrice = read(params.maxPrice);
   const inStock = read(params.inStock) === "true";
-  const sort = sortOptions.some(({ value }) => value === read(params.sort)) ? read(params.sort) : "newest";
+  const sortOptions = search ? [bestMatch, ...usualSortOptions] : usualSortOptions;
+  const sort = sortOptions.some(({ value }) => value === read(params.sort)) ? read(params.sort) : sortOptions[0].value;
 
   const [productsResult, categoriesResult] = await Promise.allSettled([
     getPublicProducts({
@@ -53,6 +55,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : [];
   const category = categories.find(({ slug }) => slug === categorySlug);
   const mainCategory = category?.parentId ? categories.find(({ id }) => id === category.parentId) : category;
+  const correctedSearch = products?.meta.correctedSearch;
   const stallName = storeSlug ? await findStallName(storeSlug, products?.items[0]?.store.name) : "";
   const filters = [
     minPrice && { label: `From $${minPrice}`, without: ["minPrice"] },
@@ -61,7 +64,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     search && storeSlug && { label: `“${search}”`, without: ["q"] },
     category && storeSlug && { label: category.name, without: ["categorySlug"] }
   ].filter((filter) => typeof filter === "object");
-  const title = stallName || category?.name || (search ? `Results for “${search}”` : params.sort === "newest" ? "New in" : "Everything");
+  const title = stallName || category?.name || (search ? `Results for “${correctedSearch ?? search}”` : params.sort === "newest" ? "New in" : "Everything");
   const active = storeSlug || search ? undefined : (mainCategory?.slug ?? (params.sort === "newest" ? "new" : maxPrice === "50" ? "gifts" : undefined));
 
   return (
@@ -117,6 +120,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           </FilterPanel>
 
           <section aria-label="Products" className="min-w-0">
+            {correctedSearch ? (
+              <p className="mb-3">
+                Nothing matches “{search}”, so here is what we found for <strong>“{correctedSearch}”</strong>.
+              </p>
+            ) : null}
             {products ? (
               <div className="mb-5 flex min-h-[42px] flex-wrap items-center justify-between gap-x-6 gap-y-2">
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1">

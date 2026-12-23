@@ -67,6 +67,8 @@ export type PublicProductsResponse = {
     hasNextPage: boolean;
     hasPreviousPage: boolean;
     sort: string;
+    /** What the shop looked for instead, when nothing matched the shopper's own spelling. */
+    correctedSearch: string | null;
   };
 };
 
