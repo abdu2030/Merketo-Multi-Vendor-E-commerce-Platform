@@ -1,16 +1,17 @@
 import { Prisma, StockHoldStatus } from "@prisma/client";
+import { returnStock, StockItem } from "../products/product-stock";
 
 // Stripe requires a payment page to stay open for at least 30 minutes. The extra minute keeps the
 // request valid when our clock and Stripe's differ slightly.
 export const CHECKOUT_HOLD_MS = 31 * 60_000;
 
-export type PurchasedItem = {
-  productId: string;
+export type PurchasedItem = StockItem & {
   storeId: string;
   title: string;
+  /** What the buyer chose, in words. Missing from checkouts saved before products had options. */
+  optionLabel?: string | null;
   image: string | null;
   unitPriceCents: number;
-  quantity: number;
 };
 
 /** Exactly what a buyer agreed to pay for. Orders are built from this, never from the live cart. */
@@ -29,22 +30,6 @@ export function totalCentsOf(items: PurchasedItem[]) {
   return items.reduce((total, item) => total + item.unitPriceCents * item.quantity, 0);
 }
 
-/** Takes every item out of stock and returns the first one that has run out, if any. Roll back when it does. */
-export async function takeStock(tx: Prisma.TransactionClient, items: PurchasedItem[]) {
-  for (const item of inLockOrder(items)) {
-    const taken = await tx.product.updateMany({
-      where: { id: item.productId, stockQuantity: { gte: item.quantity } },
-      data: { stockQuantity: { decrement: item.quantity } }
-    });
-
-    if (taken.count !== 1) {
-      return item;
-    }
-  }
-
-  return null;
-}
-
 /** Puts held items back on sale. Safe to call repeatedly: only the call that ends the hold returns stock. */
 export async function releaseHeldStock(
   tx: Prisma.TransactionClient,
@@ -55,19 +40,7 @@ export async function releaseHeldStock(
     data: { holdStatus: StockHoldStatus.RELEASED }
   });
 
-  if (released.count !== 1) {
-    return;
+  if (released.count === 1) {
+    await returnStock(tx, readCheckoutSnapshot(payment.checkoutSnapshot)?.items ?? []);
   }
-
-  for (const item of inLockOrder(readCheckoutSnapshot(payment.checkoutSnapshot)?.items ?? [])) {
-    await tx.product.updateMany({
-      where: { id: item.productId },
-      data: { stockQuantity: { increment: item.quantity } }
-    });
-  }
-}
-
-// Updating products in the same order everywhere stops two checkouts from deadlocking each other.
-function inLockOrder(items: PurchasedItem[]) {
-  return [...items].sort((a, b) => (a.productId < b.productId ? -1 : 1));
 }

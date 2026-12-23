@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { OrderStatus } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { returnStock } from "../products/product-stock";
 import { UpdateAdminOrderStatusDto } from "./dto/update-admin-order-status.dto";
 
 type AdminOrderFilters = {
@@ -60,6 +61,7 @@ export class AdminOrdersService {
           select: {
             id: true,
             productId: true,
+            variantId: true,
             quantity: true,
             sellerFulfillmentStatus: true
           }
@@ -85,13 +87,11 @@ export class AdminOrdersService {
           });
 
           if (cancellation.count === 1) {
-            await tx.product.update({
-              where: { id: item.productId },
-              data: { stockQuantity: { increment: item.quantity } }
-            });
+            await returnStock(tx, [item]);
             await tx.inventoryLog.create({
               data: {
                 productId: item.productId,
+                variantId: item.variantId,
                 change: item.quantity,
                 reason: "ORDER_CANCELLED",
                 actorUserId: adminUserId

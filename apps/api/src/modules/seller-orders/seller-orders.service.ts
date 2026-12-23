@@ -3,6 +3,7 @@ import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { returnStock } from "../products/product-stock";
 import { UpdateSellerOrderFulfillmentDto } from "./dto/update-seller-order-fulfillment.dto";
 
 type SellerOrderFilters = {
@@ -94,6 +95,7 @@ export class SellerOrdersService {
         id: true,
         orderId: true,
         productId: true,
+        variantId: true,
         quantity: true,
         sellerFulfillmentStatus: true,
         trackingNumber: true
@@ -118,13 +120,11 @@ export class SellerOrdersService {
         });
 
         if (cancellation.count === 1) {
-          await tx.product.update({
-            where: { id: existingItem.productId },
-            data: { stockQuantity: { increment: existingItem.quantity } }
-          });
+          await returnStock(tx, [existingItem]);
           await tx.inventoryLog.create({
             data: {
               productId: existingItem.productId,
+              variantId: existingItem.variantId,
               change: existingItem.quantity,
               reason: "ORDER_ITEM_CANCELLED",
               actorUserId: userId

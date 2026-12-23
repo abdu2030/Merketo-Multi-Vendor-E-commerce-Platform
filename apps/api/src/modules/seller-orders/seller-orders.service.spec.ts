@@ -103,6 +103,7 @@ describe("SellerOrdersService", () => {
         id: true,
         orderId: true,
         productId: true,
+        variantId: true,
         quantity: true,
         sellerFulfillmentStatus: true,
         trackingNumber: true

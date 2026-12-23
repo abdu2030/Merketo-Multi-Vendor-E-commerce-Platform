@@ -21,13 +21,14 @@ import { SecurityLoggerService } from "../../common/logging/security-logger.serv
 import { CartCacheService } from "../cart/cart-cache.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
+import { takeStock } from "../products/product-stock";
 import {
   CHECKOUT_HOLD_MS,
   CheckoutSnapshot,
   PurchasedItem,
   readCheckoutSnapshot,
   releaseHeldStock,
-  takeStock,
   totalCentsOf
 } from "./checkout-purchase";
 
@@ -116,7 +117,7 @@ export class CheckoutService {
           unit_amount: item.product.priceCents,
           product_data: {
             name: item.product.title,
-            description: item.product.store.name,
+            description: [item.optionLabel, item.product.store.name].filter(Boolean).join(" · "),
             images: getStripeImages(item.product.images),
             metadata: {
               productId: item.product.id,
@@ -139,7 +140,7 @@ export class CheckoutService {
         const soldOut = await takeStock(tx, snapshot.items);
 
         if (soldOut) {
-          throw new ConflictException(`There are not enough of "${soldOut.title}" left. Update your cart and try again.`);
+          throw new ConflictException(`There are not enough of "${nameWithOption(soldOut)}" left. Update your cart and try again.`);
         }
 
         await tx.payment.create({
@@ -632,14 +633,17 @@ export class CheckoutService {
       const soldOut = await takeStock(tx, purchase.items);
 
       if (soldOut) {
-        throw new CannotFulfilError(`Sold out: ${soldOut.title}`);
+        throw new CannotFulfilError(`Sold out: ${nameWithOption(soldOut)}`);
       }
     }
 
-    for (const item of purchase.items) {
+    const items = await forgetRemovedVariants(tx, purchase.items);
+
+    for (const item of items) {
       await tx.inventoryLog.create({
         data: {
           productId: item.productId,
+          variantId: item.variantId,
           change: -item.quantity,
           reason: "ORDER_PAID",
           actorUserId: buyerId
@@ -656,10 +660,12 @@ export class CheckoutService {
         totalCents,
         shippingAddress: purchase.shippingAddress,
         items: {
-          create: purchase.items.map((item) => ({
+          create: items.map((item) => ({
             productId: item.productId,
+            variantId: item.variantId,
             storeId: item.storeId,
             productTitle: item.title,
+            optionLabel: item.optionLabel,
             productImage: item.image,
             unitPriceCents: item.unitPriceCents,
             quantity: item.quantity,
@@ -672,7 +678,7 @@ export class CheckoutService {
     });
 
     await tx.payment.update({ where: { id: payment.id }, data: { orderId: order.id } });
-    await removePurchasedFromCart(tx, purchase);
+    await removePurchasedFromCart(tx, purchase.cartId, items);
 
     return {
       action: "order_created" as const,
@@ -843,14 +849,16 @@ export class CheckoutService {
     ]);
   }
 
-  private findCheckoutCart(userId: string) {
-    return this.prisma.cart.findFirst({
+  private async findCheckoutCart(userId: string) {
+    const cart = await this.prisma.cart.findFirst({
       where: {
         userId,
         status: CartStatus.ACTIVE
       },
       select: checkoutCartSelect
     });
+
+    return cart && { ...cart, items: cart.items.map(withChosenVariant) };
   }
 
   private async findCheckoutAddress(userId: string, addressId: string) {
@@ -866,14 +874,16 @@ export class CheckoutService {
     return address;
   }
 
-  private findOrderCart(tx: Prisma.TransactionClient, cartId: string, userId: string) {
-    return tx.cart.findFirst({
+  private async findOrderCart(tx: Prisma.TransactionClient, cartId: string, userId: string) {
+    const cart = await tx.cart.findFirst({
       where: {
         id: cartId,
         userId
       },
       select: checkoutCartSelect
     });
+
+    return cart && { ...cart, items: cart.items.map(withChosenVariant) };
   }
 
   private findOrderAddress(tx: Prisma.TransactionClient, addressId: string, userId: string) {
@@ -930,6 +940,7 @@ const checkoutCartSelect = {
     orderBy: { createdAt: "asc" },
     select: {
       quantity: true,
+      variant: { select: chosenVariantSelect },
       product: {
         select: {
           id: true,
@@ -937,6 +948,7 @@ const checkoutCartSelect = {
           priceCents: true,
           currency: true,
           stockQuantity: true,
+          optionNames: true,
           status: true,
           category: {
             select: { isActive: true }
@@ -1023,6 +1035,7 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
 
 function isPurchasableCartItem(item: CheckoutCartItem) {
   return (
+    !item.needsChoice &&
     item.quantity > 0 &&
     item.quantity <= item.product.stockQuantity &&
     item.product.status === ProductStatus.APPROVED &&
@@ -1038,8 +1051,10 @@ function buildCheckoutSnapshot(cart: CheckoutCart, address: AddressSnapshot): Ch
     currency: cart.items[0].product.currency.toUpperCase(),
     items: cart.items.map((item) => ({
       productId: item.product.id,
+      variantId: item.variantId,
       storeId: item.product.store.id,
       title: item.product.title,
+      optionLabel: item.optionLabel,
       image: item.product.images[0]?.url ?? null,
       unitPriceCents: item.product.priceCents,
       quantity: item.quantity
@@ -1078,15 +1093,27 @@ async function assertStillSold(tx: Prisma.TransactionClient, items: PurchasedIte
   }
 }
 
+/** A seller can remove an option while someone pays for it. The order keeps its name, but can't point at it. */
+async function forgetRemovedVariants(tx: Prisma.TransactionClient, items: PurchasedItem[]) {
+  const ids = items.flatMap(({ variantId }) => variantId ?? []);
+  const existing = ids.length ? await tx.productVariant.findMany({ where: { id: { in: ids } }, select: { id: true } }) : [];
+
+  return items.map((item) => ({ ...item, variantId: existing.find(({ id }) => id === item.variantId)?.id ?? null }));
+}
+
 /** Takes out only what was bought, so anything added while paying stays in the cart. */
-async function removePurchasedFromCart(tx: Prisma.TransactionClient, purchase: CheckoutSnapshot) {
-  for (const { productId, quantity } of purchase.items) {
-    await tx.cartItem.deleteMany({ where: { cartId: purchase.cartId, productId, quantity: { lte: quantity } } });
+async function removePurchasedFromCart(tx: Prisma.TransactionClient, cartId: string, items: PurchasedItem[]) {
+  for (const { productId, variantId, quantity } of items) {
+    await tx.cartItem.deleteMany({ where: { cartId, productId, variantId, quantity: { lte: quantity } } });
     await tx.cartItem.updateMany({
-      where: { cartId: purchase.cartId, productId, quantity: { gt: quantity } },
+      where: { cartId, productId, variantId, quantity: { gt: quantity } },
       data: { quantity: { decrement: quantity } }
     });
   }
+}
+
+function nameWithOption({ title, optionLabel }: PurchasedItem) {
+  return optionLabel ? `${title} (${optionLabel})` : title;
 }
 
 function describeCheckout(payment: {

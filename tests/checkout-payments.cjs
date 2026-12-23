@@ -8,6 +8,7 @@ const Stripe = require("stripe");
 
 const { CartService } = require("../apps/api/dist/modules/cart/cart.service");
 const { CheckoutService } = require("../apps/api/dist/modules/checkout/checkout.service");
+const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { database, webhookSecret } = require("./browser/fixture.cjs");
 
@@ -308,6 +309,116 @@ test("payments started before this change become an order, or a refund if the ca
   assert.equal(await stockOf(product), 4);
 });
 
+test("each option in the cart is bought at its own price and from its own stock", async () => {
+  const shoe = await createShoe({ Blue: 3, Red: 2 });
+  const buyer = await createBuyer([]);
+  await cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 });
+  await cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Red, quantity: 1 });
+  const { items, totals } = await cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 });
+  assert.deepEqual(items.map(({ optionLabel, quantity, pricing, stock }) => [optionLabel, quantity, pricing.unitPriceCents, stock.availableQuantity]),
+    [["Colour: Blue", 2, 1000, 3], ["Colour: Red", 1, 1500, 2]]);
+  assert.equal(totals.subtotalCents, 3500);
+
+  const session = await startCheckout(buyer);
+  assert.equal(session.amountCents, 3500);
+  assert.deepEqual(await stockLeft(shoe), { Blue: 1, Red: 1, total: 2 });
+  // The buyer still sees the ones they hold as available, and the others as they are.
+  assert.deepEqual((await cart.getCart(buyer.id)).items.map(({ stock }) => stock.availableQuantity), [3, 2]);
+  await payAndNotify(session);
+
+  const [order] = await ordersOf(buyer);
+  assert.deepEqual(order.items.map(({ optionLabel, variantId, totalCents }) => [optionLabel, variantId, totalCents]).sort(),
+    [["Colour: Blue", shoe.Blue, 2000], ["Colour: Red", shoe.Red, 1500]]);
+  assert.deepEqual(await stockLeft(shoe), { Blue: 1, Red: 1, total: 2 });
+  assert.equal(await db.cartItem.count({ where: { cart: { userId: buyer.id } } }), 0);
+});
+
+test("a buyer has to choose an option that exists and is in stock", async () => {
+  const shoe = await createShoe({ Blue: 1, Red: 0 });
+  const other = await createShoe({ Blue: 1 });
+  const buyer = await createBuyer([]);
+  const add = (variantId) => cart.addItem(buyer.id, { productId: shoe.id, variantId, quantity: 1 });
+
+  await assert.rejects(add(undefined), { status: 400 });
+  await assert.rejects(add(other.Blue), { status: 404 });
+  await assert.rejects(add(shoe.Red), { status: 409 });
+  await add(shoe.Blue);
+  await assert.rejects(add(shoe.Blue), { status: 409 });
+});
+
+test("adding the same thing twice at once makes one line in the cart", async () => {
+  const plain = await createProduct({ stock: 9 });
+  const shoe = await createShoe({ Blue: 9 });
+  const buyer = await createBuyer([]);
+
+  await Promise.all([1, 2, 3].flatMap(() => [cart.addItem(buyer.id, { productId: plain.id, quantity: 1 }),
+    cart.addItem(buyer.id, { productId: shoe.id, variantId: shoe.Blue, quantity: 1 })]));
+
+  assert.deepEqual((await cart.getCart(buyer.id)).items.map(({ quantity }) => quantity), [3, 3]);
+});
+
+test("only one of two simultaneous checkouts gets the last of an option", async () => {
+  const shoe = await createShoe({ Blue: 1, Red: 5 });
+  const buyers = await Promise.all([createBuyer([[shoe, 1, shoe.Blue]]), createBuyer([[shoe, 1, shoe.Blue]])]);
+
+  const results = await Promise.allSettled(buyers.map((buyer) => startCheckout(buyer)));
+
+  assert.deepEqual(results.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
+  assert.deepEqual(await stockLeft(shoe), { Blue: 0, Red: 5, total: 5 });
+});
+
+test("an abandoned checkout and a cancelled item give their stock back to the right option", async () => {
+  const shoe = await createShoe({ Blue: 2, Red: 2 });
+  const buyer = await createBuyer([[shoe, 2, shoe.Red]]);
+  const abandoned = await startCheckout(buyer);
+  assert.deepEqual(await stockLeft(shoe), { Blue: 2, Red: 0, total: 2 });
+  await notify("checkout.session.expired", abandoned.sessionId);
+  assert.deepEqual(await stockLeft(shoe), { Blue: 2, Red: 2, total: 4 });
+
+  await payAndNotify(await startCheckout(buyer));
+  const [{ items: [item] }] = await ordersOf(buyer);
+  const { sellerProfile: seller } = await db.store.findUniqueOrThrow({ where: { id: shoe.storeId }, include: { sellerProfile: true } });
+  await new SellerOrdersService(prisma, { enqueue: async () => {} }).updateFulfillment(seller.userId, item.id, { status: "CANCELLED" });
+  assert.deepEqual(await stockLeft(shoe), { Blue: 2, Red: 2, total: 4 });
+});
+
+test("an option removed during payment is still delivered, and one in a cart has to be chosen again", async () => {
+  const shoe = await createShoe({ Blue: 2, Red: 2 });
+  const paying = await createBuyer([[shoe, 1, shoe.Red]]);
+  const leaving = await createBuyer([[shoe, 1, shoe.Red]]);
+  const looking = await createBuyer([[shoe, 1, shoe.Red]]);
+  const paid = await startCheckout(paying);
+  const abandoned = await startCheckout(leaving);
+  // What saving the product without this option does.
+  await db.productVariant.delete({ where: { id: shoe.Red } });
+  await db.product.update({ where: { id: shoe.id }, data: { stockQuantity: 2 } });
+
+  await payAndNotify(paid);
+  await notify("checkout.session.expired", abandoned.sessionId);
+
+  const [order] = await ordersOf(paying);
+  assert.deepEqual([order.items[0].optionLabel, order.items[0].variantId], ["Colour: Red", null]);
+  assert.equal(await db.cartItem.count({ where: { cart: { userId: paying.id } } }), 0);
+  assert.deepEqual(await stockLeft(shoe), { Blue: 2, total: 2 });
+  const { items: [line] } = await cart.getCart(looking.id);
+  assert.deepEqual(line.validation.issues.map(({ code }) => code), ["OPTION_UNAVAILABLE"]);
+  await assert.rejects(cart.updateItem(looking.id, line.id, { quantity: 2 }), { status: 409 });
+  await assert.rejects(startCheckout(looking), { status: 409 });
+});
+
+test("a checkout started before a product had options gives nothing to them", async () => {
+  const product = await createProduct({ stock: 3 });
+  const buyer = await createBuyer([[product, 1]]);
+  const session = await startCheckout(buyer);
+  await db.product.update({ where: { id: product.id }, data: { optionNames: ["Colour"], stockQuantity: 4,
+    variants: { create: { optionValues: ["Blue"], stockQuantity: 4 } } } });
+
+  await notify("checkout.session.expired", session.sessionId);
+
+  assert.equal(await stockOf(product), 4);
+  await assert.rejects(startCheckout(buyer), { status: 409 });
+});
+
 test("only the buyer can see how their checkout ended", async () => {
   const product = await createProduct({ stock: 5 });
   const buyer = await createBuyer([[product, 1]]);
@@ -378,12 +489,26 @@ async function createProduct({ priceCents = 1250, stock }) {
     description: "Fixture", priceCents, stockQuantity: stock, status: "APPROVED" } });
 }
 
+// Every colour costs 5 dollars more than the one before it. The result also has each colour's id.
+async function createShoe(stock) {
+  const product = await createProduct({ priceCents: 1000, stock: Object.values(stock).reduce((total, left) => total + left, 0) });
+  const variants = await db.productVariant.createManyAndReturn({ data: Object.keys(stock).map((colour, index) => ({ productId: product.id,
+    optionValues: [colour], sortOrder: index, priceDeltaCents: index * 500, stockQuantity: stock[colour] })) });
+  await db.product.update({ where: { id: product.id }, data: { optionNames: ["Colour"] } });
+  return { ...product, ...Object.fromEntries(variants.map(({ id, optionValues }) => [optionValues[0], id])) };
+}
+
+async function stockLeft(shoe) {
+  const variants = await db.productVariant.findMany({ where: { productId: shoe.id }, orderBy: { sortOrder: "asc" } });
+  return { ...Object.fromEntries(variants.map(({ optionValues, stockQuantity }) => [optionValues[0], stockQuantity])), total: await stockOf(shoe) };
+}
+
 async function createBuyer(lines) {
   const email = "buyer-" + randomUUID() + "@example.invalid";
   const user = await db.user.create({ data: { email, fullName: "Buyer", passwordHash: "unused" } });
   const address = await db.address.create({ data: { userId: user.id, label: "Home", line1: "Test Street", city: "Test City", country: "US" } });
   const { id: cartId } = await db.cart.create({ data: { userId: user.id,
-    items: { create: lines.map(([product, quantity]) => ({ productId: product.id, quantity })) } } });
+    items: { create: lines.map(([product, quantity, variantId]) => ({ productId: product.id, variantId, quantity })) } } });
   return { id: user.id, email, addressId: address.id, cartId };
 }
 

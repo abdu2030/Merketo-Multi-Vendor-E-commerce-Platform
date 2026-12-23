@@ -121,10 +121,12 @@ describe("Inventory and concurrency security", () => {
         findUniqueOrThrow: jest.fn().mockImplementation(() => Promise.resolve(buildSellerOrderItem(itemStatus)))
       },
       product: {
-        update: jest.fn(async ({ data }: { data: { stockQuantity: { increment: number } } }) => {
+        updateMany: jest.fn(async ({ data }: { data: { stockQuantity: { increment: number } } }) => {
           stockQuantity += data.stockQuantity.increment;
+          return { count: 1 };
         })
       },
+      productVariant: { count: jest.fn().mockResolvedValue(0) },
       inventoryLog: { create: jest.fn() },
       order: { update: jest.fn() },
       auditLog: { create: jest.fn() }
@@ -139,7 +141,7 @@ describe("Inventory and concurrency security", () => {
     await service.updateFulfillment("seller_user_1", "order_item_1", { status: OrderStatus.CANCELLED });
 
     expect(tx.orderItem.updateMany).toHaveBeenCalledTimes(2);
-    expect(tx.product.update).toHaveBeenCalledTimes(1);
+    expect(tx.product.updateMany).toHaveBeenCalledTimes(1);
     expect(tx.inventoryLog.create).toHaveBeenCalledTimes(1);
     expect(stockQuantity).toBe(1);
     expect(stockQuantity).toBeGreaterThanOrEqual(0);
@@ -204,15 +206,16 @@ function createCheckoutTx(state: {
         status: ProductStatus.APPROVED,
         store: { status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } }
       }]),
-      updateMany: jest.fn(async ({ where, data }: { where: { stockQuantity: { gte: number } }; data: { stockQuantity: { decrement: number } } }) => {
+      updateMany: jest.fn(async ({ where, data }: { where: { stockQuantity: { gte: number } }; data: { stockQuantity: { increment: number } } }) => {
         if (state.getStock() >= where.stockQuantity.gte) {
-          state.decrementStock(data.stockQuantity.decrement);
+          state.decrementStock(-data.stockQuantity.increment);
           return { count: 1 };
         }
 
         return { count: 0 };
       })
     },
+    productVariant: { count: jest.fn().mockResolvedValue(0) },
     inventoryLog: { create: jest.fn() },
     order: {
       create: jest.fn(async () => {
@@ -240,12 +243,14 @@ function buildCheckoutCart(cartId: string, buyerId: string) {
     items: [
       {
         quantity: 1,
+        variant: null,
         product: {
           id: "product_final_item",
           title: "Final Item",
           priceCents: 1000,
           currency: "USD",
           stockQuantity: 1,
+          optionNames: [],
           status: ProductStatus.APPROVED,
           category: { isActive: true },
           store: {

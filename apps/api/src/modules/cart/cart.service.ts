@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { CartStatus, ProductStatus, SellerStatus, StockHoldStatus } from "@prisma/client";
 import { readCheckoutSnapshot } from "../checkout/checkout-purchase";
 import { PrismaService } from "../prisma/prisma.service";
+import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
 import { CartCacheService } from "./cart-cache.service";
 import { AddCartItemDto } from "./dto/add-cart-item.dto";
 import { UpdateCartItemDto } from "./dto/update-cart-item.dto";
@@ -54,9 +55,9 @@ export class CartService {
 
   async addItem(userId: string, dto: AddCartItemDto) {
     const held = await this.getHeldQuantities(userId);
-    const [cart, product] = await Promise.all([
+    const [cart, { product, variantId }] = await Promise.all([
       this.getOrCreateActiveCart(userId),
-      this.findPurchasableProduct(dto.productId, held)
+      this.findPurchasableProduct(dto, held)
     ]);
 
     await this.prisma.$transaction(async (tx) => {
@@ -64,7 +65,7 @@ export class CartService {
       await tx.cart.update({ where: { id: cart.id }, data: { updatedAt: new Date() } });
 
       const existingItem = await tx.cartItem.findFirst({
-        where: { cartId: cart.id, productId: product.id },
+        where: { cartId: cart.id, productId: product.id, variantId },
         select: { id: true, quantity: true }
       });
       const nextQuantity = (existingItem?.quantity ?? 0) + dto.quantity;
@@ -74,7 +75,7 @@ export class CartService {
       if (existingItem) {
         await tx.cartItem.update({ where: { id: existingItem.id }, data: { quantity: nextQuantity } });
       } else {
-        await tx.cartItem.create({ data: { cartId: cart.id, productId: product.id, quantity: dto.quantity } });
+        await tx.cartItem.create({ data: { cartId: cart.id, productId: product.id, variantId, quantity: dto.quantity } });
       }
     });
 
@@ -89,7 +90,11 @@ export class CartService {
       this.findOwnedCartItem(cart.id, itemId),
       this.getHeldQuantities(userId)
     ]);
-    const product = withHeldStock(item.product, held);
+    const { needsChoice, product } = withHeldStock(withChosenVariant(item), held);
+
+    if (needsChoice) {
+      throw new ConflictException("That option is no longer available. Remove it and choose again.");
+    }
 
     assertCartItemStillPurchasable(product);
     assertStockAvailable(product.stockQuantity, dto.quantity);
@@ -179,14 +184,15 @@ export class CartService {
 
     for (const payment of payments) {
       for (const item of readCheckoutSnapshot(payment.checkoutSnapshot)?.items ?? []) {
-        held.set(item.productId, (held.get(item.productId) ?? 0) + item.quantity);
+        const id = item.variantId ?? item.productId;
+        held.set(id, (held.get(id) ?? 0) + item.quantity);
       }
     }
 
     return held;
   }
 
-  private async findPurchasableProduct(productId: string, held: HeldQuantities) {
+  private async findPurchasableProduct({ productId, variantId }: AddCartItemDto, held: HeldQuantities) {
     const found = await this.prisma.product.findFirst({
       where: {
         id: productId,
@@ -199,7 +205,10 @@ export class CartService {
       },
       select: {
         id: true,
-        stockQuantity: true
+        priceCents: true,
+        stockQuantity: true,
+        optionNames: true,
+        variants: { where: { id: variantId ?? "" }, select: chosenVariantSelect }
       }
     });
 
@@ -207,13 +216,23 @@ export class CartService {
       throw new NotFoundException("Product was not found or is not available for purchase.");
     }
 
-    const product = withHeldStock(found, held);
+    const [variant = null] = found.variants;
 
-    if (product.stockQuantity < 1) {
+    if (variantId && !variant) {
+      throw new NotFoundException("That option is no longer available. Choose another one.");
+    }
+
+    const chosen = withHeldStock(withChosenVariant({ product: found, variant }), held);
+
+    if (chosen.needsChoice) {
+      throw new BadRequestException("Choose an option first.");
+    }
+
+    if (chosen.product.stockQuantity < 1) {
       throw new ConflictException("Product is out of stock.");
     }
 
-    return product;
+    return chosen;
   }
 
   private async findOwnedCartItem(cartId: string, itemId: string) {
@@ -224,11 +243,14 @@ export class CartService {
       },
       select: {
         id: true,
+        variant: { select: chosenVariantSelect },
         product: {
           select: {
             id: true,
             status: true,
+            priceCents: true,
             stockQuantity: true,
+            optionNames: true,
             category: {
               select: { isActive: true }
             },
@@ -261,7 +283,7 @@ export class CartService {
 
     return formatCart({
       ...cart,
-      items: cart.items.map((item) => ({ ...item, product: withHeldStock(item.product, held) }))
+      items: cart.items.map((item) => withHeldStock(withChosenVariant(item), held))
     });
   }
 }
@@ -279,6 +301,7 @@ const cartSelect = {
       quantity: true,
       createdAt: true,
       updatedAt: true,
+      variant: { select: chosenVariantSelect },
       product: {
         select: {
           id: true,
@@ -287,6 +310,7 @@ const cartSelect = {
           priceCents: true,
           currency: true,
           stockQuantity: true,
+          optionNames: true,
           status: true,
           category: {
             select: {
@@ -336,6 +360,9 @@ type SelectedCart = {
     quantity: number;
     createdAt: Date;
     updatedAt: Date;
+    variantId: string | null;
+    optionLabel: string | null;
+    needsChoice: boolean;
     product: {
       id: string;
       title: string;
@@ -357,6 +384,7 @@ type SelectedCart = {
   }>;
 };
 
+/** How many the buyer already holds of each variant, or of each product without options. */
 type HeldQuantities = Map<string, number>;
 type FormattedCart = ReturnType<typeof formatCart>;
 
@@ -370,6 +398,8 @@ function formatCart(cart: SelectedCart) {
     return {
       id: item.id,
       quantity: item.quantity,
+      variantId: item.variantId,
+      optionLabel: item.optionLabel,
       lineTotalCents,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
@@ -465,7 +495,12 @@ function getCartItemValidation(item: SelectedCart["items"][number]) {
     });
   }
 
-  if (item.product.stockQuantity < 1) {
+  if (item.needsChoice) {
+    issues.push({
+      code: "OPTION_UNAVAILABLE",
+      message: "That option is no longer available. Remove it and choose again."
+    });
+  } else if (item.product.stockQuantity < 1) {
     issues.push({
       code: "OUT_OF_STOCK",
       message: "Product is out of stock."
@@ -483,8 +518,13 @@ function getCartItemValidation(item: SelectedCart["items"][number]) {
   };
 }
 
-function withHeldStock<T extends { id: string; stockQuantity: number }>(product: T, held: HeldQuantities): T {
-  return { ...product, stockQuantity: product.stockQuantity + (held.get(product.id) ?? 0) };
+function withHeldStock<Line extends { variantId: string | null; product: { id: string; stockQuantity: number } }>(
+  line: Line,
+  held: HeldQuantities
+): Line {
+  const { product, variantId } = line;
+
+  return { ...line, product: { ...product, stockQuantity: product.stockQuantity + (held.get(variantId ?? product.id) ?? 0) } };
 }
 
 function assertStockAvailable(stockQuantity: number, requestedQuantity: number) {
