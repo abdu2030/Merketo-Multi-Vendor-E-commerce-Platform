@@ -61,6 +61,21 @@ enum PaymentStatus {
   REFUNDED
 }
 
+/// OWED is saved together with the decision, and SENT once the payment company has taken it.
+/// FAILED means that the buyer's bank refused it: the buyer still has to get it, and a person decides how.
+enum RefundStatus {
+  OWED
+  SENT
+  FAILED
+}
+
+/// Who decided that a buyer gets money back.
+enum RefundDecider {
+  BUYER
+  SELLER
+  ADMIN
+}
+
 enum StockHoldStatus {
   HELD
   USED
@@ -122,6 +137,7 @@ model User {
   notifications       Notification[]
   auditLogs           AuditLog[]          @relation("AuditActor")
   inventoryLogs       InventoryLog[]      @relation("InventoryActor")
+  refundsDecided      Refund[]            @relation("RefundActor")
   refreshTokens       RefreshToken[]
   emailJobDeliveries  EmailJobDelivery[]
   follows             StoreFollow[]
@@ -233,6 +249,7 @@ model Store {
   orderDeliveries OrderDelivery[]
   discountCodes   DiscountCode[]
   paidDiscounts   Order[]
+  refunds         Refund[]
 
   @@index([status])
   @@map("stores")
@@ -516,6 +533,7 @@ model Order {
   items           OrderItem[]
   payment         Payment?
   deliveries      OrderDelivery[]
+  refunds         Refund[]
   discountStore   Store?      @relation(fields: [discountStoreId], references: [id], onDelete: Restrict)
 
   @@index([buyerId])
@@ -572,12 +590,58 @@ model OrderItem {
   product                 Product         @relation(fields: [productId], references: [id])
   store                   Store           @relation(fields: [storeId], references: [id])
   variant                 ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  refundLines             RefundLine[]
 
   @@index([orderId])
   @@index([productId])
   @@index([variantId])
   @@index([storeId])
   @@map("order_items")
+}
+
+/// Money that a buyer gets back from one stall's part of an order. Stalls don't see each other's.
+model Refund {
+  id          String        @id @default(cuid())
+  orderId     String
+  storeId     String
+  decidedBy   RefundDecider
+  /// Null for someone who bought without an account.
+  actorUserId String?
+  /// For the buyer to read. Null when they cancelled it themselves.
+  reason      String?
+  amountCents Int
+  status      RefundStatus  @default(OWED)
+  /// What the payment company calls it.
+  providerRef String?       @unique
+  attempts    Int           @default(0)
+  attemptedAt DateTime?
+  sentAt      DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  store       Store         @relation(fields: [storeId], references: [id])
+  actor       User?         @relation("RefundActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  lines       RefundLine[]
+
+  @@index([orderId])
+  @@index([storeId])
+  @@index([actorUserId])
+  @@index([status, attemptedAt])
+  @@map("refunds")
+}
+
+/// What the money is for: one item, or the delivery when there is no item.
+model RefundLine {
+  id          String     @id @default(cuid())
+  refundId    String
+  orderItemId String?
+  amountCents Int
+  refund      Refund     @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([refundId])
+  @@index([orderItemId])
+  @@map("refund_lines")
 }
 
 model Payment {
