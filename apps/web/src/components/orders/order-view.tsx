@@ -5,7 +5,7 @@ import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
 import { SummaryRow } from "@/components/ui/states";
 import { addressLines } from "@/lib/addresses";
-import { formatDate, formatDateTime, formatDays, formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import type { BuyerOrderDetail } from "@/lib/orders";
 
 /** One order, for whoever may see it. */
@@ -25,25 +25,25 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
       <div className="mt-7 grid gap-8 xl:grid-cols-[minmax(0,1fr)_300px] xl:items-start xl:gap-12">
         <div className="grid gap-5">
           {parcels.map((items) => {
-            const [{ id, sellerFulfillmentStatus, store, trackingNumber }] = items;
-            const delivery = order.deliveries.find(({ storeId }) => storeId === store.id);
+            const [{ id, store, trackingPage }] = items;
 
             return (
               <section aria-label={`Parcel from ${store.name}`} className="border border-t-0 border-line" key={id}>
                 <Awning color={stallColor(store.slug)} />
                 <div className="px-3.5 pb-5 pt-2.5 sm:px-6">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-6">
-                    <h2 className="font-sans text-base font-semibold tracking-normal">{store.name}</h2>
-                    <Link className="link text-sm" href={`/stalls/${store.slug}`}>
-                      Visit stall
-                    </Link>
+                    <h2 className="font-sans text-base font-semibold tracking-normal">
+                      <Link className="inline-block py-1 underline-offset-4 hover:underline" href={`/stalls/${store.slug}`}>
+                        {store.name}
+                      </Link>
+                    </h2>
+                    {trackingPage ? (
+                      <a className="link py-1 text-sm" href={trackingPage} rel="noreferrer" target="_blank">
+                        Track parcel<span className="sr-only"> from {store.name}, opens in a new tab</span>
+                      </a>
+                    ) : null}
                   </div>
-                  <ParcelProgress
-                    expected={delivery ? formatDays(delivery.arrivesFrom, delivery.arrivesTo) : null}
-                    paidAt={formatDateTime(order.placedAt)}
-                    status={sellerFulfillmentStatus}
-                    trackingNumber={trackingNumber}
-                  />
+                  <ParcelProgress item={items[0]} paidAt={order.placedAt} promise={order.deliveries.find(({ storeId }) => storeId === store.id)} />
                   {items.map((item) => (
                     <article className="mt-5 border-t border-line pt-5" key={item.id}>
                       <div className="flex gap-4">
@@ -105,12 +105,12 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
 
 type OrderItem = BuyerOrderDetail["items"][number];
 
-/** A stall can send its things separately, so a parcel is what shares a stall, a stage and a tracking number. */
+/** A stall can send its things separately, so a parcel is what shares a stall, a stage, a courier and a tracking number. */
 function groupByParcel(items: OrderItem[]) {
   const parcels = new Map<string, OrderItem[]>();
 
   for (const item of items) {
-    const key = [item.store.id, item.sellerFulfillmentStatus, item.trackingNumber].join("|");
+    const key = [item.store.id, item.sellerFulfillmentStatus, item.courier, item.trackingNumber].join("|");
     parcels.set(key, [...(parcels.get(key) ?? []), item]);
   }
 

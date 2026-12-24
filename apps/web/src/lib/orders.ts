@@ -56,7 +56,7 @@ export type BuyerOrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
   /** The label is what the buyer calls an address in their account. */
   shippingAddress: (DeliveryAddress & { label?: string }) | null;
   /** What each stall promised. Stalls without delivery prices promised nothing. */
-  deliveries: { storeId: string; priceCents: number; arrivesFrom: string; arrivesTo: string }[];
+  deliveries: { storeId: string; priceCents: number; sendBy: string; arrivesFrom: string; arrivesTo: string }[];
   updatedAt: string;
   items: Array<{
     id: string;
@@ -69,7 +69,14 @@ export type BuyerOrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
     quantity: number;
     totalCents: number;
     sellerFulfillmentStatus: OrderStatus;
+    courier: string | null;
     trackingNumber: string | null;
+    /** The courier's own page about this parcel. Null while it is at the stall, and for couriers we don't know. */
+    trackingPage: string | null;
+    /** When each step began. Null for a step that was skipped, or that hasn't come yet. */
+    packingAt: string | null;
+    sentAt: string | null;
+    deliveredAt: string | null;
     product: {
       id: string;
       slug: string;
