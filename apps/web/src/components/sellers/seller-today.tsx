@@ -61,6 +61,14 @@ export function SellerToday() {
         title={toSend.length ? `${plural(toSend.length, "order")} to send` : "Nothing to send right now"}
       />
       {error ? <Notice className="mt-6">{error}</Notice> : null}
+      {overview.store && overview.store.dispatchDays === null ? (
+        <Notice className="mt-6">
+          You haven’t set your delivery prices, so buyers pay nothing for delivery.{" "}
+          <Link className="link" href="/dashboard/seller/delivery">
+            Set delivery prices
+          </Link>
+        </Notice>
+      ) : null}
 
       {toSend.length ? (
         <ul className="mt-6 border-b border-line">

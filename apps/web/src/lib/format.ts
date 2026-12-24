@@ -4,6 +4,13 @@ export function formatMoney(cents: number, currency: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
 }
 
+/** Reads an amount someone typed in dollars. Undefined when it isn't one. */
+export function toCents(value: string) {
+  const amount = Number(value.trim() || NaN);
+
+  return Number.isFinite(amount) && amount >= 0 ? Math.round(amount * 100) : undefined;
+}
+
 export function formatCount(value: number) {
   return new Intl.NumberFormat("en-US").format(value);
 }
