@@ -232,11 +232,14 @@ Opening this URL in a browser returns 404 because browser requests use GET. Stri
 | --- | --- | --- | --- |
 | GET | `/orders` | Buyer | Buyer orders |
 | GET | `/orders/:id` | Buyer | Buyer order detail |
+| POST | `/orders/:id/cancel` | Buyer | Cancel what one stall (`storeId`) hasn't sent. Answers 409 when `amountCents` isn't what the buyer gets back, or when it is too late |
 | GET | `/visitor-orders/:linkKey` | Whoever has the link | Order that was paid for without an account |
+| POST | `/visitor-orders/:linkKey/cancel` | Whoever has the link | The same, without an account |
 | POST | `/visitor-orders/links` | Anyone | Email someone the links to what they bought without an account. The answer never says whether there are any |
 | GET | `/seller/orders` | Seller | Seller order items |
 | GET | `/seller/orders/:itemId` | Seller | Seller order item detail |
-| PATCH | `/seller/orders/:itemId/fulfillment` | Seller | Update fulfillment/tracking |
+| PATCH | `/seller/orders/:itemId/fulfillment` | Seller | Update fulfillment/tracking. Something that was cancelled or refunded can't be moved |
+| POST | `/seller/orders/:orderId/refunds` | Seller | Give back all or part of what the buyer paid this stall. Answers 409 when `leftCents` isn't what is left to give back, or an item isn't at the given `status` any more. See [refunds.md](refunds.md) |
 
 ## Reviews
 
@@ -290,9 +293,11 @@ Admin routes require an authenticated `ADMIN` user.
 | POST | `/admin/home/draft/discard` | Go back to the published page |
 | POST | `/admin/home/publish` | Publish the draft |
 | POST | `/admin/home/photos` | Upload a photo for the home page |
-| GET | `/admin/orders` | Admin order list |
+| GET | `/admin/orders` | Admin order list, 30 on a page. `search` looks in order numbers, names and emails, and `refunds=stuck` keeps the orders with a refund that didn't get through |
 | GET | `/admin/orders/:id` | Admin order detail |
-| PATCH | `/admin/orders/:id/status` | Update order status |
+| PATCH | `/admin/orders/:id/status` | Update order status, except to cancelled or refunded |
+| POST | `/admin/orders/:orderId/refunds` | Give money back for one stall's part (`storeId`) of an order |
+| POST | `/admin/orders/:orderId/refunds/:refundId/settle` | When a refund didn't get through: send it `AGAIN` after a bank refused it, or note that the buyer got it `ANOTHER_WAY` |
 
 ### Reject product
 

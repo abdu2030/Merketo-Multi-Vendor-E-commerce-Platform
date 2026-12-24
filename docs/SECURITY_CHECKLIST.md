@@ -44,7 +44,7 @@ This checklist is the production deployment gate for the multi-vendor marketplac
 | Stripe webhook signature verification | Verified by tests | Webhook requires raw body and valid `STRIPE_WEBHOOK_SECRET`. |
 | Stripe endpoint configured | Production verification required | Stripe Dashboard must point to `https://YOUR_API_HOST/api/checkout/webhooks/stripe`. |
 | Duplicate webhook protection | Verified by tests | Processed webhook event IDs are stored and duplicate stock/payment changes are ignored. |
-| Refund and payout authorization | Source/test verified for available flows | Admin-only mutation paths are guarded; no public payout endpoint exists. |
+| Refund and payout authorization | Verified by tests | Buyers cancel only their own unsent things, sellers refund only their own items, and nobody above what was paid; no public payout endpoint exists. |
 
 ## Identity and Authorization
 

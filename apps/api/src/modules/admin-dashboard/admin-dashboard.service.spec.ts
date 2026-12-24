@@ -38,6 +38,10 @@ describe("AdminDashboardService", () => {
       },
       sellerApplication: {
         count: jest.fn().mockResolvedValue(6)
+      },
+      refund: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 5000 } }),
+        count: jest.fn().mockResolvedValue(2)
       }
     };
     const service = new AdminDashboardService(prisma as never);
@@ -91,11 +95,13 @@ describe("AdminDashboardService", () => {
         refunded: 1
       },
       revenue: {
-        totalPaidCents: 125000,
+        // Without what went back to buyers.
+        totalPaidCents: 120000,
         currency: "USD",
         paidPaymentCount: 10,
-        byCurrency: [{ currency: "USD", totalCents: 125000, paymentCount: 10 }]
+        byCurrency: [{ currency: "USD", totalCents: 120000, paymentCount: 10 }]
       },
+      stuckRefunds: 2,
       pendingApprovals: {
         sellerApplications: 6,
         products: 4,
@@ -112,7 +118,8 @@ describe("AdminDashboardService", () => {
       product: { groupBy: jest.fn().mockResolvedValue([]) },
       order: { groupBy: jest.fn().mockResolvedValue([]) },
       payment: { groupBy: jest.fn().mockResolvedValue([]) },
-      sellerApplication: { count: jest.fn().mockResolvedValue(0) }
+      sellerApplication: { count: jest.fn().mockResolvedValue(0) },
+      refund: { count: jest.fn().mockResolvedValue(0) }
     };
     const service = new AdminDashboardService(prisma as never);
 

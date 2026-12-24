@@ -40,7 +40,9 @@ Principles applied:
 | POST | `/checkout/webhooks/stripe` | Stripe signature | Stripe | Signature and raw body verification | No user data returned |
 | GET | `/orders` | Yes | Any authenticated user | `Order.buyerId = user.id` | Own orders; processor ref omitted |
 | GET | `/orders/:id` | Yes | Any authenticated user | `Order.id + buyerId`; 404 if not owned | Own order detail; processor ref omitted |
+| POST | `/orders/:id/cancel` | Yes | Any authenticated user | `Order.id + buyerId`; 404 if not owned; only what the stall hasn't sent | Own order detail |
 | GET | `/visitor-orders/:linkKey` | No | Whoever has the link | 256-bit random key from the order's emails; 404 if unknown | One order; processor ref omitted |
+| POST | `/visitor-orders/:linkKey/cancel` | No | Whoever has the link | The same key; the money can only go back to the way it was paid | One order; processor ref omitted |
 | POST | `/visitor-orders/links` | No | Public | Sends the links by email to the address they belong to, 3 times in 15 minutes; the answer is always the same | None |
 | GET | `/products` | No | Public | Public catalog filters approved data | Public product data |
 | GET | `/products/:slug` | No | Public | Public approved product by slug | Public product detail |
@@ -71,6 +73,7 @@ Principles applied:
 | GET | `/seller/orders` | Yes | SELLER | Store resolved by `user.id`; items scoped to store id | Own revenue/order item metrics; the buyer's name, email, and until it arrives also the delivery address and phone for the courier |
 | GET | `/seller/orders/:itemId` | Yes | SELLER | `OrderItem.id + storeId`; 404 if not owned | Own seller order item; processor ref omitted |
 | PATCH | `/seller/orders/:itemId/fulfillment` | Yes | SELLER | `OrderItem.id + storeId`; 404 if not owned | Own fulfillment result |
+| POST | `/seller/orders/:orderId/refunds` | Yes | SELLER | Approved store resolved by `user.id`; only its own items and delivery; 404 if it has none in the order | None |
 | GET | `/notifications` | Yes | Any authenticated user | `Notification.userId = user.id` | Own notifications |
 | GET | `/notifications/unread-count` | Yes | Any authenticated user | `Notification.userId = user.id` | Own unread count |
 | PATCH | `/notifications/read-all` | Yes | Any authenticated user | `Notification.userId = user.id` | Own update count |
@@ -81,6 +84,8 @@ Principles applied:
 | GET | `/admin/orders` | Yes | ADMIN | Admin role gate | Admin order list with buyer contact/payment status |
 | GET | `/admin/orders/:id` | Yes | ADMIN | Admin role gate; 404 if missing | Admin order detail, includes provider ref |
 | PATCH | `/admin/orders/:id/status` | Yes | ADMIN | Admin role gate; actor from `user.id` | Admin order detail |
+| POST | `/admin/orders/:orderId/refunds` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
+| POST | `/admin/orders/:orderId/refunds/:refundId/settle` | Yes | ADMIN | Admin role gate; `Refund.id + orderId`; only when it didn't get through | None |
 | GET | `/admin/products/pending` | Yes | ADMIN | Admin role gate | Pending product data |
 | GET | `/admin/products/:id` | Yes | ADMIN | Admin role gate; 404 if missing | Product moderation detail |
 | PATCH | `/admin/products/:id/approve` | Yes | ADMIN | Admin role gate; actor from `user.id` | Moderated product |
