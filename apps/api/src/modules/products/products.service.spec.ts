@@ -309,7 +309,8 @@ describe("ProductsService", () => {
   });
 
   it("loads a public product detail by slug", async () => {
-    const product = { ...buildProduct(), optionNames: ["Size"], variants: [
+    const deliveryRates = [{ place: "africa", priceCents: 600, freeFromCents: 2500, minDays: 1, maxDays: 3 }];
+    const product = { ...buildProduct(), store: { ...buildProduct().store, dispatchDays: 1, deliveryRates }, optionNames: ["Size"], variants: [
       { id: "variant_1", optionValues: ["42"], priceDeltaCents: 0, stockQuantity: 2 },
       { id: "variant_2", optionValues: ["43"], priceDeltaCents: 300, stockQuantity: 3 }
     ] };
@@ -330,8 +331,13 @@ describe("ProductsService", () => {
       images: [{ id: "image_1", url: "https://example.com/product.jpg" }],
       hasSeveralPrices: true,
       optionNames: ["Size"],
-      variants: [{ id: "variant_1", optionValues: ["42"], priceCents: 2500 }, { id: "variant_2", priceCents: 2800 }]
+      variants: [{ id: "variant_1", optionValues: ["42"], priceCents: 2500 }, { id: "variant_2", priceCents: 2800 }],
+      delivery: null
     });
+    // The product alone reaches the amount from which delivery is free.
+    expect((await service.getOneBySlug("test-shoes", "ET")).delivery).toMatchObject({ delivers: true, priceCents: 0, freeFromCents: 2500 });
+    expect((await service.getOneBySlug("test-shoes", "FR")).delivery).toMatchObject({ delivers: false });
+    expect(result.store).not.toHaveProperty("deliveryRates");
   });
 
   it("throws when a product slug is not publicly visible", async () => {

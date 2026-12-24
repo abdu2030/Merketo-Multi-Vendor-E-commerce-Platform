@@ -11,6 +11,8 @@ const store = {
   bannerUrl: "https://photos.example/stall.jpg",
   deliveryNote: "We fire on Tuesdays.",
   returnsNote: null,
+  dispatchDays: 2,
+  deliveryRates: [{ place: "ET", priceCents: 300, freeFromCents: 5000, minDays: 1, maxDays: 3 }],
   createdAt: openedAt,
   sellerProfile: { bio: "Two potters sharing one studio." }
 };
@@ -55,12 +57,21 @@ describe("a stall's own page", () => {
       photoUrl: store.bannerUrl,
       deliveryNote: "We fire on Tuesdays.",
       returnsNote: null,
+      dispatchDays: 2,
+      delivery: null,
       openedAt,
       averageRating: 4.67,
       reviewCount: 3,
       categories: [{ name: "Tableware", slug: "tableware" }]
     });
     expect(prisma.store.findFirst.mock.calls[0][0].select.sellerProfile).toEqual({ select: { bio: true } });
+  });
+
+  it("says what delivery costs in the shopper's country", async () => {
+    const { stalls } = setUp();
+
+    expect((await stalls.getOne("fern-clay", "ET")).delivery).toMatchObject({ delivers: true, priceCents: 300, freeFromCents: 5000 });
+    expect((await stalls.getOne("fern-clay", "FR")).delivery).toMatchObject({ delivers: false });
   });
 
   it("doesn't tell the same story twice", async () => {

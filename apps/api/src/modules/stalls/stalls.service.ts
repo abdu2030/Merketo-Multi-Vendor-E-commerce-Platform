@@ -1,5 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, ProductStatus, ReviewStatus } from "@prisma/client";
+import { deliveryTermsSelect, quoteDelivery } from "../delivery/delivery";
+import { findCountry } from "../delivery/places";
 import { PrismaService } from "../prisma/prisma.service";
 import { ProductsService, buildPublicVisibilityWhere, openStallWhere } from "../products/products.service";
 
@@ -34,8 +36,9 @@ export class StallsService {
     };
   }
 
-  async getOne(slug: string) {
-    const { bannerUrl, createdAt, sellerProfile, ...store } = await this.findOpenStall(slug);
+  /** With a country, it also says what delivery there costs and when it arrives. */
+  async getOne(slug: string, deliverTo?: string) {
+    const { bannerUrl, createdAt, deliveryRates, sellerProfile, ...store } = await this.findOpenStall(slug);
     const [reviews, categories] = await Promise.all([
       this.prisma.review.aggregate({ where: reviewsOf(store.id), _avg: { rating: true }, _count: { rating: true } }),
       this.prisma.category.findMany({
@@ -52,6 +55,7 @@ export class StallsService {
       story: story && story !== store.description.trim() ? story : null,
       photoUrl: bannerUrl,
       openedAt: createdAt,
+      delivery: deliverTo ? quoteDelivery({ deliveryRates, dispatchDays: store.dispatchDays }, findCountry(deliverTo), 0) : null,
       averageRating: Number((reviews._avg.rating ?? 0).toFixed(2)),
       reviewCount: reviews._count.rating,
       categories
@@ -98,6 +102,7 @@ export class StallsService {
         bannerUrl: true,
         deliveryNote: true,
         returnsNote: true,
+        ...deliveryTermsSelect,
         createdAt: true,
         sellerProfile: { select: { bio: true } }
       }
