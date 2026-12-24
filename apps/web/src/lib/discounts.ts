@@ -14,6 +14,8 @@ export type CartDiscount = {
   storeName: string | null;
   /** 0 for free delivery, as long as we don't know where the order goes. */
   cents: number;
+  /** What the tax becomes with this code. */
+  tax: { basisPoints: number; cents: number } | null;
 };
 
 /** Fails with a reason to show when the code can't be used. Like `getCartDelivery`, this never merges a visitor's cart. */

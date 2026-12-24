@@ -11,7 +11,7 @@ import { AddressFields, DetailInput, PhoneInput } from "@/components/checkout/de
 import { DetailName, DetailsForm, emptyDetails, findProblems, isRight, Problems, readProblems, toAddressInput } from "@/components/checkout/details";
 import { DiscountField } from "@/components/checkout/discount-field";
 import { OrderSummary } from "@/components/checkout/order-summary";
-import { TotalRows, totalWith } from "@/components/checkout/total-rows";
+import { sumUp, TotalRows, totalWith } from "@/components/checkout/total-rows";
 import { useCartDelivery } from "@/components/checkout/use-cart-delivery";
 import { useDiscount } from "@/components/checkout/use-discount";
 import { useDeliverTo } from "@/components/shop/deliver-to";
@@ -170,12 +170,11 @@ function CheckoutPage() {
       return;
     }
 
-    const { stalls, totalCents } = quote.delivery;
     const terms = {
       discountCode: discount.applied?.code,
       expected: {
-        totalCents: cart.totals.subtotalCents + totalCents - (discount.applied?.cents ?? 0),
-        arrivals: stalls.flatMap(({ arrivesTo }) => arrivesTo ?? [])
+        totalCents: sumUp(cart, quote, discount.applied).totalCents,
+        arrivals: quote.delivery.stalls.flatMap(({ arrivesTo }) => arrivesTo ?? [])
       }
     };
 
@@ -368,7 +367,7 @@ function CheckoutPage() {
                 {/* On a wide screen, the order beside the form has the same rows. */}
                 <div className="mt-5 lg:hidden">
                   <DiscountField discount={discount} />
-                  <TotalRows cart={cart} discount={discount.applied} quote={quote} />
+                  <TotalRows cart={cart} discount={discount} quote={quote} />
                 </div>
                 {cart.totals.invalidItemCount || cart.totals.hasStockIssues ? (
                   <Notice className="mt-5">
