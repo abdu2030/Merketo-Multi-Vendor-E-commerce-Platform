@@ -230,6 +230,8 @@ export class SellerOrdersService {
   }
 }
 
+const statusesOnTheWay = new Set<OrderStatus>([OrderStatus.PAID, OrderStatus.PROCESSING, OrderStatus.SHIPPED]);
+
 const orderDeliverySelect = { storeId: true, priceCents: true, sendBy: true } as const;
 
 const sellerOrderItemListSelect = {
@@ -258,6 +260,7 @@ const sellerOrderItemListSelect = {
       id: true,
       orderNumber: true,
       status: true,
+      shippingAddress: true,
       placedAt: true,
       deliveries: { select: orderDeliverySelect },
       ...contactSelect,
@@ -341,6 +344,7 @@ type SellerOrderItemListRecord = {
     id: string;
     orderNumber: string;
     status: OrderStatus;
+    shippingAddress: unknown;
     placedAt: Date;
     deliveries: { storeId: string; priceCents: number; sendBy: Date }[];
     contactName: string | null;
@@ -359,7 +363,6 @@ type SellerOrderItemListRecord = {
 type SellerOrderItemDetailRecord = SellerOrderItemListRecord & {
   store: { id: string; name: string; slug: string };
   order: SellerOrderItemListRecord["order"] & {
-    shippingAddress: unknown;
     linkKey: string | null;
     buyer: { id: string; fullName: string; email: string; phone: string | null } | null;
     payment: (NonNullable<SellerOrderItemListRecord["order"]["payment"]> & {
@@ -395,8 +398,17 @@ function formatSellerOrderItem(item: SellerOrderItemListRecord) {
     /** Paid once for everything this stall sends with the order. Null when the stall had no delivery prices yet. */
     delivery: delivery ? { priceCents: delivery.priceCents, sendBy: toDay(delivery.sendBy) } : null,
     buyer: buyerOf(item.order),
+    /** Only until the parcel has arrived. After that, a list of old orders has no use for where people live. */
+    shippingAddress: statusesOnTheWay.has(item.sellerFulfillmentStatus) ? readDeliveryAddress(item.order.shippingAddress) : null,
     payment: item.order.payment
   };
+}
+
+/** What a courier needs. What the buyer calls the address is left out. */
+function readDeliveryAddress(saved: unknown) {
+  const { city, country, line1, line2, phone, postalCode, state } = (saved ?? {}) as Partial<Record<string, string | null>>;
+
+  return { line1: line1 ?? null, line2: line2 ?? null, city: city ?? null, state: state ?? null, postalCode: postalCode ?? null, country: country ?? null, phone: phone ?? null };
 }
 
 function formatSellerOrderItemDetail(item: SellerOrderItemDetailRecord) {
@@ -404,8 +416,7 @@ function formatSellerOrderItemDetail(item: SellerOrderItemDetailRecord) {
     ...formatSellerOrderItem(item),
     store: item.store,
     buyer: buyerOf(item.order),
-    payment: item.order.payment,
-    shippingAddress: item.order.shippingAddress
+    payment: item.order.payment
   };
 }
 

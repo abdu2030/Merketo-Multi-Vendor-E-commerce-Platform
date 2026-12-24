@@ -4,6 +4,7 @@ import { ParcelProgress } from "@/components/orders/parcel-progress";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
 import { SummaryRow } from "@/components/ui/states";
+import { addressLines } from "@/lib/addresses";
 import { formatDate, formatDateTime, formatDays, formatMoney } from "@/lib/format";
 import type { BuyerOrderDetail } from "@/lib/orders";
 
@@ -11,7 +12,8 @@ import type { BuyerOrderDetail } from "@/lib/orders";
 export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail; renderBelowItem?: (item: OrderItem) => ReactNode }) {
   const { currency, discountCents, shippingCents, subtotalCents, taxCents, totalCents } = order.totals;
   const parcels = groupByParcel(order.items);
-  const addressLines = formatAddress(order.shippingAddress);
+  const { label, phone } = order.shippingAddress ?? {};
+  const lines = [label, ...addressLines(order.shippingAddress ?? {}), phone].flatMap((line) => line || []);
 
   return (
     <>
@@ -84,7 +86,7 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
           <section>
             <h2 className="text-xl">Delivering to</h2>
             <address className="mt-2 not-italic">
-              {addressLines.length ? addressLines.map((line) => <p key={line}>{line}</p>) : <p>No address was saved with this order.</p>}
+              {lines.length ? lines.map((line, index) => <p key={index}>{line}</p>) : <p>No address was saved with this order.</p>}
             </address>
           </section>
           {order.payment?.providerRef ? (
@@ -127,17 +129,4 @@ function headingFor(orderStatus: BuyerOrderDetail["status"], parcels: OrderItem[
   if (statuses.includes("PROCESSING")) return "Your order is being packed";
 
   return "Your order is placed";
-}
-
-function formatAddress(address: unknown) {
-  if (!address || typeof address !== "object") {
-    return [];
-  }
-
-  const record = address as Record<string, unknown>;
-  const lines = [record.label, record.line1, record.line2, [record.city, record.state, record.postalCode].filter(Boolean).join(", "), record.country]
-    .filter((line): line is string => typeof line === "string" && line.trim().length > 0)
-    .map((line) => line.trim());
-
-  return lines;
 }

@@ -9,6 +9,7 @@ import { Field } from "@/components/ui/field";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { StatusText } from "@/components/ui/status";
+import { addressLines, type DeliveryAddress } from "@/lib/addresses";
 import { formatDate, formatMoney, messageFrom } from "@/lib/format";
 import {
   getSellerOrders,
@@ -221,7 +222,7 @@ function OrderRow({
   );
 
   return (
-    <li className="grid gap-x-8 gap-y-4 border-t border-line py-5 first:border-t-0 xl:grid-cols-[minmax(0,1fr)_460px]">
+    <li className="grid gap-x-8 gap-y-4 border-t border-line py-5 first:border-t-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,200px)_440px]">
       <div className="flex min-w-0 gap-4">
         <Photo alt="" className="h-[72px] w-[72px] flex-none" src={item.productImage} />
         <div className="min-w-0">
@@ -249,8 +250,9 @@ function OrderRow({
           </p>
         </div>
       </div>
+      {item.shippingAddress ? <SendTo address={item.shippingAddress} name={item.buyer.fullName} /> : null}
       <form
-        className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[170px_minmax(0,1fr)_84px]"
+        className="grid grid-cols-2 items-end gap-3 self-start sm:grid-cols-[170px_minmax(0,1fr)_84px] xl:col-start-3"
         onSubmit={(event) => {
           event.preventDefault();
           onSave();
@@ -281,5 +283,26 @@ function OrderRow({
         </button>
       </form>
     </li>
+  );
+}
+
+/** What goes on the parcel, and the number the courier can call. */
+function SendTo({ address, name }: { address: DeliveryAddress; name: string }) {
+  // "+44 (0)20" is called as +4420.
+  const number = address.phone?.replace(/(\+.*)\(0\)/, "$1").replace(/[^+\d]/g, "");
+
+  return (
+    <address className="break-words pl-[88px] not-italic xl:pl-0">
+      <p className="text-sm text-muted">Send to</p>
+      <p>{name}</p>
+      {addressLines(address).map((line, index) => (
+        <p key={index}>{line}</p>
+      ))}
+      {number ? (
+        <a className="link inline-block" href={`tel:${number}`}>
+          {address.phone}
+        </a>
+      ) : null}
+    </address>
   );
 }

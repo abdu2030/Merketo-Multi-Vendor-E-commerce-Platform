@@ -1,3 +1,4 @@
+import type { DeliveryAddress } from "./addresses";
 import { apiRequest } from "./api";
 
 export type OrderStatus = "PENDING" | "PAID" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED" | "REFUNDED";
@@ -48,7 +49,8 @@ export type BuyerOrderSummary = {
 };
 
 export type BuyerOrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
-  shippingAddress: unknown;
+  /** The label is what the buyer calls an address in their account. */
+  shippingAddress: (DeliveryAddress & { label?: string }) | null;
   /** What each stall promised. Stalls without delivery prices promised nothing. */
   deliveries: { storeId: string; priceCents: number; arrivesFrom: string; arrivesTo: string }[];
   updatedAt: string;
