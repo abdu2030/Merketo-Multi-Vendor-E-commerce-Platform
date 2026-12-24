@@ -1,47 +1,55 @@
 import { StatusText } from "@/components/ui/status";
-import type { OrderStatus } from "@/lib/orders";
+import { formatDateTime, formatDays } from "@/lib/format";
+import type { BuyerOrderDetail, OrderStatus } from "@/lib/orders";
 
-const steps: OrderStatus[] = ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"];
+const steps: { status: OrderStatus; label: string }[] = [
+  { status: "PAID", label: "Paid" },
+  { status: "PROCESSING", label: "Being packed" },
+  { status: "SHIPPED", label: "On the way" },
+  { status: "DELIVERED", label: "Delivered" }
+];
 
+/** The steps of one parcel: when each began, and when the stall promised the ones to come. */
 export function ParcelProgress({
-  expected,
+  item: { courier, deliveredAt, packingAt, sellerFulfillmentStatus, sentAt, trackingNumber },
   paidAt,
-  status,
-  trackingNumber
+  promise
 }: {
-  /** The days the stall promised, such as "28 to 30 December". */
-  expected: string | null;
+  /** Anything in the parcel. */
+  item: BuyerOrderDetail["items"][number];
   paidAt: string;
-  status: OrderStatus;
-  trackingNumber: string | null;
+  promise?: BuyerOrderDetail["deliveries"][number];
 }) {
-  const current = steps.indexOf(status);
+  const current = steps.findIndex(({ status }) => status === sellerFulfillmentStatus);
 
   if (current < 0) {
     return (
       <p className="mt-3">
-        <StatusText status={status} />
+        <StatusText status={sellerFulfillmentStatus} />
       </p>
     );
   }
 
-  const details = [paidAt, "The stall is getting it ready", trackingNumber ? `Tracking number ${trackingNumber}` : "With the courier", ""];
-  const labels = ["Paid", "Being packed", "On the way", "Delivered"];
+  const dates = [paidAt, packingAt, sentAt, deliveredAt];
+  const promises = promise ? [null, null, `To be sent by ${formatDays(promise.sendBy, promise.sendBy)}`, `Expected ${formatDays(promise.arrivesFrom, promise.arrivesTo)}`] : [];
+  const carrier = trackingNumber ? (courier ? `${courier}, tracking number ${trackingNumber}` : `Tracking number ${trackingNumber}`) : courier;
 
   return (
     <ol className="mt-4">
-      {steps.map((step, index) => {
+      {steps.map(({ label, status }, index) => {
         const isDone = index <= current;
         const isLast = index === steps.length - 1;
+        const date = dates[index];
 
         return (
-          <li aria-current={index === current ? "step" : undefined} className={`relative flex gap-3 ${isLast ? "" : "pb-4"}`} key={step}>
+          <li aria-current={index === current ? "step" : undefined} className={`relative flex gap-3 ${isLast ? "" : "pb-4"}`} key={status}>
             {isLast ? null : <span aria-hidden="true" className={`absolute -bottom-1.5 left-1.5 top-3 w-0.5 ${index < current ? "bg-green" : "bg-line"}`} />}
             <span aria-hidden="true" className={`relative mt-[5px] h-3.5 w-3.5 flex-none rounded-full border-2 ${isDone ? "border-green bg-green" : "border-edge bg-paper"}`} />
             <div className={isDone ? "" : "text-muted"}>
-              <p className={index === current ? "font-semibold" : ""}>{labels[index]}</p>
-              {isDone && details[index] ? <p className="break-all text-sm text-muted">{details[index]}</p> : null}
-              {isLast && !isDone && expected ? <p className="text-sm">Expected {expected}</p> : null}
+              <p className={index === current ? "font-semibold" : ""}>{label}</p>
+              {isDone && date ? <p className="text-sm text-muted">{formatDateTime(date)}</p> : null}
+              {isDone && status === "SHIPPED" && carrier ? <p className="break-words text-sm text-muted [overflow-wrap:anywhere]">{carrier}</p> : null}
+              {!isDone && promises[index] ? <p className="text-sm">{promises[index]}</p> : null}
             </div>
           </li>
         );
