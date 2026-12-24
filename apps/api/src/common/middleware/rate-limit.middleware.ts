@@ -41,7 +41,7 @@ export function createRateLimitMiddleware(options: RateLimitOptions) {
         entry = await options.shared.increment(key, windowMs);
       } catch {
         response.setHeader("Retry-After", "2");
-        response.status(503).json({ success: false, message: "Request limiting is temporarily unavailable." });
+        response.status(503).json({ success: false, message: "The marketplace is busy. Try again in a moment." });
         return;
       }
     } else {
@@ -58,7 +58,7 @@ export function createRateLimitMiddleware(options: RateLimitOptions) {
       response.status(429).json({
         success: false,
         statusCode: 429,
-        message: "Too many requests. Try again later.",
+        message: "Too many requests from your connection. Wait a minute, then try again.",
         path: route,
         timestamp: new Date().toISOString()
       });

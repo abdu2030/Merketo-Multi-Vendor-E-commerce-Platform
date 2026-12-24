@@ -60,7 +60,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}) 
 
     const response = await fetch(`${API_URL}${path}`, {
       credentials: options.credentials ?? "include",
-      cache: options.cache ?? "no-store",
+      // The API already tells browsers to keep no answers. Saying it here too would also make them ask for permission each time.
+      cache: options.cache ?? (typeof window === "undefined" ? "no-store" : "default"),
       next: options.next ?? { revalidate: 0 },
       ...options,
       headers
