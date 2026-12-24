@@ -9,7 +9,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { returnStock } from "../products/product-stock";
 import { RefundSender } from "./refund-sender.service";
-import { leftWithStall, refundableSelect } from "./what-is-left";
+import { cancellableAt, leftWithStall, refundableSelect } from "./what-is-left";
 
 /** One stall's part of an order, and who decides about it. A buyer without an account has no id. */
 type Decision = { orderId: string; storeId: string; actorUserId: string | null };
@@ -27,6 +27,29 @@ export class RefundsService {
     private readonly emailQueue: EmailQueueService,
     private readonly sender: RefundSender
   ) {}
+
+  /** A buyer cancels what a stall hasn't sent yet. The amount is what their page promised them. */
+  async cancel(theirs: { id: string; buyerId: string } | { linkKey: string }, { amountCents, storeId }: { amountCents: number; storeId: string }) {
+    const found = await this.prisma.order.findFirst({ where: theirs, select: { id: true } });
+
+    if (!found) {
+      throw new NotFoundException("Order was not found.");
+    }
+
+    await this.decide(RefundDecider.BUYER, { orderId: found.id, storeId, actorUserId: "buyerId" in theirs ? theirs.buyerId : null }, null, (order) => {
+      const choice = cancellableAt(order, storeId);
+
+      if (!choice && order.items.some((item) => item.storeId === storeId && hasLeftStall(item.sellerFulfillmentStatus))) {
+        throw new ConflictException("It’s too late to cancel this, because the stall has already sent it.");
+      }
+
+      if (choice?.amountCents !== amountCents) {
+        throw new ConflictException(CHANGED);
+      }
+
+      return choice;
+    });
+  }
 
   async giveBackAsSeller(userId: string, orderId: string, choice: ChosenByStaff) {
     const store = await this.prisma.store.findFirst({

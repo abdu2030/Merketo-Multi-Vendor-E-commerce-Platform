@@ -16,6 +16,7 @@ const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { RefundSender } = require("../apps/api/dist/modules/refunds/refund-sender.service");
 const { RefundsService } = require("../apps/api/dist/modules/refunds/refunds.service");
+const { ReviewsService } = require("../apps/api/dist/modules/reviews/reviews.service");
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { TaxRatesService } = require("../apps/api/dist/modules/tax/tax-rates.service");
@@ -1137,6 +1138,108 @@ test("of the people who change the tax at the same moment, one gets it and the o
   assert.deepEqual(await db.taxRate.findMany({ orderBy: { country: "asc" } }), winner.sort((a, b) => a.country.localeCompare(b.country)));
 });
 
+test("a buyer cancels before it is sent: the money, the stock and the order change together", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  await setDelivery(product, [toUnitedStates]);
+  const buyer = await createBuyer([[product, 2]]);
+  const session = await startCheckout(buyer);
+  await payAndNotify(session);
+  const [{ id }] = await ordersOf(buyer);
+  const orders = new OrdersService(prisma);
+  const theirs = { id, buyerId: buyer.id };
+  const [offer] = (await orders.getBuyerOrder(buyer.id, id)).cancellable;
+  assert.deepEqual([offer.storeId, offer.amountCents], [product.storeId, 4600]);
+  assert.equal(await stockOf(product), 3);
+
+  await assert.rejects(refunds.cancel({ id, buyerId: (await createBuyer([])).id }, offer), { status: 404 });
+  await assert.rejects(refunds.cancel(theirs, { ...offer, amountCents: 4000 }), { status: 409 });
+  await assert.rejects(refunds.cancel(theirs, { ...offer, storeId: "another" }), { status: 404 });
+  assert.equal(stripe.sent.length, 0);
+
+  emails.length = 0;
+  await refunds.cancel(theirs, offer);
+  const order = await orders.getBuyerOrder(buyer.id, id);
+  assert.deepEqual([order.status, order.items[0].sellerFulfillmentStatus, order.payment.status, order.cancellable], ["CANCELLED", "CANCELLED", "REFUNDED", []]);
+  assert.deepEqual(order.refunds.map((refund) => [refund.amountCents, refund.decidedBy, refund.status]), [[4600, "BUYER", "SENT"]]);
+  assert.equal(await stockOf(product), 5);
+  assert.deepEqual(stripe.sent.map(({ amount, payment_intent }) => [amount, payment_intent]), [[4600, "pi_" + session.sessionId]]);
+  assert.deepEqual(emails.map(({ amountCents, items, kind, to }) => [kind, to === buyer.email, amountCents, items.length]), [["order-refund", true, 4600, 1], ["seller-order-refund", false, 4600, 1]]);
+  assert.equal(await db.auditLog.count({ where: { entityId: id, actorUserId: buyer.id, action: "ORDER_REFUND_BY_BUYER" } }), 1);
+
+  // Nothing was sent, so it doesn't say so.
+  await assert.rejects(refunds.cancel(theirs, offer), { status: 409, message: /has just changed/ });
+  assert.equal(await stockOf(product), 5);
+  assert.equal(stripe.sent.length, 1);
+});
+
+test("cancelling at one stall leaves the other alone, and together it is what was paid, to the cent", async () => {
+  const pot = await createProduct({ priceCents: 3333, stock: 5 });
+  const vase = await createProduct({ priceCents: 1999, stock: 5 });
+  await setDelivery(pot, [toUnitedStates]);
+  await setTax({ country: "US", basisPoints: 825, onDelivery: true });
+  const buyer = await createBuyer([[pot, 1], [vase, 3]]);
+  const session = await startCheckout(buyer, await createCode({ amount: 7 }));
+  await payAndNotify(session);
+  const [{ id, totalCents }] = await ordersOf(buyer);
+  const orders = new OrdersService(prisma);
+  const offers = (await orders.getBuyerOrder(buyer.id, id)).cancellable;
+  assert.equal(offers.reduce((total, { amountCents }) => total + amountCents, 0), totalCents);
+  const [first, second] = [pot, vase].map(({ storeId }) => offers.find((offer) => offer.storeId === storeId));
+
+  await refunds.cancel({ id, buyerId: buyer.id }, first);
+  const half = await orders.getBuyerOrder(buyer.id, id);
+  assert.deepEqual([half.status, half.payment.status, orderItem(half, vase).sellerFulfillmentStatus], ["PAID", "PAID", "PAID"]);
+  assert.deepEqual([await stockOf(pot), await stockOf(vase)], [5, 2]);
+  // The other stall reads nothing about it.
+  assert.deepEqual((await sellerOrderOf(vase)).refunds, []);
+
+  await refunds.cancel({ id, buyerId: buyer.id }, second);
+  assert.equal((await paymentOf(session)).status, "REFUNDED");
+  assert.equal(stripe.sent.reduce((total, { amount }) => total + amount, 0), stripe.sessions.get(session.sessionId).amount_total);
+});
+
+test("what was sent can't be cancelled, and the rest doesn't get its delivery back", async () => {
+  const pot = await createProduct({ priceCents: 2000, stock: 5 });
+  const vase = await db.product.create({ data: { ...pot, id: undefined, slug: randomUUID(), priceCents: 1000 } });
+  await setDelivery(pot, [toUnitedStates]);
+  const buyer = await createBuyer([[pot, 1], [vase, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [order] = await ordersOf(buyer);
+  const theirs = { id: order.id, buyerId: buyer.id };
+  await moveItem(pot, orderItem(order, pot), "SHIPPED");
+
+  await assert.rejects(refunds.cancel(theirs, { storeId: pot.storeId, amountCents: 3600 }), { status: 409 });
+  await refunds.cancel(theirs, { storeId: pot.storeId, amountCents: 1000 });
+  const [after] = await ordersOf(buyer);
+  assert.deepEqual([after.status, orderItem(after, pot).sellerFulfillmentStatus, orderItem(after, vase).sellerFulfillmentStatus], ["SHIPPED", "SHIPPED", "CANCELLED"]);
+  await assert.rejects(refunds.cancel(theirs, { storeId: pot.storeId, amountCents: 2600 }), { message: /too late/ });
+
+  // Only what they kept can be reviewed.
+  const reviews = new ReviewsService(prisma, { create: async () => {} });
+  await assert.rejects(reviews.createVerifiedPurchaseReview(buyer.id, vase.id, { rating: 1, comment: "Never came" }), { status: 403 });
+  await reviews.createVerifiedPurchaseReview(buyer.id, pot.id, { rating: 5, comment: "Lovely" });
+});
+
+test("when a buyer cancels while the seller sends it, only one of them gets their way", async () => {
+  for (let run = 0; run < 8; run++) {
+    const product = await createProduct({ priceCents: 2000, stock: 1 });
+    const buyer = await createBuyer([[product, 1]]);
+    await payAndNotify(await startCheckout(buyer));
+    const [order] = await ordersOf(buyer);
+    const sentBefore = stripe.sent.length;
+    const cancel = () => refunds.cancel({ id: order.id, buyerId: buyer.id }, { storeId: product.storeId, amountCents: 2000 });
+    const send = () => moveItem(product, order.items[0], "SHIPPED");
+    const results = await Promise.allSettled(run % 2 ? [cancel(), send(), cancel()] : [send(), cancel(), cancel()]);
+
+    assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
+    assert.ok(results.every(({ reason }) => !reason || reason.status === 409));
+    const [{ items: [item] }] = await ordersOf(buyer);
+    const wasCancelled = item.sellerFulfillmentStatus === "CANCELLED";
+    assert.deepEqual([stripe.sent.length - sentBefore, await stockOf(product)], wasCancelled ? [1, 1] : [0, 0]);
+    assert.ok(wasCancelled || item.sellerFulfillmentStatus === "SHIPPED");
+  }
+});
+
 test("a seller gives back a part and then the rest, and never more than was paid", async () => {
   const product = await createProduct({ priceCents: 2000, stock: 5 });
   const other = await createProduct({ priceCents: 9000, stock: 5 });
@@ -1258,6 +1361,45 @@ test("a refund that the bank refuses is noticed, and old news doesn't undo the n
   stripe.refunds.create = async () => { throw Object.assign(new Error("Already refunded"), { code: "charge_already_refunded" }); };
   await tryAgain();
   assert.equal(await statusOf(), "OWED");
+});
+
+test("a visitor cancels with the link from their email", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const visitor = await addAsVisitor([product, 1]);
+  const session = await startVisitorCheckout(visitor);
+  await payAndNotify(session);
+  const { id, linkKey } = await visitorOrderFor(session);
+  await assert.rejects(refunds.cancel({ linkKey: id }, { storeId: product.storeId, amountCents: 2000 }), { status: 404 });
+  emails.length = 0;
+  await refunds.cancel({ linkKey }, { storeId: product.storeId, amountCents: 2000 });
+
+  assert.equal((await new OrdersService(prisma).getVisitorOrder(linkKey)).status, "CANCELLED");
+  assert.deepEqual([emails[0].to, emails[0].linkKey], [contact.email, linkKey]);
+  assert.ok(!JSON.stringify(emails[1]).includes(linkKey));
+});
+
+test("something that cost nothing can be cancelled, and older orders go by their price", async () => {
+  const free = await createProduct({ priceCents: 1000, stock: 5 });
+  const other = await createProduct({ priceCents: 2000, stock: 5 });
+  const buyer = await createBuyer([[free, 1], [other, 1]]);
+  await payAndNotify(await startCheckout(buyer, await createCode({ storeId: free.storeId, amount: 100 })));
+  const [order] = await ordersOf(buyer);
+  const theirs = { id: order.id, buyerId: buyer.id };
+  await refunds.cancel(theirs, { storeId: free.storeId, amountCents: 0 });
+  assert.deepEqual([orderItem((await ordersOf(buyer))[0], free).sellerFulfillmentStatus, await stockOf(free), stripe.sent.length], ["CANCELLED", 5, 0]);
+
+  // Once it was sent, there is nothing to cancel and nothing to give back.
+  const sentTo = await createBuyer([[free, 1]]);
+  await payAndNotify(await startCheckout(sentTo));
+  const [{ id: sentId, items: [gift] }] = await ordersOf(sentTo);
+  await db.orderItem.update({ where: { id: gift.id }, data: { paidCents: 0, sellerFulfillmentStatus: "DELIVERED" } });
+  await assert.rejects(giveBack(free, sentId, { items: [{ itemId: gift.id, amountCents: 0, status: "DELIVERED" }], leftCents: 0 }), { status: 400 });
+  assert.equal((await ordersOf(sentTo))[0].items[0].sellerFulfillmentStatus, "DELIVERED");
+
+  // From before we kept what was paid for each thing.
+  await db.orderItem.updateMany({ where: { orderId: order.id }, data: { paidCents: null } });
+  await refunds.cancel(theirs, { storeId: other.storeId, amountCents: 2000 });
+  assert.deepEqual([stripe.sent.map(({ amount }) => amount), (await ordersOf(buyer))[0].status], [[2000], "CANCELLED"]);
 });
 
 function createStripe() {
