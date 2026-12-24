@@ -10,7 +10,9 @@ import { Awning, stallColor } from "@/components/ui/awning";
 import { Close } from "@/components/ui/icons";
 import { Empty } from "@/components/ui/states";
 import { Category, getCategories } from "@/lib/categories";
+import { getDeliverTo } from "@/lib/deliver-to-server";
 import { plural, toCents } from "@/lib/format";
+import { placeName } from "@/lib/places";
 import { getPublicProducts } from "@/lib/public-products";
 import { describePage, unlisted } from "@/lib/site";
 
@@ -21,6 +23,7 @@ export const fetchCache = "force-no-store";
 type Params = Record<string, string | string[] | undefined>;
 
 const FILTER_FORM = "filters";
+const waits: Record<string, string> = { "3": "3 days", "7": "a week", "14": "2 weeks", "30": "a month" };
 const bestMatch = { value: "relevance", label: "Best match" };
 const usualSortOptions = [
   { value: "newest", label: "Newest" },
@@ -55,6 +58,8 @@ async function loadList(params: Params) {
   const stalls = readAll(params.stall);
   const colours = readAll(params.colour);
   const sizes = readAll(params.size);
+  const arrivesWithin = waits[read(params.arrivesWithin)] ? read(params.arrivesWithin) : "";
+  const country = await getDeliverTo();
   const sortOptions = search ? [bestMatch, ...usualSortOptions] : usualSortOptions;
   const sort = sortOptions.some(({ value }) => value === read(params.sort)) ? read(params.sort) : sortOptions[0].value;
 
@@ -69,6 +74,8 @@ async function loadList(params: Params) {
       stalls,
       colours,
       sizes,
+      arrivesWithin: Number(arrivesWithin) || undefined,
+      deliverTo: country,
       withChoices: true,
       sort,
       page,
@@ -82,7 +89,7 @@ async function loadList(params: Params) {
   const correctedSearch = products?.meta.correctedSearch;
   const title = category?.name || (search ? `Results for “${correctedSearch ?? search}”` : params.sort === "newest" ? "New in" : "Everything");
 
-  return { categories, category, colours, correctedSearch, inStock, maxPrice, minPrice, page, products, search, sizes, sort, sortOptions, stalls, title };
+  return { arrivesWithin, categories, category, colours, correctedSearch, country, inStock, maxPrice, minPrice, page, products, search, sizes, sort, sortOptions, stalls, title };
 }
 
 export default async function ProductsPage({ searchParams }: Props) {
@@ -94,16 +101,19 @@ export default async function ProductsPage({ searchParams }: Props) {
     redirect(`/stalls/${encodeURIComponent(storeSlug)}`);
   }
 
-  const { categories, category, colours, correctedSearch, inStock, maxPrice, minPrice, products, search, sizes, sort, sortOptions, stalls, title } =
-    await loadList(params);
+  const list = await loadList(params);
+  const { arrivesWithin, categories, category, colours, correctedSearch, country, inStock, maxPrice, minPrice, products, search, sizes, sort, sortOptions, stalls, title } = list;
   const mainCategory = category?.parentId ? categories.find(({ id }) => id === category.parentId) : category;
-  const choices = products?.choices ?? { stalls: [], colours: [], sizes: [] };
+  const choices = products?.choices ?? { stalls: [], colours: [], sizes: [], arrivesWithin: [] };
+  // What was chosen before may not be possible for another country. It stays here, so that it can be changed.
+  const times = Object.keys(waits).filter((days) => days === arrivesWithin || choices.arrivesWithin.includes(Number(days)));
   const filters = [
     ...stalls.map((slug) => ({ label: choices.stalls.find((stall) => stall.slug === slug)?.name ?? slug, without: [`stall=${slug}`] })),
     ...colours.map((colour) => ({ label: colour, without: [`colour=${colour}`] })),
     ...sizes.map((size) => ({ label: `Size ${size}`, without: [`size=${size}`] })),
     minPrice && { label: `From $${minPrice}`, without: ["minPrice"] },
     maxPrice && { label: `Up to $${maxPrice}`, without: ["maxPrice"] },
+    arrivesWithin && { label: `Arrives within ${waits[arrivesWithin]}`, without: ["arrivesWithin"] },
     inStock && { label: "In stock", without: ["inStock"] }
   ].filter((filter) => typeof filter === "object");
   const active = search ? undefined : (mainCategory?.slug ?? (params.sort === "newest" ? "new" : maxPrice === "50" ? "gifts" : undefined));
@@ -162,6 +172,19 @@ export default async function ProductsPage({ searchParams }: Props) {
                 name="colour"
               />
               <FilterChoices asChips chosen={sizes} items={choices.sizes.map((size) => ({ label: size, value: size }))} legend="Size" name="size" />
+              {times.length ? (
+                <fieldset className="border-t border-line py-5">
+                  <legend className="float-left mb-1 w-full font-semibold">Arrives in {placeName(country)}</legend>
+                  <div className="clear-both">
+                    {["", ...times].map((days) => (
+                      <label className="flex min-h-9 w-fit items-center gap-2.5" key={days}>
+                        <input className="tick" defaultChecked={days === arrivesWithin} name="arrivesWithin" type="radio" value={days} />
+                        {days ? `Within ${waits[days]}` : "Any time"}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              ) : null}
               <fieldset className="border-t border-line py-5">
                 <legend className="float-left mb-1 w-full font-semibold">Availability</legend>
                 <label className="clear-both flex h-9 w-fit items-center gap-2.5">

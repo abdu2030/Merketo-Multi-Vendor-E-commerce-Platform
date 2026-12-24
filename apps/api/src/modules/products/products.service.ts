@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
-import { deliveryTermsSelect, quoteDelivery } from "../delivery/delivery";
+import { ARRIVAL_LIMITS, arrivesWithin, deliveryTermsSelect, quoteDelivery } from "../delivery/delivery";
 import { findCountry } from "../delivery/places";
 import { PrismaService } from "../prisma/prisma.service";
 import { ListProductsQueryDto, ProductSort } from "./dto/list-products-query.dto";
@@ -195,7 +195,7 @@ export class ProductsService {
   }
 
   private async findPage(query: ListProductsQueryDto, categoryIds?: string[]) {
-    const where = buildPublicProductWhere(query, categoryIds, await this.findSpellings(query));
+    const where = buildPublicProductWhere(query, categoryIds, await this.findSpellings(query), await this.findStallsInTime(query));
     const take = query.limit ?? 12;
     const skip = ((query.page ?? 1) - 1) * take;
     const words = toSearchWords(query.q ?? "");
@@ -256,15 +256,35 @@ export class ProductsService {
   }
 
   /** The other filters are left out, so a shopper can still add a second colour after choosing the first. */
-  private async findChoices({ q, storeId, storeSlug }: ListProductsQueryDto, categoryIds?: string[]) {
+  private async findChoices({ deliverTo, q, storeId, storeSlug }: ListProductsQueryDto, categoryIds?: string[]) {
     const products = await this.prisma.product.findMany({
       where: buildPublicProductWhere({ q, storeId, storeSlug } as ListProductsQueryDto, categoryIds),
       orderBy: { createdAt: "desc" },
       take: MOST_READ_FOR_CHOICES,
-      select: { optionNames: true, store: { select: { name: true, slug: true } }, variants: { select: { optionValues: true } } }
+      select: { optionNames: true, store: { select: { name: true, slug: true, ...deliveryTermsSelect } }, variants: { select: { optionValues: true } } }
+    });
+    const country = findCountry(deliverTo ?? "");
+    const stalls = [...new Map(products.map(({ store }) => [store.slug, store])).values()];
+
+    return {
+      ...listChoices(products),
+      arrivesWithin: ARRIVAL_LIMITS.filter((days) => stalls.some((stall) => arrivesWithin(stall, country, days)))
+    };
+  }
+
+  /** The dates depend on today and on weekends, so the database can't work them out. */
+  private async findStallsInTime({ arrivesWithin: days, deliverTo }: ListProductsQueryDto) {
+    if (!days) {
+      return undefined;
+    }
+
+    const country = findCountry(deliverTo ?? "");
+    const stalls = await this.prisma.store.findMany({
+      where: { ...openStallWhere, deliveryRates: { some: {} } },
+      select: { id: true, ...deliveryTermsSelect }
     });
 
-    return listChoices(products);
+    return stalls.filter((stall) => arrivesWithin(stall, country, days)).map(({ id }) => id);
   }
 
   /** Sellers write "Blue", "blue" or "BLUE". The database can only look for the exact words, so find out which are used. */
@@ -430,7 +450,12 @@ function collectCategoryIds(rootId: string, categories: { id: string; parentId: 
   return [...ids];
 }
 
-function buildPublicProductWhere(query: ListProductsQueryDto, categoryIds?: string[], spellings?: Spellings): Prisma.ProductWhereInput {
+function buildPublicProductWhere(
+  query: ListProductsQueryDto,
+  categoryIds?: string[],
+  spellings?: Spellings,
+  stallsInTime?: string[]
+): Prisma.ProductWhereInput {
   const search = query.q?.trim();
   // The database reads these signs as "anything", so searching for "%" would list the whole shop.
   const phrase = search?.replace(/[\\%_]/g, "\\$&");
@@ -457,6 +482,7 @@ function buildPublicProductWhere(query: ListProductsQueryDto, categoryIds?: stri
       ...(query.storeId ? { id: query.storeId } : {}),
       ...(query.storeSlug ? { slug: query.storeSlug } : {}),
       ...(query.stalls?.length ? { AND: { slug: { in: query.stalls } } } : {}),
+      ...(stallsInTime ? { OR: [{ id: { in: stallsInTime } }] } : {}),
       sellerProfile: {
         status: SellerStatus.APPROVED
       }

@@ -1,4 +1,4 @@
-import { addWorkingDays, countWorkingDays, DeliveryTerms, quoteDelivery, quoteEachStall, toDay } from "./delivery";
+import { addWorkingDays, arrivesWithin, countWorkingDays, DeliveryTerms, quoteDelivery, quoteEachStall, toDay } from "./delivery";
 import { findCountry } from "./places";
 
 const thursday = new Date("2026-12-24T21:30:00Z");
@@ -35,6 +35,16 @@ describe("delivery prices", () => {
 
     expect(quoteDelivery(stall, ethiopia, 4999, thursday)).toMatchObject({ priceCents: 300, freeFromCents: 5000 });
     expect(quoteDelivery(stall, ethiopia, 5000, thursday)).toMatchObject({ priceCents: 0, freeFromCents: 5000 });
+  });
+
+  it("knows which stalls can be there in time, counting every day of the week", () => {
+    // Sent on Monday 28 December, there by Friday 1 January at the latest: 8 days from now.
+    const stall = terms(rate("ET", 300));
+
+    expect(arrivesWithin(stall, ethiopia, 7, thursday)).toBe(false);
+    expect(arrivesWithin(stall, ethiopia, 8, thursday)).toBe(true);
+    expect(arrivesWithin(stall, findCountry("France"), 30, thursday)).toBe(false);
+    expect(arrivesWithin({ dispatchDays: null, deliveryRates: [] }, ethiopia, 30, thursday)).toBe(false);
   });
 
   it("counts the working days between two moments", () => {
