@@ -13,6 +13,8 @@ export type SellerStore = {
   bannerUrl?: string | null;
   deliveryNote: string | null;
   returnsNote: string | null;
+  /** Null until the seller sets delivery prices. */
+  dispatchDays: number | null;
   status: StoreStatus;
   createdAt: string;
   updatedAt: string;
