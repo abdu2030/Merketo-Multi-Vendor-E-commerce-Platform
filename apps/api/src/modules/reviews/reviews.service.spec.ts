@@ -28,6 +28,7 @@ describe("ReviewsService", () => {
     expect(prisma.orderItem.findFirst).toHaveBeenCalledWith({
       where: {
         productId: "product_1",
+        sellerFulfillmentStatus: { in: [OrderStatus.PAID, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED] },
         order: {
           buyerId: "buyer_1",
           status: { in: [OrderStatus.PAID, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED] }

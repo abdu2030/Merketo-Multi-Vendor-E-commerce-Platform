@@ -47,6 +47,8 @@ export class ReviewsService {
     const purchase = await this.prisma.orderItem.findFirst({
       where: {
         productId: product.id,
+        // Other things in the order can go on after this one was cancelled.
+        sellerFulfillmentStatus: { in: reviewableOrderStatuses },
         order: {
           buyerId,
           status: { in: reviewableOrderStatuses }
