@@ -3,7 +3,7 @@ import { SITE_URL } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
-const FILTERS = ["q", "sort", "minPrice", "maxPrice", "inStock", "stall", "colour", "size"];
+const FILTERS = ["q", "sort", "minPrice", "maxPrice", "inStock", "stall", "colour", "size", "arrivesWithin"];
 
 /**
  * Filters make endless versions of the same lists, so search engines are asked to skip them.

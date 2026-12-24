@@ -64,6 +64,8 @@ export type ProductChoices = {
   stalls: { name: string; slug: string }[];
   colours: string[];
   sizes: string[];
+  /** The delivery times that at least one stall can meet, in days. */
+  arrivesWithin: number[];
 };
 
 export type PublicProductsResponse = {
@@ -95,6 +97,9 @@ export type PublicProductQuery = {
   stalls?: string[];
   colours?: string[];
   sizes?: string[];
+  /** Days. Only counts together with the country in `deliverTo`. */
+  arrivesWithin?: number;
+  deliverTo?: string;
   withChoices?: boolean;
   sort?: string;
   page?: number;
