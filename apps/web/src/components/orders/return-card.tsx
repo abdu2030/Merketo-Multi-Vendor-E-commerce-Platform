@@ -6,7 +6,20 @@ import { OrderReturn, reasons } from "@/lib/returns";
 export type ReturnedThing = { id: string; productTitle: string; optionLabel: string | null };
 
 /** One return: how far it is, what is coming back and why, and below that whatever this person can do about it. */
-export function ReturnCard({ children, one, things, title }: { children?: ReactNode; one: OrderReturn; things: ReturnedThing[]; title: string }) {
+export function ReturnCard({
+  about,
+  children,
+  one,
+  things,
+  title
+}: {
+  /** Which order it is from, when the page doesn't say so already. */
+  about?: string;
+  children?: ReactNode;
+  one: OrderReturn;
+  things: ReturnedThing[];
+  title: string;
+}) {
   return (
     <article className="border border-line px-3.5 py-5 sm:px-6">
       <h3 className="break-words font-sans text-base font-semibold tracking-normal">{title}</h3>
@@ -22,6 +35,7 @@ export function ReturnCard({ children, one, things, title }: { children?: ReactN
           );
         })}
       </ul>
+      {about ? <p className="mt-1 break-words text-sm text-muted">{about}</p> : null}
       <p className="mt-1 text-sm text-muted">
         Asked {formatDate(one.createdAt)}: {reasons.find(({ value }) => value === one.reason)?.label}
       </p>

@@ -7,6 +7,7 @@ import { Notice } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
 import { formatMoney, messageFrom, toCents } from "@/lib/format";
 import type { GiveBackChoice, MoneyLeft } from "@/lib/refunds";
+import type { OrderReturn } from "@/lib/returns";
 
 const DELIVERY = "delivery";
 const SHORTEST_REASON = 5;
@@ -24,6 +25,7 @@ const wasSent = (status?: string) => status === "SHIPPED" || status === "DELIVER
  */
 export function GiveBackDialog({
   currency,
+  forReturn: returnNow,
   left: leftNow,
   onClose,
   onGiveBack,
@@ -32,6 +34,8 @@ export function GiveBackDialog({
   title
 }: {
   currency: string;
+  /** What the buyer gives back for it. It then starts with what they were promised. */
+  forReturn?: OrderReturn;
   left: MoneyLeft;
   onClose: () => void;
   onGiveBack: (choice: GiveBackChoice) => Promise<void>;
@@ -41,7 +45,9 @@ export function GiveBackDialog({
   title: string;
 }) {
   const id = useId();
-  const [{ left, things }] = useState({ left: leftNow, things: thingsNow });
+  const [{ forReturn, left, things }] = useState({ forReturn: returnNow, left: leftNow, things: thingsNow });
+  // It has to be on its way at least, or here without the buyer having said so. After a refund, someone has decided about that already.
+  const canRestock = forReturn?.status === "ACCEPTED" || (Boolean(forReturn?.sentAt) && forReturn?.status !== "REFUNDED");
   const everything: Row[] = [
     ...things.map((thing) => ({ ...thing, leftCents: left.items.find(({ itemId }) => itemId === thing.id)?.amountCents ?? 0 })),
     { id: DELIVERY, name: "Delivery", optionLabel: null, leftCents: left.deliveryCents }
@@ -50,11 +56,16 @@ export function GiveBackDialog({
   const delivery = rows.find(({ id }) => id === DELIVERY);
   const sentSomething = things.some(({ status }) => wasSent(status));
   const [amounts, setAmounts] = useState<Record<string, string>>(() => {
+    if (forReturn) {
+      return startWithMissing(rows, forReturn.missing);
+    }
+
     const starts = rows.filter((row) => row.id !== DELIVERY && (!startWith || row.id === startWith));
 
     return followWithDelivery({}, Object.fromEntries(starts.map((row) => [row.id, inDollars(row.leftCents)])));
   });
-  const [reason, setReason] = useState("");
+  const [restock, setRestock] = useState(canRestock && Boolean(forReturn?.sentAt) && forReturn?.reason !== "FAULTY");
+  const [reason, setReason] = useState(forReturn ? "For your return." : "");
   const [showsProblems, setShowsProblems] = useState(false);
   const [error, setError] = useState("");
   /** What the API said about the reason, until someone changes it. */
@@ -117,7 +128,8 @@ export function GiveBackDialog({
         items: chosen.filter((row) => row.id !== DELIVERY).map((row) => ({ itemId: row.id, amountCents: cents(row), status: row.status! })),
         deliveryCents: chosen.filter((row) => row.id === DELIVERY).reduce((_, row) => cents(row), 0),
         leftCents: left.totalCents,
-        reason: reason.trim()
+        reason: reason.trim(),
+        endsReturn: forReturn && { returnId: forReturn.id, restock }
       });
     } catch (caught) {
       const aboutReason = caught instanceof ApiError ? caught.fields.find(({ field }) => field === "reason") : undefined;
@@ -177,6 +189,15 @@ export function GiveBackDialog({
             })}
           </ul>
         </fieldset>
+        {canRestock ? (
+          <label className="flex cursor-pointer gap-3">
+            <input checked={restock} className="tick mt-[3px]" onChange={() => setRestock((before) => !before)} type="checkbox" />
+            <span>
+              <span className="block font-medium">Put it back on sale</span>
+              <span className="block text-sm text-muted">Only when it’s back, and as good as new.</span>
+            </span>
+          </label>
+        ) : null}
         <Field hint="The buyer reads this in an email and on their order." label="Reason" problem={showsProblems ? reasonProblem : undefined} problemId={`${id}-reason`}>
           <textarea
             aria-describedby={showsProblems && reasonProblem ? `${id}-reason` : undefined}
@@ -209,8 +230,21 @@ export function GiveBackDialog({
     if (row.id === DELIVERY || isClosed(row.status) || cents === undefined) return "";
     if (cents < row.leftCents) return "It stays in the order.";
 
+    if (canRestock) return "It’s marked as refunded.";
+
     return wasSent(row.status) ? "It’s marked as refunded, and stays with the buyer." : "It’s cancelled and goes back on sale, so don’t send it.";
   }
+}
+
+/** What the buyer was promised and didn't get yet. */
+function startWithMissing(rows: Row[], { deliveryCents, items }: MoneyLeft) {
+  return Object.fromEntries(
+    rows.flatMap((row) => {
+      const cents = row.id === DELIVERY ? deliveryCents : items.find(({ itemId }) => itemId === row.id)?.amountCents;
+
+      return cents ? [[row.id, inDollars(cents)]] : [];
+    })
+  );
 }
 
 const inDollars = (cents: number) => (cents / 100).toFixed(2);
