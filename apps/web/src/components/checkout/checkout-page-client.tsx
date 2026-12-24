@@ -5,8 +5,9 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SessionRetryCard } from "@/components/auth/session-retry";
 import { AddressForm, AddressInputs, emptyAddress, TextInput, toAddressInput } from "@/components/checkout/address-inputs";
+import { DeliverySection } from "@/components/checkout/delivery-section";
 import { OrderSummary } from "@/components/checkout/order-summary";
-import { totalWith } from "@/components/checkout/total-rows";
+import { TotalRows, totalWith } from "@/components/checkout/total-rows";
 import { useCartDelivery } from "@/components/checkout/use-cart-delivery";
 import { emptyVisitorForm, VisitorDetails } from "@/components/checkout/visitor-details";
 import { useDeliverTo } from "@/components/shop/deliver-to";
@@ -51,7 +52,7 @@ function CheckoutPage() {
   // Someone without a saved address sees the price for the country in the form.
   const country = selectedAddress?.country ?? typedCountry;
   const quote = useCartDelivery(accessToken, cart, country);
-  const unreachable = quote.delivery?.stalls.filter(({ delivers }) => !delivers) ?? [];
+  const canDeliver = quote.delivery?.stalls.every(({ delivers }) => delivers);
 
   const loadCheckout = useCallback(async () => {
     setIsLoading(true);
@@ -100,9 +101,8 @@ function CheckoutPage() {
       cart.items.length > 0 &&
       cart.totals.invalidItemCount === 0 &&
       !cart.totals.hasStockIssues &&
-      quote.delivery &&
-      !quote.isChecking &&
-      !unreachable.length
+      canDeliver &&
+      !quote.isChecking
   );
 
   const handleCreateAddress = async (event: FormEvent<HTMLFormElement>) => {
@@ -275,22 +275,16 @@ function CheckoutPage() {
     <section className="border-t border-line py-7">
       <h2 className="text-2xl">Payment</h2>
       <p className="mt-3">You’ll enter your card on Stripe’s secure page, then come straight back here.</p>
+      {/* On a wide screen, the order beside the form has the same rows. */}
+      <div className="mt-5 lg:hidden">
+        <TotalRows cart={cart} quote={quote} />
+      </div>
       {cart.totals.invalidItemCount || cart.totals.hasStockIssues ? (
         <Notice className="mt-5">
           Something in your cart has sold out or changed.{" "}
           <Link className="link" href="/cart">
             Check your cart
           </Link>
-        </Notice>
-      ) : null}
-      {unreachable.length ? (
-        <Notice className="mt-5">
-          {unreachable.map(({ storeName }) => storeName).join(" and ")} {unreachable.length === 1 ? "doesn’t" : "don’t"} deliver to {quote.delivery?.country}. Choose
-          another address, or{" "}
-          <Link className="link" href="/cart">
-            take those things out of your cart
-          </Link>
-          .
         </Notice>
       ) : null}
       {payError ? <Notice className="mt-5">{payError}</Notice> : null}
@@ -370,17 +364,19 @@ function CheckoutPage() {
                   </button>
                 )}
               </section>
+              <DeliverySection cart={cart} quote={quote} />
               {payment}
             </>
           ) : (
             <form onSubmit={handleVisitorPay}>
               <VisitorDetails onChange={(changed) => setVisitor((current) => ({ ...current, ...changed }))} usualCountry={usualCountry} value={visitor} />
+              <DeliverySection cart={cart} quote={quote} />
               {payment}
             </form>
           )}
         </div>
 
-        <OrderSummary cart={cart} country={country} quote={quote} />
+        <OrderSummary cart={cart} quote={quote} />
       </div>
     </CheckoutFrame>
   );

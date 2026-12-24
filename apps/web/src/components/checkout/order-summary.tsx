@@ -1,4 +1,3 @@
-import { StallDelivery } from "@/components/checkout/stall-delivery";
 import { TotalRows } from "@/components/checkout/total-rows";
 import type { useCartDelivery } from "@/components/checkout/use-cart-delivery";
 import { Awning, stallColor } from "@/components/ui/awning";
@@ -7,7 +6,7 @@ import { groupByStore } from "@/lib/by-store";
 import type { CartSummary } from "@/lib/cart";
 import { formatMoney } from "@/lib/format";
 
-export function OrderSummary({ cart, country, quote }: { cart: CartSummary; country: string | null; quote: ReturnType<typeof useCartDelivery> }) {
+export function OrderSummary({ cart, quote }: { cart: CartSummary; quote: ReturnType<typeof useCartDelivery> }) {
   const stalls = groupByStore(cart.items, (item) => item.product.store);
 
   return (
@@ -29,20 +28,12 @@ export function OrderSummary({ cart, country, quote }: { cart: CartSummary; coun
                 <p className="font-semibold">{formatMoney(pricing.lineTotalCents, pricing.currency)}</p>
               </div>
             ))}
-            <StallDelivery
-              className="mt-3.5 border-t border-line pt-3 text-sm"
-              delivery={quote.delivery}
-              itemsCents={items.reduce((sum, item) => sum + item.pricing.lineTotalCents, 0)}
-              storeId={store.id}
-            />
           </div>
         </section>
       ))}
-      {country ? (
-        <div className="mt-5">
-          <TotalRows cart={cart} quote={quote} />
-        </div>
-      ) : null}
+      <div className="mt-5 hidden lg:block">
+        <TotalRows cart={cart} quote={quote} />
+      </div>
     </aside>
   );
 }
