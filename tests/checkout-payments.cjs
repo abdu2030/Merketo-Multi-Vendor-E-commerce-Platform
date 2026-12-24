@@ -398,8 +398,8 @@ test("an abandoned checkout and a cancelled item give their stock back to the ri
 
   await payAndNotify(await startCheckout(buyer));
   const [{ items: [item] }] = await ordersOf(buyer);
-  const { sellerProfile: seller } = await db.store.findUniqueOrThrow({ where: { id: shoe.storeId }, include: { sellerProfile: true } });
-  await new SellerOrdersService(prisma, { enqueue: async () => {} }).updateFulfillment(seller.userId, item.id, { status: "CANCELLED" });
+  assert.deepEqual(await stockLeft(shoe), { Blue: 2, Red: 0, total: 2 });
+  await giveBack(shoe, item.orderId, { items: [{ itemId: item.id, amountCents: 3000, status: item.sellerFulfillmentStatus }], leftCents: 3000 });
   assert.deepEqual(await stockLeft(shoe), { Blue: 2, Red: 2, total: 4 });
 });
 
@@ -1175,6 +1175,26 @@ test("a seller gives back a part and then the rest, and never more than was paid
   const [after] = await ordersOf(buyer);
   assert.deepEqual([orderItem(after, product).sellerFulfillmentStatus, after.status, await stockOf(product)], ["REFUNDED", "PAID", 4]);
   await assert.rejects(giveBack(product, order.id, { items: [{ itemId, amountCents: 1, status: "REFUNDED" }], leftCents: 0 }), { status: 409 });
+});
+
+test("a seller sees what went back at their own stall, and can't put it in the order again", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const other = await createProduct({ priceCents: 9000, stock: 5 });
+  const buyer = await createBuyer([[product, 1], [other, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [order] = await ordersOf(buyer);
+  const item = orderItem(order, product);
+  assert.equal((await sellerOrderOf(product)).left.totalCents, 2000);
+  await giveBack(product, order.id, { items: [{ itemId: item.id, amountCents: 2000, status: "PAID" }], leftCents: 2000 });
+
+  const { left, refunds: seen } = await sellerOrderOf(product);
+  assert.deepEqual([left.totalCents, seen.map(({ amountCents, reason }) => [amountCents, reason])], [0, [[2000, "We ran out"]]]);
+  assert.deepEqual((await sellerOrderOf(other)).refunds, []);
+  await assert.rejects(moveItem(product, item, "SHIPPED"), { status: 409 });
+  // Cancelling something always gives the money back.
+  await assert.rejects(moveItem(other, orderItem(order, other), "CANCELLED"), { status: 400 });
+  await moveItem(other, orderItem(order, other), "DELIVERED");
+  assert.equal((await ordersOf(buyer))[0].status, "DELIVERED");
 });
 
 test("money that Stripe can't take yet stays owed, and is sent once", async () => {

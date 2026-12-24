@@ -46,6 +46,8 @@ describe("SellerOrdersService", () => {
       },
       // Not what the other stall in the same order charges.
       delivery: { priceCents: 600, sendBy: "2026-07-02" },
+      left: { totalCents: 2540, deliveryCents: 540, items: [{ itemId: "order_item_1", amountCents: 2000 }] },
+      refunds: [{ id: "refund_1", amountCents: 250, reason: "A scratch" }],
       shippingAddress: { line1: "123 Market Street", city: "Addis Ababa", country: "Ethiopia", phone: "+1 555 0100" }
     });
     expect(JSON.stringify(result)).not.toContain("9900");
@@ -72,10 +74,14 @@ describe("SellerOrdersService", () => {
   it("keeps seller fulfillment updates scoped to the seller store", async () => {
     const enqueue = jest.fn().mockResolvedValue(true);
     const tx = {
+      $queryRaw: jest.fn(),
       orderItem: {
         update: jest.fn(),
         findMany: jest.fn().mockResolvedValue([{ sellerFulfillmentStatus: OrderStatus.SHIPPED }]),
-        findUniqueOrThrow: jest.fn().mockResolvedValue(buildSellerOrderItem({ id: "order_item_1", storeId: "store_seller_1", trackingNumber: "TRACK123" }))
+        // Read again once nobody else can change it, and then once more for the answer.
+        findUniqueOrThrow: jest.fn()
+          .mockResolvedValueOnce({ id: "order_item_1", orderId: "order_1", sellerFulfillmentStatus: OrderStatus.PAID, courier: null, trackingNumber: null, packingAt: null, sentAt: null, deliveredAt: null })
+          .mockResolvedValue(buildSellerOrderItem({ id: "order_item_1", storeId: "store_seller_1", trackingNumber: "TRACK123" }))
       },
       order: {
         update: jest.fn()
@@ -210,8 +216,16 @@ function buildSellerOrderItem({
       status: OrderStatus.PAID,
       placedAt: new Date("2026-07-01T10:00:00.000Z"),
       deliveries: [
-        { storeId: "store_other", priceCents: 9900, sendBy: new Date("2026-07-09") },
-        { storeId, priceCents: 600, sendBy: new Date("2026-07-02") }
+        { storeId: "store_other", priceCents: 9900, paidCents: 9900, sendBy: new Date("2026-07-09") },
+        { storeId, priceCents: 600, paidCents: 540, sendBy: new Date("2026-07-02") }
+      ],
+      items: [
+        { id: "item_other", storeId: "store_other", totalCents: 9900, paidCents: 9900, sellerFulfillmentStatus: OrderStatus.PAID },
+        { id, storeId, totalCents: 2500, paidCents: 2250, sellerFulfillmentStatus: OrderStatus.PAID }
+      ],
+      refunds: [
+        { id: "refund_other", storeId: "store_other", amountCents: 9900, reason: "Theirs", lines: [{ orderItemId: "item_other", amountCents: 9900 }] },
+        { id: "refund_1", storeId, amountCents: 250, reason: "A scratch", lines: [{ orderItemId: id, amountCents: 250 }] }
       ],
       shippingAddress: { id: "address_1", label: "Mum’s house", line1: "123 Market Street", city: "Addis Ababa", country: "Ethiopia", phone: "+1 555 0100" },
       buyer: {
