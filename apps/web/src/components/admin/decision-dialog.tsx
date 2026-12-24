@@ -48,7 +48,7 @@ export function DecisionDialog({
   }
 
   return (
-    <Dialog onClose={onClose} title={title}>
+    <Dialog isBusy={isSaving} onClose={onClose} title={title}>
       <form className="mt-3 grid gap-5" onSubmit={handleSubmit}>
         <p>{text}</p>
         {needsReason ? (
