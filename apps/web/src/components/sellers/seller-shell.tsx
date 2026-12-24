@@ -63,6 +63,7 @@ export function SellerShell({ children }: { children: ReactNode }) {
           { count: toSend.length, href: "/dashboard/seller/orders", label: "Orders" },
           { href: "/dashboard/seller/products", label: "Products" },
           { href: "/dashboard/seller/delivery", label: "Delivery" },
+          { href: "/dashboard/seller/discounts", label: "Discount codes" },
           { href: "/dashboard/seller/settings", label: "Stall settings" }
         ]}
         title={store?.name ?? "Your stall"}

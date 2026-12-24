@@ -141,3 +141,75 @@ test("a code that someone forgot to apply is looked up before they pay, on a pho
   await expect(page.getByRole("heading", { name: "Confirming your payment" })).toBeVisible();
   expect(opened).toHaveLength(2);
 });
+
+test("a seller makes a code, changes it and deletes it", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill(seller);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
+  await page.goto("/dashboard/seller/discounts");
+  await page.getByRole("button", { name: "Make a code" }).click();
+  const dialog = page.getByRole("dialog");
+  const save = dialog.getByRole("button", { name: "Save code" });
+
+  await dialog.getByLabel("Code").fill("hi");
+  await save.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Use 4 to 20 letters and numbers for the code, such as SPRING10.");
+  await dialog.getByLabel("Code").fill(code("SEND"));
+  await dialog.getByRole("textbox", { name: "Percentage" }).fill("95");
+  await save.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Enter a percentage from 1 to 90, as a whole number.");
+  await dialog.getByRole("textbox", { name: "Percentage" }).fill("15");
+  await dialog.getByLabel("First day (optional)").fill("2027-03-02");
+  await dialog.getByLabel("Last day (optional)").pressSequentially("03");
+  await save.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Enter a whole date that exists, or leave it empty.");
+  await dialog.getByLabel("Last day (optional)").fill("2027-03-01");
+  await save.click();
+  await expect(dialog.getByRole("alert")).toHaveText("The last day can’t be before the first.");
+  await dialog.getByLabel("Last day (optional)").fill("2027-03-02");
+  await save.click();
+  // Another stall or the marketplace has it.
+  await expect(dialog.getByRole("alert")).toHaveText("That code is already taken. Try another one.");
+  await dialog.getByLabel("Code").fill(code("spring").toLowerCase());
+  await dialog.getByLabel("Smallest order (optional)").fill("30");
+  await dialog.getByLabel("Most times it can be used (optional)").fill("50");
+  await save.click();
+
+  const row = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: code("SPRING"), exact: true }) });
+  await expect(row).toContainText("15% off, from $30.00");
+  await expect(row).toContainText("Used 0 of 50 times");
+  await expect(row).toContainText("Starts 2 Mar 2027");
+  // One whole day, as the seller's own clock counts it.
+  const { endsAt, startsAt } = await db.discountCode.findUniqueOrThrow({ where: { code: code("SPRING") } });
+  expect(endsAt!.getTime() - startsAt.getTime()).toBe(86_400_000);
+
+  // Someone else in the same stall made it in another time zone, so its days start at another hour here.
+  const later = (date: Date) => new Date(date.getTime() + 5 * 3_600_000);
+  const elsewhere = { startsAt: later(startsAt), endsAt: later(endsAt!) };
+  await db.discountCode.update({ where: { code: code("SPRING") }, data: elsewhere });
+  await page.reload();
+  await row.getByRole("button", { name: "Edit " + code("SPRING") }).click();
+  await dialog.getByRole("textbox", { name: "Percentage" }).fill("20");
+  await save.click();
+  await expect(row).toContainText("20% off, from $30.00");
+  expect(await db.discountCode.findUniqueOrThrow({ where: { code: code("SPRING") }, select: { startsAt: true, endsAt: true } })).toEqual(elsewhere);
+
+  await row.getByRole("button", { name: "Edit " + code("SPRING") }).click();
+  await dialog.getByLabel("Last day (optional)").fill("2027-03-02");
+  await expect(dialog.getByLabel("Last day (optional)")).toHaveValue("2027-03-02");
+  await dialog.getByLabel("What it does").selectOption("Free delivery");
+  await dialog.getByLabel("First day (optional)").fill("");
+  await dialog.getByLabel("Last day (optional)").fill("");
+  await dialog.getByLabel("Each person can use it once").check();
+  await save.click();
+  await expect(row).toContainText("Free delivery, from $30.00, once for each person");
+  await expect(row).toContainText("Works");
+
+  await row.getByRole("button", { name: "Delete " + code("SPRING") }).click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText(code("SPRING") + " is deleted.")).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(await db.discountCode.count({ where: { code: code("SPRING") } })).toBe(0);
+});
