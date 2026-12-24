@@ -16,6 +16,7 @@ const PATH = "/dashboard/admin/orders";
 const groups: { filters: AdminOrderFilters; label: string }[] = [
   { filters: {}, label: "All" },
   { filters: { refunds: "stuck" }, label: "Refunds to check" },
+  { filters: { returns: "waiting" }, label: "Returns to check" },
   { filters: { status: "PAID" }, label: "Paid" },
   { filters: { status: "PROCESSING" }, label: "Being packed" },
   { filters: { status: "SHIPPED" }, label: "On the way" },
@@ -25,7 +26,7 @@ const groups: { filters: AdminOrderFilters; label: string }[] = [
 ];
 
 /** Every order in the marketplace. What someone looks for is in the address, so going back finds it again. */
-export function AdminOrders({ page, refunds, search, status }: AdminOrderFilters) {
+export function AdminOrders({ page, refunds, returns, search, status }: AdminOrderFilters) {
   const { accessToken } = useAuth();
   const router = useRouter();
   const [result, setResult] = useState<{ orders: AdminOrderSummary[]; total: number; pages: number } | null>(null);
@@ -42,7 +43,7 @@ export function AdminOrders({ page, refunds, search, status }: AdminOrderFilters
       setError("");
 
       try {
-        const next = await getAdminOrders(token, { page, refunds, search, status });
+        const next = await getAdminOrders(token, { page, refunds, returns, search, status });
         if (isCurrent) setResult(next);
       } catch (caught) {
         if (isCurrent) {
@@ -61,13 +62,13 @@ export function AdminOrders({ page, refunds, search, status }: AdminOrderFilters
     return () => {
       isCurrent = false;
     };
-  }, [accessToken, page, refunds, reloads, search, status]);
+  }, [accessToken, page, refunds, reloads, returns, search, status]);
 
   function find(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const words = String(new FormData(event.currentTarget).get("search")).trim();
 
-    router.push(`${PATH}${toQuery({ refunds, search: words, status })}`);
+    router.push(`${PATH}${toQuery({ refunds, returns, search: words, status })}`);
   }
 
   return (
@@ -85,7 +86,7 @@ export function AdminOrders({ page, refunds, search, status }: AdminOrderFilters
       <nav aria-label="Groups of orders" className="-mx-4 mt-5 flex gap-7 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0">
         {groups.map(({ filters, label }) => (
           <Link
-            aria-current={filters.status === status && filters.refunds === refunds ? "page" : undefined}
+            aria-current={filters.status === status && filters.refunds === refunds && filters.returns === returns ? "page" : undefined}
             className="flex h-12 flex-none items-center border-b-[3px] border-transparent pt-[3px] font-medium aria-[current=page]:border-green focus-visible:-outline-offset-2"
             href={`${PATH}${toQuery({ ...filters, search })}`}
             key={label}
@@ -131,12 +132,16 @@ export function AdminOrders({ page, refunds, search, status }: AdminOrderFilters
               </li>
             ))}
           </ul>
-          <PageLinks hrefFor={(next) => `${PATH}${toQuery({ page: String(next), refunds, search, status })}`} page={Number(page) || 1} totalPages={result.pages} />
+          <PageLinks hrefFor={(next) => `${PATH}${toQuery({ page: String(next), refunds, returns, search, status })}`} page={Number(page) || 1} totalPages={result.pages} />
         </>
       ) : result && !isLoading ? (
         <div className="mt-6">
-          <Empty title={refunds ? "Every refund got through" : "No orders like that"}>
-            {refunds ? "One shows up here when a bank refuses it, or when Stripe keeps saying no." : search ? "Try fewer letters, or another group above." : "Choose another group above."}
+          <Empty title={refunds ? "Every refund got through" : returns ? "No return needs you" : "No orders like that"}>
+            {refunds
+              ? "One shows up here when a bank refuses it, or when Stripe keeps saying no."
+              : returns
+                ? "One shows up here when the buyer asks for help, or when a stall keeps them waiting."
+                : search ? "Try fewer letters, or another group above." : "Choose another group above."}
           </Empty>
         </div>
       ) : null}
