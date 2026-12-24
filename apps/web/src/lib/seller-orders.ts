@@ -14,7 +14,12 @@ export type SellerOrderItem = {
   quantity: number;
   totalCents: number;
   sellerFulfillmentStatus: SellerFulfillmentStatus;
+  courier: string | null;
   trackingNumber: string | null;
+  /** When each step began. Null for a step that was skipped, or that hasn't come yet. */
+  packingAt: string | null;
+  sentAt: string | null;
+  deliveredAt: string | null;
   createdAt: string;
   updatedAt: string;
   product: {
@@ -56,6 +61,8 @@ export type SellerOrdersResponse = {
     slug: string;
   };
   items: SellerOrderItem[];
+  /** The couriers whose parcels a buyer can follow from the order. */
+  couriers: string[];
   metrics: {
     orderItems: number;
     orders: number;
@@ -75,6 +82,7 @@ export function getSellerOrders(accessToken: string, status?: SellerFulfillmentS
 
 export type SellerOrderFulfillmentInput = {
   status: SellerFulfillmentStatus;
+  courier?: string;
   trackingNumber?: string;
 };
 
