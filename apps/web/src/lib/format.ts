@@ -40,6 +40,13 @@ export function plural(count: number, one: string, many = `${one}s`) {
   return `${formatCount(count)} ${count === 1 ? one : many}`;
 }
 
+/** What is wrong with each field, for a form that doesn't show it next to the field itself. */
+export function problemsFrom(error: unknown, fallback: string) {
+  const problems = error instanceof ApiError ? error.fields.flatMap(({ messages }) => messages) : [];
+
+  return problems.join(" ") || messageFrom(error, fallback);
+}
+
 /** What the API said went wrong. When the API itself broke, it only says “Internal server error”, so use our words. */
 export function messageFrom(error: unknown, fallback: string) {
   const isOurFault = error instanceof ApiError && error.status >= 500;
