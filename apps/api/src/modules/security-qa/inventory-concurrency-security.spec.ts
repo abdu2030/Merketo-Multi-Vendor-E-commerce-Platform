@@ -1,9 +1,12 @@
+import { ConflictException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OrderStatus, PaymentStatus, ProductStatus, SellerStatus } from "@prisma/client";
+import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { CartCacheService } from "../cart/cart-cache.service";
 import { CheckoutService } from "../checkout/checkout.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
-import { SellerOrdersService } from "../seller-orders/seller-orders.service";
+import { RefundSender } from "../refunds/refund-sender.service";
+import { RefundsService } from "../refunds/refunds.service";
 
 describe("Inventory and concurrency security", () => {
   it("gives the final item to one of two paid checkout sessions and owes the other a refund", async () => {
@@ -107,18 +110,11 @@ describe("Inventory and concurrency security", () => {
     let stockQuantity = 0;
     let itemStatus: OrderStatus = OrderStatus.PAID;
     const tx = {
+      $queryRaw: jest.fn(),
       orderItem: {
-        updateMany: jest.fn(async () => {
-          if (itemStatus === OrderStatus.CANCELLED) {
-            return { count: 0 };
-          }
-
-          itemStatus = OrderStatus.CANCELLED;
-          return { count: 1 };
-        }),
-        update: jest.fn(),
-        findMany: jest.fn().mockResolvedValue([{ sellerFulfillmentStatus: OrderStatus.CANCELLED }]),
-        findUniqueOrThrow: jest.fn().mockImplementation(() => Promise.resolve(buildSellerOrderItem(itemStatus)))
+        update: jest.fn(async ({ data }: { data: { sellerFulfillmentStatus: OrderStatus } }) => {
+          itemStatus = data.sellerFulfillmentStatus;
+        })
       },
       product: {
         updateMany: jest.fn(async ({ data }: { data: { stockQuantity: { increment: number } } }) => {
@@ -127,24 +123,33 @@ describe("Inventory and concurrency security", () => {
         })
       },
       productVariant: { count: jest.fn().mockResolvedValue(0) },
-      inventoryLog: { create: jest.fn() },
-      order: { update: jest.fn() },
-      auditLog: { create: jest.fn() }
+      inventoryLog: { createMany: jest.fn() },
+      refund: { create: jest.fn().mockResolvedValue({ id: "refund_1", amountCents: 1000 }) },
+      payment: { update: jest.fn() },
+      order: { update: jest.fn(), findUnique: jest.fn().mockImplementation(async () => buildRefundableOrder(itemStatus)) }
     };
-    const prisma = createSellerOrderPrisma(tx, () => itemStatus);
-    const service = new SellerOrdersService(
+    const prisma = {
+      store: { findFirst: jest.fn().mockResolvedValue({ id: "store_1" }) },
+      $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx))
+    };
+    const send = jest.fn();
+    const refunds = new RefundsService(
       prisma as never,
-      { enqueue: jest.fn() } as unknown as EmailQueueService
+      { create: jest.fn() } as unknown as AuditLogsService,
+      { enqueue: jest.fn() } as unknown as EmailQueueService,
+      { send } as unknown as RefundSender
     );
+    const cancel = () =>
+      refunds.giveBackAsSeller("seller_user_1", "order_1", { items: [{ itemId: "order_item_1", amountCents: 1000, status: OrderStatus.PAID }], deliveryCents: 0, leftCents: 1000, reason: "Sold out" });
 
-    await service.updateFulfillment("seller_user_1", "order_item_1", { status: OrderStatus.CANCELLED });
-    await service.updateFulfillment("seller_user_1", "order_item_1", { status: OrderStatus.CANCELLED });
+    await cancel();
+    await expect(cancel()).rejects.toBeInstanceOf(ConflictException);
 
-    expect(tx.orderItem.updateMany).toHaveBeenCalledTimes(2);
     expect(tx.product.updateMany).toHaveBeenCalledTimes(1);
-    expect(tx.inventoryLog.create).toHaveBeenCalledTimes(1);
+    expect(tx.inventoryLog.createMany).toHaveBeenCalledTimes(1);
+    expect(tx.refund.create).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
     expect(stockQuantity).toBe(1);
-    expect(stockQuantity).toBeGreaterThanOrEqual(0);
   });
 });
 
@@ -290,53 +295,31 @@ function buildOrderEmailRecord() {
   };
 }
 
-function createSellerOrderPrisma(tx: Record<string, unknown>, getStatus: () => OrderStatus) {
-  return {
-    sellerProfile: {
-      findUnique: jest.fn().mockResolvedValue({
-        status: SellerStatus.APPROVED,
-        store: { id: "store_1", name: "Seller Store", slug: "seller-store", status: SellerStatus.APPROVED }
-      })
-    },
-    orderItem: {
-      findFirst: jest.fn().mockImplementation(() => Promise.resolve({
-        id: "order_item_1",
-        orderId: "order_1",
-        productId: "product_1",
-        quantity: 1,
-        sellerFulfillmentStatus: getStatus(),
-        trackingNumber: null
-      }))
-    },
-    $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx))
-  };
-}
+function buildRefundableOrder(sellerFulfillmentStatus: OrderStatus) {
+  const isRefunded = sellerFulfillmentStatus === OrderStatus.CANCELLED;
 
-function buildSellerOrderItem(status: OrderStatus) {
   return {
-    id: "order_item_1",
-    storeId: "store_1",
-    productId: "product_1",
-    productTitle: "Seller Product",
-    productImage: null,
-    unitPriceCents: 1000,
-    quantity: 1,
-    totalCents: 1000,
-    sellerFulfillmentStatus: status,
-    trackingNumber: null,
-    createdAt: new Date("2026-07-01T10:00:00.000Z"),
-    updatedAt: new Date("2026-07-01T10:00:00.000Z"),
-    product: { id: "product_1", slug: "seller-product", status: ProductStatus.APPROVED },
-    store: { id: "store_1", name: "Seller Store", slug: "seller-store" },
-    order: {
-      id: "order_1",
-      orderNumber: "ORD-STOCK",
-      status,
-      placedAt: new Date("2026-07-01T10:00:00.000Z"),
-      deliveries: [],
-      shippingAddress: { line1: "1 Main" },
-      buyer: { id: "buyer_1", fullName: "Buyer One", email: "buyer@example.com", phone: null },
-      payment: { id: "payment_1", status: PaymentStatus.PAID, amountCents: 1000, currency: "USD", provider: "stripe", providerRef: "cs_1", createdAt: new Date("2026-07-01T10:00:00.000Z") }
-    }
+    id: "order_1",
+    orderNumber: "ORD-STOCK",
+    linkKey: null,
+    contactName: null,
+    contactEmail: null,
+    buyer: { id: "buyer_1", fullName: "Buyer One", email: "buyer@example.com", phone: null },
+    payment: { status: PaymentStatus.PAID, amountCents: 1000, currency: "USD" },
+    deliveries: [],
+    refunds: isRefunded ? [{ storeId: "store_1", amountCents: 1000, lines: [{ orderItemId: "order_item_1", amountCents: 1000 }] }] : [],
+    items: [{
+      id: "order_item_1",
+      storeId: "store_1",
+      productId: "product_1",
+      variantId: null,
+      quantity: 1,
+      totalCents: 1000,
+      paidCents: 1000,
+      productTitle: "Seller Product",
+      optionLabel: null,
+      sellerFulfillmentStatus,
+      store: { name: "Seller Store", sellerProfile: { user: { email: "seller@example.com", fullName: "Seller One" } } }
+    }]
   };
 }

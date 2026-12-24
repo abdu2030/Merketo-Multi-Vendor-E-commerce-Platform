@@ -1,14 +1,15 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { OrderStatus, SellerStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { toDay } from "../delivery/delivery";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { courierNames, readCourier, trackingPage } from "../orders/couriers";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
+import { isClosed, lockOrder, statusOfOrder } from "../orders/order-status";
 import { hasLeftStall, moveParcel, StepDates, stepDatesSelect } from "../orders/parcel-steps";
 import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
-import { returnStock } from "../products/product-stock";
+import { describeLeft, RefundableOrder, refundableSelect, RefundRecord } from "../refunds/what-is-left";
 import { UpdateSellerOrderFulfillmentDto } from "./dto/update-seller-order-fulfillment.dto";
 
 type SellerOrderFilters = {
@@ -19,9 +20,20 @@ const sellerManagedStatuses = new Set<OrderStatus>([
   OrderStatus.PAID,
   OrderStatus.PROCESSING,
   OrderStatus.SHIPPED,
-  OrderStatus.DELIVERED,
-  OrderStatus.CANCELLED
+  OrderStatus.DELIVERED
 ]);
+
+const movingItemSelect = {
+  id: true,
+  orderId: true,
+  productId: true,
+  variantId: true,
+  quantity: true,
+  sellerFulfillmentStatus: true,
+  courier: true,
+  trackingNumber: true,
+  ...stepDatesSelect
+} as const;
 
 @Injectable()
 export class SellerOrdersService {
@@ -83,7 +95,7 @@ export class SellerOrdersService {
 
   async updateFulfillment(userId: string, itemId: string, dto: UpdateSellerOrderFulfillmentDto) {
     if (!sellerManagedStatuses.has(dto.status)) {
-      throw new BadRequestException("Sellers can set paid, processing, shipped, delivered, or cancelled fulfillment status.");
+      throw new BadRequestException("Sellers can set paid, processing, shipped or delivered. To cancel something, give the buyer their money back.");
     }
 
     // Something that is still at the stall has no courier yet.
@@ -95,67 +107,39 @@ export class SellerOrdersService {
     }
 
     const store = await this.findApprovedStore(userId);
-    const existingItem = await this.prisma.orderItem.findFirst({
+    const found = await this.prisma.orderItem.findFirst({
       where: {
         id: itemId,
         storeId: store.id
       },
-      select: {
-        id: true,
-        orderId: true,
-        productId: true,
-        variantId: true,
-        quantity: true,
-        sellerFulfillmentStatus: true,
-        courier: true,
-        trackingNumber: true,
-        ...stepDatesSelect
-      }
+      select: movingItemSelect
     });
 
-    if (!existingItem) {
+    if (!found) {
       throw new NotFoundException("Seller order item was not found.");
     }
 
-    const { deliverTo, linkKey, updatedItem } = await this.prisma.$transaction(async (tx) => {
-      if (dto.status === OrderStatus.CANCELLED) {
-        const cancellation = await tx.orderItem.updateMany({
-          where: {
-            id: itemId,
-            sellerFulfillmentStatus: { not: OrderStatus.CANCELLED }
-          },
-          data: {
-            sellerFulfillmentStatus: OrderStatus.CANCELLED,
-            courier,
-            trackingNumber
-          }
-        });
+    const { deliverTo, existingItem, linkKey, updatedItem } = await this.prisma.$transaction(async (tx) => {
+      // The buyer can cancel at this very moment, so look again once nobody else can change it.
+      await lockOrder(tx, found.orderId);
+      const existingItem = await tx.orderItem.findUniqueOrThrow({ where: { id: itemId }, select: movingItemSelect });
 
-        if (cancellation.count === 1) {
-          await returnStock(tx, [existingItem]);
-          await tx.inventoryLog.create({
-            data: {
-              productId: existingItem.productId,
-              variantId: existingItem.variantId,
-              change: existingItem.quantity,
-              reason: "ORDER_ITEM_CANCELLED",
-              actorUserId: userId
-            }
-          });
-        }
-      } else {
-        await tx.orderItem.update({
-          where: { id: itemId },
-          data: {
-            ...moveParcel(existingItem.sellerFulfillmentStatus, dto.status, existingItem),
-            sellerFulfillmentStatus: dto.status,
-            courier,
-            trackingNumber
-          }
-        });
+      if (isClosed(existingItem.sellerFulfillmentStatus)) {
+        throw new ConflictException("This was cancelled or refunded, so please don’t send it.");
       }
 
-      const nextOrderStatus = await calculateOrderStatus(tx, existingItem.orderId);
+      await tx.orderItem.update({
+        where: { id: itemId },
+        data: {
+          ...moveParcel(existingItem.sellerFulfillmentStatus, dto.status, existingItem),
+          sellerFulfillmentStatus: dto.status,
+          courier,
+          trackingNumber
+        }
+      });
+
+      const items = await tx.orderItem.findMany({ where: { orderId: existingItem.orderId }, select: { sellerFulfillmentStatus: true } });
+      const nextOrderStatus = statusOfOrder(items.map(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus));
 
       await tx.order.update({
         where: { id: existingItem.orderId },
@@ -192,7 +176,7 @@ export class SellerOrdersService {
         select: sellerOrderItemDetailSelect
       });
 
-      return { deliverTo: readDeliveryAddress(updatedItem.order.shippingAddress).country, linkKey: updatedItem.order.linkKey, updatedItem: formatSellerOrderItemDetail(updatedItem) };
+      return { deliverTo: readDeliveryAddress(updatedItem.order.shippingAddress).country, existingItem, linkKey: updatedItem.order.linkKey, updatedItem: formatSellerOrderItemDetail(updatedItem) };
     });
 
     const shippingDetailsChanged =
@@ -253,7 +237,9 @@ const statusesOnTheWay = new Set<OrderStatus>([OrderStatus.PAID, OrderStatus.PRO
 
 /** What the whole order has once, however many of its things come from this stall. */
 const oncePerOrderSelect = {
-  deliveries: { select: { storeId: true, priceCents: true, sendBy: true } },
+  deliveries: { select: { ...refundableSelect.deliveries.select, sendBy: true } },
+  items: refundableSelect.items,
+  refunds: refundableSelect.refunds,
   discountCents: true,
   discountCode: true,
   discountStoreId: true
@@ -374,7 +360,9 @@ type SellerOrderItemListRecord = StepDates & {
     status: OrderStatus;
     shippingAddress: unknown;
     placedAt: Date;
-    deliveries: { storeId: string; priceCents: number; sendBy: Date }[];
+    deliveries: { storeId: string; priceCents: number; paidCents: number | null; sendBy: Date }[];
+    items: RefundableOrder["items"];
+    refunds: (RefundRecord & RefundableOrder["refunds"][number])[];
     discountCents: number;
     discountCode: string | null;
     discountStoreId: string | null;
@@ -433,6 +421,10 @@ function formatSellerOrderItem(item: SellerOrderItemListRecord) {
     },
     /** Paid once for everything this stall sends with the order. Null when the stall had no delivery prices yet. */
     delivery: delivery ? { priceCents: delivery.priceCents, sendBy: toDay(delivery.sendBy) } : null,
+    /** What the buyer paid this stall and still can get back, with their discount and tax counted in. */
+    left: describeLeft(item.order, item.storeId),
+    /** What this stall's buyer already got back, or is owed. */
+    refunds: item.order.refunds.filter(({ storeId }) => storeId === item.storeId).map(({ lines: _lines, storeId: _storeId, ...refund }) => refund),
     /** What the stall's own code took off the order, once for all of it. */
     discount: discountCode && discountStoreId === item.storeId ? { cents: discountCents, code: discountCode } : null,
     buyer: buyerOf(item.order),
@@ -456,32 +448,6 @@ function formatSellerOrderItemDetail(item: SellerOrderItemDetailRecord) {
     buyer: buyerOf(item.order),
     payment: item.order.payment
   };
-}
-
-async function calculateOrderStatus(tx: Prisma.TransactionClient, orderId: string) {
-  const items = await tx.orderItem.findMany({
-    where: { orderId },
-    select: { sellerFulfillmentStatus: true }
-  });
-  const statuses = items.map((item) => item.sellerFulfillmentStatus);
-
-  if (statuses.length > 0 && statuses.every((status) => status === OrderStatus.CANCELLED)) {
-    return OrderStatus.CANCELLED;
-  }
-
-  if (statuses.length > 0 && statuses.every((status) => status === OrderStatus.DELIVERED)) {
-    return OrderStatus.DELIVERED;
-  }
-
-  if (statuses.some((status) => status === OrderStatus.SHIPPED)) {
-    return OrderStatus.SHIPPED;
-  }
-
-  if (statuses.some((status) => status === OrderStatus.PROCESSING)) {
-    return OrderStatus.PROCESSING;
-  }
-
-  return OrderStatus.PAID;
 }
 
 function normalizeOptionalStatus(status?: OrderStatus) {
