@@ -23,6 +23,7 @@ import {
   login,
   register
 } from "@/lib/auth";
+import { keepTypedDetails } from "@/lib/checkout";
 import { forgetViewed } from "@/lib/viewed";
 
 type AuthState = {
@@ -188,6 +189,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (session: AuthSession) => {
       // The new cookie has replaced the one an unfinished sign-out was about.
       localStorage.removeItem(SIGNING_OUT_KEY);
+      // What a visitor typed at checkout may be someone else's address.
+      keepTypedDetails(null);
       persistSession(session);
     },
     [persistSession]
@@ -212,6 +215,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(USER_KEY);
     // The next person on this device shouldn't see what this one looked at.
     forgetViewed();
+    keepTypedDetails(null);
     replaceToken(null);
     setUser(null);
     await checkSession();
