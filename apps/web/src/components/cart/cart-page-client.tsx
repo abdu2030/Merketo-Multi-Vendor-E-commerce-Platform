@@ -5,14 +5,18 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SessionRetryCard } from "@/components/auth/session-retry";
+import { StallDelivery } from "@/components/checkout/stall-delivery";
+import { TotalRows, totalWith } from "@/components/checkout/total-rows";
+import { useCartDelivery } from "@/components/checkout/use-cart-delivery";
+import { DeliverTo, useDeliverTo } from "@/components/shop/deliver-to";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
-import { Empty, Loading, Notice, PageHead, SummaryRow } from "@/components/ui/states";
+import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { signInPath } from "@/lib/after-sign-in";
 import { groupByStore } from "@/lib/by-store";
 import { CartItem, CartSummary, getCartSummary, removeCartItem, updateCartItem } from "@/lib/cart";
-import { formatMoney, messageFrom, plural } from "@/lib/format";
+import { formatMoney, messageFrom } from "@/lib/format";
 
 /** Starts again for each person, so that nobody sees the cart of whoever was signed in before them. */
 export function CartPageClient() {
@@ -28,6 +32,8 @@ function CartPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingItemId, setPendingItemId] = useState<string | null>(null);
+  const country = useDeliverTo();
+  const quote = useCartDelivery(accessToken, cart, country);
 
   const loadCart = useCallback(async () => {
     setIsLoading(true);
@@ -175,7 +181,7 @@ function CartPage() {
   }
 
   const stalls = groupByStore(cart.items, (item) => item.product.store);
-  const subtotal = formatMoney(cart.totals.subtotalCents, cart.totals.currency ?? "USD");
+  const total = totalWith(cart, quote);
 
   return (
     <CartFrame>
@@ -198,6 +204,12 @@ function CartPage() {
                     onUpdateQuantity={(quantity) => void updateQuantity(item, quantity)}
                   />
                 ))}
+                <StallDelivery
+                  className="border-t border-line py-3 text-sm"
+                  delivery={quote.delivery}
+                  itemsCents={items.reduce((sum, item) => sum + item.pricing.lineTotalCents, 0)}
+                  storeId={store.id}
+                />
               </div>
             </section>
           ))}
@@ -205,18 +217,20 @@ function CartPage() {
 
         <aside className="lg:bg-linen lg:p-8">
           <h2 className="text-2xl">Your order</h2>
-          <dl className="mt-4">
-            <SummaryRow label={plural(cart.totals.totalQuantity, "item")} value={subtotal} />
-            <SummaryRow label="Parcels" value={stalls.length} />
-          </dl>
-          <div className="figure mt-4 flex justify-between border-t border-line pt-4 text-2xl lg:border-edge">
-            <p>Total</p>
-            <p>{subtotal}</p>
-          </div>
+          {country ? (
+            <>
+              <p className="mt-2 flex flex-wrap items-center gap-x-1.5">
+                Deliver to <DeliverTo className="py-1.5" country={country} />
+              </p>
+              <div className="mt-2">
+                <TotalRows cart={cart} quote={quote} />
+              </div>
+            </>
+          ) : null}
           {canCheckout ? null : <Notice className="mt-4 lg:bg-paper">Something here has sold out or changed. Change or remove it, then check out.</Notice>}
           <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-4 py-3 lg:static lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0">
             <button className="btn w-full" disabled={!canCheckout} onClick={handleCheckout} type="button">
-              Check out, {subtotal}
+              Check out, {total}
             </button>
           </div>
           <p className="mt-4 text-sm text-muted">Each stall sends its own parcel. You pay once, on Stripe’s secure page.</p>

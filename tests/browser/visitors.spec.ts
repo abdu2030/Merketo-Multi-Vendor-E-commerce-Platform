@@ -44,8 +44,8 @@ async function fillDetails(page: Page) {
   await page.getByLabel("Email").fill(visitor);
   await page.getByLabel("Full name").fill("Vera Visitor");
   await page.getByLabel("Address").fill("Visitor Street 1");
-  await page.getByLabel("City").fill("Addis Ababa");
-  await page.getByLabel("Country").fill("Ethiopia");
+  await page.getByRole("textbox", { name: "City" }).fill("Addis Ababa");
+  await page.getByLabel("Country").selectOption("ET");
 }
 
 /** What Stripe sends when a payment has gone through. */
@@ -80,7 +80,9 @@ test("a visitor fills a cart, pays with only an email, and finds the order again
   // The browser points at what is missing, and nothing is sent.
   await expect(page.getByLabel("Email")).toBeFocused();
   await fillDetails(page);
-  await page.getByLabel("Country").press("Enter");
+  // Nobody pays before the price of delivery to their country is known.
+  await expect(page.getByRole("button", { name: "Continue to Stripe, $37.50" })).toBeEnabled();
+  await page.getByRole("textbox", { name: "City" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Confirming your payment" })).toBeVisible();
   await confirmPayment(page);
   await expect(page.getByRole("heading", { name: "Your order is placed" })).toBeVisible();

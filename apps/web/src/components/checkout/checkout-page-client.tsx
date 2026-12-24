@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SessionRetryCard } from "@/components/auth/session-retry";
 import { AddressForm, AddressInputs, emptyAddress, TextInput, toAddressInput } from "@/components/checkout/address-inputs";
 import { OrderSummary } from "@/components/checkout/order-summary";
+import { totalWith } from "@/components/checkout/total-rows";
+import { useCartDelivery } from "@/components/checkout/use-cart-delivery";
 import { emptyVisitorForm, VisitorDetails } from "@/components/checkout/visitor-details";
+import { useDeliverTo } from "@/components/shop/deliver-to";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { SimpleFrame } from "@/components/shop/simple-frame";
 import { Empty, Loading, Notice } from "@/components/ui/states";
@@ -14,8 +17,8 @@ import { Address, createAddress, getAddresses, setDefaultAddress } from "@/lib/a
 import { signInPath } from "@/lib/after-sign-in";
 import { ApiError } from "@/lib/api";
 import { CartSummary, getCartSummary } from "@/lib/cart";
-import { CheckoutSession, createCheckoutSession, createVisitorCheckoutSession, keepTypedDetails, readTypedDetails } from "@/lib/checkout";
-import { formatMoney, messageFrom } from "@/lib/format";
+import { CheckoutSession, createCheckoutSession, createVisitorCheckoutSession, ExpectedPayment, keepTypedDetails, readTypedDetails } from "@/lib/checkout";
+import { messageFrom } from "@/lib/format";
 
 type AddressFormState = AddressForm & { label: string; isDefault: boolean };
 
@@ -42,6 +45,13 @@ function CheckoutPage() {
   const [payError, setPayError] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [isAddingAddress, setIsAddingAddress] = useState(false);
+  const usualCountry = useDeliverTo();
+  const selectedAddress = addresses.find(({ id }) => id === selectedAddressId);
+  const typedCountry = (accessToken ? form : visitor).country || usualCountry;
+  // Someone without a saved address sees the price for the country in the form.
+  const country = selectedAddress?.country ?? typedCountry;
+  const quote = useCartDelivery(accessToken, cart, country);
+  const unreachable = quote.delivery?.stalls.filter(({ delivers }) => !delivers) ?? [];
 
   const loadCheckout = useCallback(async () => {
     setIsLoading(true);
@@ -84,15 +94,16 @@ function CheckoutPage() {
     setVisitor((current) => ({ ...current, ...readTypedDetails() }));
   }, []);
 
-  const canCheckout = useMemo(() => {
-    return Boolean(
-      (selectedAddressId || !accessToken) &&
-        cart &&
-        cart.items.length > 0 &&
-        cart.totals.invalidItemCount === 0 &&
-        !cart.totals.hasStockIssues
-    );
-  }, [accessToken, cart, selectedAddressId]);
+  const canCheckout = Boolean(
+    (selectedAddressId || !accessToken) &&
+      cart &&
+      cart.items.length > 0 &&
+      cart.totals.invalidItemCount === 0 &&
+      !cart.totals.hasStockIssues &&
+      quote.delivery &&
+      !quote.isChecking &&
+      !unreachable.length
+  );
 
   const handleCreateAddress = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -106,7 +117,7 @@ function CheckoutPage() {
 
     try {
       const address = await createAddress(accessToken, {
-        ...toAddressInput(form),
+        ...toAddressInput(form, typedCountry),
         label: form.label,
         isDefault: form.isDefault
       });
@@ -143,16 +154,21 @@ function CheckoutPage() {
     }
   };
 
-  const pay = async (openCheckout: () => Promise<CheckoutSession>) => {
-    if (!canCheckout || isRedirecting) {
+  const pay = async (openCheckout: (expected: ExpectedPayment) => Promise<CheckoutSession>) => {
+    if (!canCheckout || isRedirecting || !cart || !quote.delivery) {
       return;
     }
+
+    const { stalls, totalCents } = quote.delivery;
 
     setIsRedirecting(true);
     setPayError("");
 
     try {
-      const session = await openCheckout();
+      const session = await openCheckout({
+        totalCents: cart.totals.subtotalCents + totalCents,
+        arrivals: stalls.flatMap(({ arrivesTo }) => arrivesTo ?? [])
+      });
 
       if (!session.url) {
         throw new Error("We couldn’t open the payment page. Please try again.");
@@ -163,6 +179,12 @@ function CheckoutPage() {
       const fieldProblems = caught instanceof ApiError ? caught.fields.flatMap(({ messages }) => messages).join(" ") : "";
 
       setPayError(fieldProblems || messageFrom(caught, "We couldn’t open the payment page. Please try again."));
+
+      if (caught instanceof ApiError && caught.status === 409) {
+        // Something here isn't true any more, so show what is.
+        await getCartSummary(accessToken).then(setCart, () => undefined);
+      }
+
       setIsRedirecting(false);
     }
   };
@@ -170,7 +192,9 @@ function CheckoutPage() {
   const handleVisitorPay = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     keepTypedDetails(visitor);
-    void pay(() => createVisitorCheckoutSession({ ...toAddressInput(visitor), email: visitor.email.trim(), fullName: visitor.fullName.trim() }));
+    void pay((expected) =>
+      createVisitorCheckoutSession({ ...toAddressInput(visitor, typedCountry), email: visitor.email.trim(), expected, fullName: visitor.fullName.trim() })
+    );
   };
 
   if (isSessionUnknown) {
@@ -243,7 +267,7 @@ function CheckoutPage() {
     );
   }
 
-  const total = formatMoney(cart.totals.subtotalCents, cart.totals.currency ?? "USD");
+  const total = totalWith(cart, quote);
   const showsAddressForm = isAddingAddress || addresses.length === 0;
   const change = (changed: Partial<AddressFormState>) => setForm((current) => ({ ...current, ...changed }));
 
@@ -259,11 +283,21 @@ function CheckoutPage() {
           </Link>
         </Notice>
       ) : null}
+      {unreachable.length ? (
+        <Notice className="mt-5">
+          {unreachable.map(({ storeName }) => storeName).join(" and ")} {unreachable.length === 1 ? "doesn’t" : "don’t"} deliver to {quote.delivery?.country}. Choose
+          another address, or{" "}
+          <Link className="link" href="/cart">
+            take those things out of your cart
+          </Link>
+          .
+        </Notice>
+      ) : null}
       {payError ? <Notice className="mt-5">{payError}</Notice> : null}
       <button
         className="btn mt-5 h-[60px] w-full text-lg"
         disabled={!canCheckout || isRedirecting}
-        onClick={accessToken ? () => void pay(() => createCheckoutSession(accessToken, selectedAddressId)) : undefined}
+        onClick={accessToken ? () => void pay((expected) => createCheckoutSession(accessToken, selectedAddressId, expected)) : undefined}
         type={accessToken ? "button" : "submit"}
       >
         {isRedirecting ? "Opening the payment page..." : `Continue to Stripe, ${total}`}
@@ -307,7 +341,7 @@ function CheckoutPage() {
                   <form className="mt-5" onSubmit={handleCreateAddress}>
                     {addresses.length ? <h3 className="mb-4 text-xl">New address</h3> : null}
                     <div className="grid gap-4 sm:grid-cols-2">
-                      <AddressInputs onChange={change} value={form} />
+                      <AddressInputs onChange={change} usualCountry={usualCountry} value={form} />
                       <TextInput label="Name for this address" minLength={2} onChange={(label) => change({ label })} required value={form.label} />
                     </div>
                     <label className="mt-4 flex w-fit items-center gap-2.5 py-1.5">
@@ -340,13 +374,13 @@ function CheckoutPage() {
             </>
           ) : (
             <form onSubmit={handleVisitorPay}>
-              <VisitorDetails onChange={(changed) => setVisitor((current) => ({ ...current, ...changed }))} value={visitor} />
+              <VisitorDetails onChange={(changed) => setVisitor((current) => ({ ...current, ...changed }))} usualCountry={usualCountry} value={visitor} />
               {payment}
             </form>
           )}
         </div>
 
-        <OrderSummary cart={cart} total={total} />
+        <OrderSummary cart={cart} country={country} quote={quote} />
       </div>
     </CheckoutFrame>
   );

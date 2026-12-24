@@ -15,7 +15,10 @@ export type CheckoutStatus = {
   order: { id: string; orderNumber: string; linkKey: string | null } | null;
 };
 
-export type VisitorCheckoutInput = Omit<CreateAddressInput, "label" | "isDefault"> & { email: string; fullName: string };
+/** What the page shows. If it isn't right any more, the API says so instead of asking for another amount. */
+export type ExpectedPayment = { totalCents: number; arrivals: string[] };
+
+export type VisitorCheckoutInput = Omit<CreateAddressInput, "label" | "isDefault"> & { email: string; expected: ExpectedPayment; fullName: string };
 
 /** Without a token, this only finds what was paid for from this browser. */
 export function getCheckoutStatus(accessToken: string | null, sessionId: string) {
@@ -23,11 +26,11 @@ export function getCheckoutStatus(accessToken: string | null, sessionId: string)
 }
 
 /** Doesn't merge a visitor's cart first. That could add things to what the buyer has just agreed to pay for. */
-export function createCheckoutSession(accessToken: string, addressId: string) {
+export function createCheckoutSession(accessToken: string, addressId: string, expected: ExpectedPayment) {
   return apiRequest<CheckoutSession>("/checkout/sessions", {
     method: "POST",
     token: accessToken,
-    body: JSON.stringify({ addressId })
+    body: JSON.stringify({ addressId, expected })
   });
 }
 
