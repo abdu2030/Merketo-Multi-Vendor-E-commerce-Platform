@@ -47,18 +47,36 @@ test("a seller sets what delivery costs and how long it takes", async ({ page })
   await page.goto("/dashboard/seller/delivery");
   await expect(page.getByText("delivery from your stall is free everywhere")).toBeVisible();
   await page.getByLabel("Days you need to pack an order").fill("1");
-  await page.getByLabel("Add a place").selectOption("US");
+  const add = page.getByLabel("Add a place");
+  const places = page.getByRole("listitem").filter({ hasText: "Price in dollars" });
+  const unitedStates = page.getByRole("group", { name: "United States" });
+  // With a keyboard, every key chooses another place. Only the last one counts.
+  await add.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.type("United States");
+  await expect(add).toHaveValue("US");
+  await expect(places).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(unitedStates.getByLabel("Price in dollars")).toBeFocused();
+  await expect(places).toHaveCount(1);
   await page.getByRole("button", { name: "Save delivery" }).click();
   await expect(page.getByText("Enter a price for United States, such as 6.00.")).toBeVisible();
 
-  const unitedStates = page.getByRole("group", { name: "United States" });
   await unitedStates.getByLabel("Price in dollars").fill("6");
   await unitedStates.getByLabel("Free from").fill("50");
   await unitedStates.getByLabel("Fewest days").fill("2");
   await unitedStates.getByLabel("Most days").fill("4");
   await expect(unitedStates.getByText("Arrives 3 to 5 working days after someone orders.")).toBeVisible();
-  await page.getByLabel("Add a place").selectOption("africa");
+  // Someone who forgets to press Add doesn't lose the place.
+  await add.selectOption("africa");
+  await page.getByRole("button", { name: "Save delivery" }).click();
   const africa = page.getByRole("group", { name: "Africa" });
+  await expect(africa.getByLabel("Price in dollars")).toBeFocused();
+  await add.selectOption("europe");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Remove Europe" }).click();
+  await expect(add).toBeFocused();
   await africa.getByLabel("Price in dollars").fill("15.50");
   await africa.getByLabel("Fewest days").fill("5");
   await africa.getByLabel("Most days").fill("9");

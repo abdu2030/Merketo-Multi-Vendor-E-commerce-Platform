@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
@@ -20,9 +21,12 @@ export function DeliveryPrices() {
   const { accessToken } = useAuth();
   const { refresh } = useSeller();
   const [form, setForm] = useState<DeliveryForm | null>(null);
+  /** The place in the list below the prices, until it is added. */
+  const [chosen, setChosen] = useState("");
   const [error, setError] = useState("");
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const load = useCallback(async () => {
     if (!accessToken) {
@@ -60,14 +64,33 @@ export function DeliveryPrices() {
     );
   }
 
-  const change = (changed: Partial<DeliveryForm>) => {
-    setIsSaved(false);
-    setForm({ ...form, ...changed });
+  /** Changes the form, then puts the cursor where someone goes on. */
+  const change = (changed: Partial<DeliveryForm>, thenFocus?: string) => {
+    flushSync(() => {
+      setIsSaved(false);
+      setForm({ ...form, ...changed });
+    });
+
+    if (thenFocus) {
+      formRef.current?.querySelector<HTMLElement>(thenFocus)?.focus();
+    }
+  };
+
+  const add = () => {
+    setError("");
+    setChosen("");
+    change({ rates: [...form.rates, { place: chosen, price: "", freeFrom: "", minDays: "", maxDays: "" }] }, `#price-${chosen}`);
   };
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsSaved(false);
+
+    // Someone who chose a place and forgot to press Add still wants it.
+    if (chosen) {
+      add();
+      return;
+    }
 
     const delivery = form && readForm(form);
 
@@ -97,7 +120,7 @@ export function DeliveryPrices() {
   return (
     <>
       <PageHead title="Delivery">What buyers pay to get an order from your stall, and when it reaches them.</PageHead>
-      <form className="mt-8 max-w-3xl" noValidate onSubmit={save}>
+      <form className="mt-8 max-w-3xl" noValidate onSubmit={save} ref={formRef}>
         {/* What someone types while it is being saved would be lost. */}
         <fieldset className="min-w-0" disabled={isSaving}>
           <Field
@@ -123,15 +146,12 @@ export function DeliveryPrices() {
                 dispatchDays={form.dispatchDays}
                 key={rate.place}
                 onChange={(changed) => change({ rates: form.rates.map((other, at) => (at === index ? { ...other, ...changed } : other)) })}
-                onRemove={() => change({ rates: form.rates.filter((_, at) => at !== index) })}
+                onRemove={() => change({ rates: form.rates.filter((_, at) => at !== index) }, "#new-place")}
                 rate={rate}
               />
             ))}
           </ul>
-          <AddPlace
-            onAdd={(place) => change({ rates: [...form.rates, { place, price: "", freeFrom: "", minDays: "", maxDays: "" }] })}
-            taken={form.rates.map(({ place }) => place)}
-          />
+          <AddPlace chosen={chosen} onAdd={add} onChoose={setChosen} taken={form.rates.map(({ place }) => place)} />
           <p className="mt-5 max-w-xl" role="status">
             {describeReach(form.rates)}
           </p>
@@ -182,7 +202,7 @@ function RateRow({
         </button>
         <div className="clear-both grid grid-cols-2 gap-3 pt-3 sm:grid-cols-[1fr_1fr_1fr_1fr] sm:gap-4">
           <Field label="Price in dollars">
-            <input {...input("price", "decimal")} placeholder="6.00" />
+            <input {...input("price", "decimal")} id={`price-${rate.place}`} placeholder="6.00" />
           </Field>
           <Field label="Free from (optional)">
             <input {...input("freeFrom", "decimal")} placeholder="Never" />
@@ -203,7 +223,8 @@ function RateRow({
   );
 }
 
-function AddPlace({ onAdd, taken }: { onAdd: (place: string) => void; taken: string[] }) {
+/** Has its own button, because a list that is closed changes with every key someone presses. */
+function AddPlace({ chosen, onAdd, onChoose, taken }: { chosen: string; onAdd: () => void; onChoose: (place: string) => void; taken: string[] }) {
   const options = (places: string[]) =>
     places
       .filter((place) => !taken.includes(place))
@@ -214,15 +235,18 @@ function AddPlace({ onAdd, taken }: { onAdd: (place: string) => void; taken: str
       ));
 
   return (
-    <Field className="mt-5 max-w-sm" label="Add a place">
-      <select className="field" onChange={(event) => onAdd(event.target.value)} value="">
-        <option disabled value="">
-          Choose where you deliver
-        </option>
-        <optgroup label="Parts of the world">{options(partsOfTheWorld)}</optgroup>
-        <optgroup label="Countries">{options(countryCodes)}</optgroup>
-      </select>
-    </Field>
+    <div className="mt-5 flex max-w-md items-end gap-3">
+      <Field className="min-w-0 flex-1" label="Add a place">
+        <select className="field" id="new-place" onChange={(event) => onChoose(event.target.value)} value={chosen}>
+          <option value="">Choose where you deliver</option>
+          <optgroup label="Parts of the world">{options(partsOfTheWorld)}</optgroup>
+          <optgroup label="Countries">{options(countryCodes)}</optgroup>
+        </select>
+      </Field>
+      <button className="btn btn-outline" disabled={!chosen} onClick={onAdd} type="button">
+        Add
+      </button>
+    </div>
   );
 }
 
