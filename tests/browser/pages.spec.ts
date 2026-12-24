@@ -109,6 +109,7 @@ test("every page a visitor can open follows the design", async ({ page }) => {
   await look(page, "/register", "Create an account");
   await look(page, "/password-reset", "Reset your password");
   await look(page, "/verify-email", "Confirm your email");
+  await look(page, "/track", "Track an order");
   await look(page, "/cart", "Cart");
 });
 

@@ -13,6 +13,9 @@ const visitor = `tracking-visitor-${run}@example.invalid`;
 const linkKey = "tracking-" + run;
 const day = (days: number) => new Date(new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10));
 
+// The buyer follows what the seller sends in the first test.
+test.describe.configure({ mode: "serial" });
+
 test.beforeAll(async () => {
   const { id: categoryId } = await db.category.create({ data: { name: "Tracked " + run, slug: "tracked-" + run } });
   const list = (title: string) => ({ title, slug: title.toLowerCase().replace(" ", "-") + "-" + run, description: "Fixture", priceCents: 2500, stockQuantity: 9, status: "APPROVED" as const, categoryId });
@@ -25,6 +28,7 @@ test.beforeAll(async () => {
     deliveries: { create: { storeId, priceCents: 0, sendBy: day(1), arrivesFrom: day(3), arrivesTo: day(5) } },
     items: { create: products.map(({ id, title }) => ({ productId: id, storeId, productTitle: title, unitPriceCents: 2500, quantity: 1, totalCents: 2500, sellerFulfillmentStatus: "PAID" as const })) } } });
   await order("TRACK-" + run, linkKey, day(0));
+  await db.order.create({ data: { orderNumber: "OLDER-" + run, linkKey: "older-" + run, placedAt: day(-40), status: "DELIVERED", contactName: "Vera Visitor", contactEmail: visitor, subtotalCents: 0, totalCents: 0, shippingAddress: {} } });
 });
 test.afterAll(async () => {
   await emails.close();
@@ -136,4 +140,34 @@ test("a seller says who brings a parcel, and the buyer can follow it", async ({ 
   await expect(first.getByRole("listitem").filter({ hasText: "Being packed" })).toHaveAttribute("aria-current", "step");
   await expect(buyer.getByRole("link", { name: /^Track parcel/ })).toHaveCount(0);
   await buyer.context().close();
+});
+
+test("someone without an account gets the links to their orders again", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("banner").getByRole("link", { name: "Track an order" }).click();
+  await expect(page.getByRole("heading", { name: "Track an order" })).toBeVisible();
+  await expectToFit(page);
+  await page.getByRole("button", { name: "Send me the link" }).click();
+  await expect(page.getByLabel("Email")).toBeFocused();
+  await page.getByLabel("Email").fill(visitor.toUpperCase());
+  await page.getByRole("button", { name: "Send me the link" }).click();
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeFocused();
+  const [sent, ...others] = await mailTo(visitor, "order-links");
+  expect(others).toEqual([]);
+  expect(sent.orders.map(({ linkKey }: { linkKey: string }) => linkKey)).toEqual([linkKey, "older-" + run]);
+
+  // A stranger's address gets the same answer, and no email.
+  const answer = (await main(page).innerText()).replace(visitor.toUpperCase(), "");
+  const stranger = `nobody-${run}@example.invalid`;
+  await page.goto("/orders/lost");
+  await page.getByRole("link", { name: "Send me the link again" }).click();
+  await page.getByLabel("Email").fill(stranger);
+  await page.getByRole("button", { name: "Send me the link" }).click();
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  expect((await main(page).innerText()).replace(stranger, "")).toBe(answer);
+  expect(await mailTo(stranger, "order-links")).toEqual([]);
+
+  await page.goto("/track");
+  await page.getByRole("link", { name: "See your orders" }).click();
+  await expect(page).toHaveURL(/\/login/);
 });
