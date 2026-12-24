@@ -48,7 +48,7 @@ Primary user groups:
 | CSRF through cookie refresh/session endpoints | Session mutation by attacker site | SameSite refresh cookie and origin checks for state-changing requests | Confirm frontend always sends requests from configured HTTPS origin. |
 | Queue/job replay | Duplicate emails, charges, stock mutation | Unique job IDs, bounded retries, payload safety, idempotent processors | Move any future financial queue work behind provider idempotency keys. |
 | Production outage from pending migrations | API runtime failure | Render build runs `prisma:deploy`; migration docs exist | Confirm migrations in Render logs after deploy. |
-| Distributed rate-limit bypass | Abuse across multiple instances | In-process rate limit and login/email limits | Replace global API rate limiter with Redis-backed storage before horizontal scaling. |
+| Distributed rate-limit bypass | Abuse across multiple instances | Redis-backed limit for each visitor's address, see `docs/request-limits.md`. Login/email limits are in process. | Move the login/email limits to Redis before horizontal scaling. |
 | Admin privilege misuse | Platform-wide data and financial impact | Admin-only routes, audit logs, role-change security logs | Add MFA, admin IP allowlisting, and periodic admin role review. |
 
 ## Abuse Cases To Test Manually

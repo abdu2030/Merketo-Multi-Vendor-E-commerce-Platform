@@ -34,7 +34,7 @@ This checklist is the production deployment gate for the multi-vendor marketplac
 | Database backups | Provider verification required | Enable point-in-time recovery or scheduled backups in the managed PostgreSQL provider. |
 | Redis TLS and password | Verified by validation/tests | Production-like `REDIS_URL` must be `rediss://` and include a password. |
 | Redis network restrictions | Provider verification required | Restrict Redis to trusted network paths where supported; rotate credentials after exposure. |
-| Rate-limit storage | Remaining risk | Global API rate limiting is in-memory and per instance. Login/email limits are service-level in process. Use Redis-backed rate limiting before horizontal scaling. |
+| Rate-limit storage | Remaining risk | Global API rate limiting uses Redis and counts each visitor's address, see `docs/request-limits.md`. Login/email limits are service-level in process. Move them to Redis before horizontal scaling. |
 
 ## Payments, Webhooks, and Checkout
 

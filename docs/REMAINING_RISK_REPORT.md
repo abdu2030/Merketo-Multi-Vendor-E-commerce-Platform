@@ -14,7 +14,7 @@ The table below records the July baseline. The hardening branch adds administrat
 
 | Risk | Severity | Status | Recommended Action |
 | --- | --- | --- | --- |
-| Global API rate limiting is in-memory | Medium | Open | Use Redis-backed rate-limit storage before running multiple API instances or accepting high-volume public traffic. |
+| Login and email limits are in-memory | Medium | Open | The global limit uses Redis, see `docs/request-limits.md`. Move the login and email limits there too before running multiple API instances. |
 | No dedicated browser E2E suite | Medium | Open | Add Playwright or Cypress coverage for login, refresh/logout, checkout, upload, and role-based dashboards. |
 | Moderate Next/PostCSS audit advisory | Medium | Open | Track Next.js/PostCSS updates and upgrade when a safe non-breaking fix is available. Do not apply audit's breaking downgrade. |
 | Production provider HTTPS, backups, network restrictions, monitoring, and alerts require console verification | Medium | Open | Complete `docs/SECURITY_CHECKLIST.md` against Render/Vercel/Neon/Redis/Stripe/Cloudinary/Gmail consoles. |

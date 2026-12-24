@@ -97,6 +97,8 @@ Search engines and shared links need the site's own address. On Vercel it is set
 SITE_URL=https://your-shop.example.com
 ```
 
+The API limits how much each visitor may ask for. To count the pages that the web server makes for the visitor who opened them, give the API and the web server the same `WEB_SERVER_KEY`. See `docs/request-limits.md`.
+
 ## Cloudinary Uploads
 
 Product images, store logos, and store banners use signed Cloudinary uploads from the API. Add these values to `apps/api/.env`:
