@@ -80,7 +80,9 @@ describe("CheckoutService webhook order handling", () => {
         create: jest.fn().mockResolvedValue({
           id: "order_1",
           orderNumber: "ORD-TEST",
+          shippingCents: 0,
           totalCents: 4000,
+          deliveries: [],
           buyer: {
             fullName: "Buyer One",
             email: "buyer@example.com"
@@ -265,6 +267,7 @@ function buildHeldPayment(overrides: { holdStatus?: StockHoldStatus } = {}) {
     amountCents: 4000,
     currency: "USD",
     refundReason: null,
+    createdAt: new Date(),
     holdStatus: StockHoldStatus.HELD,
     checkoutSnapshot: {
       cartId: "cart_1",

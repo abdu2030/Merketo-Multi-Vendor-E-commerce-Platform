@@ -26,6 +26,7 @@ Principles applied:
 | PATCH | `/users/addresses/:addressId/default` | Yes | Any authenticated user | `Address.id + userId`; returns 404 if not owned | Own address fields |
 | GET | `/cart` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart only |
 | GET | `/cart/summary` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart summary |
+| GET | `/cart/delivery` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Delivery of own cart |
 | GET | `/cart/count` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart count |
 | POST | `/cart/items` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key`; product must be purchasable | Own cart only |
 | PATCH | `/cart/items/:itemId` | Optional | Any authenticated user, or a visitor | Cart item scoped by active cart id for `user.id`, or by the hash of `X-Cart-Key` | Own cart only |

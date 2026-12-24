@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { CartStatus, Prisma, ProductStatus, SellerStatus, StockHoldStatus } from "@prisma/client";
 import { readCheckoutSnapshot } from "../checkout/checkout-purchase";
+import { deliveryTermsSelect, deliveryTotalOf, quoteEachStall } from "../delivery/delivery";
+import { findCountry } from "../delivery/places";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
 import { CartCacheService } from "./cart-cache.service";
@@ -59,6 +61,18 @@ export class CartService {
     }
 
     return { totalQuantity: count };
+  }
+
+  /** What each stall charges to send its part of the cart to a country, and when that arrives. */
+  async getDelivery(owner: CartOwner, deliverTo: string) {
+    const cart = await this.findCart(owner);
+    const items = cart
+      ? await this.prisma.cartItem.findMany({ where: { cartId: cart.id }, orderBy: { createdAt: "asc" }, select: deliveredItemSelect })
+      : [];
+    const country = findCountry(deliverTo);
+    const stalls = quoteEachStall(items.map(withChosenVariant), country);
+
+    return { country: country?.name ?? deliverTo, stalls, totalCents: deliveryTotalOf(stalls) };
   }
 
   /** A visitor without a cart gets one here, together with the key that opens it. We show that key only once. */
@@ -361,6 +375,19 @@ export class CartService {
     });
   }
 }
+
+const deliveredItemSelect = {
+  quantity: true,
+  variant: { select: chosenVariantSelect },
+  product: {
+    select: {
+      priceCents: true,
+      stockQuantity: true,
+      optionNames: true,
+      store: { select: { id: true, name: true, ...deliveryTermsSelect } }
+    }
+  }
+} as const;
 
 const cartRefSelect = { id: true, userId: true } as const;
 

@@ -266,6 +266,8 @@ function buildCheckoutCart({ priceCents, quantity }: { priceCents: number; quant
           store: {
             id: "store_1",
             name: "Seller Store",
+            dispatchDays: null,
+            deliveryRates: [],
             status: SellerStatus.APPROVED,
             sellerProfile: { status: SellerStatus.APPROVED }
           },

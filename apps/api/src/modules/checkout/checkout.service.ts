@@ -20,6 +20,8 @@ import Stripe from "stripe";
 import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { CartCacheService } from "../cart/cart-cache.service";
 import { CartOwner, createCartKey, hashCartKey } from "../cart/cart-owner";
+import { deliveryTermsSelect, deliveryTotalOf, describeDays, quoteEachStall, StallDelivery } from "../delivery/delivery";
+import { findCountry } from "../delivery/places";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
@@ -27,14 +29,17 @@ import { chosenVariantSelect, nameWithOption, withChosenVariant } from "../produ
 import { takeStock } from "../products/product-stock";
 import { AddressFieldsDto } from "../users/dto/address-fields.dto";
 import {
+  agreeOnDeliveries,
   CHECKOUT_HOLD_MS,
   CheckoutSnapshot,
+  promiseFromPayment,
   PurchasedItem,
   readCheckoutSnapshot,
   releaseHeldStock,
   totalCentsOf,
   VisitorContact
 } from "./checkout-purchase";
+import { ExpectedPaymentDto } from "./dto/expected-payment.dto";
 import { CreateVisitorCheckoutDto } from "./dto/create-visitor-checkout.dto";
 
 const WEBHOOK_PROVIDER = "stripe";
@@ -68,7 +73,7 @@ export class CheckoutService {
     this.webhookSecret = config.get<string>("STRIPE_WEBHOOK_SECRET")?.trim() ?? "";
   }
 
-  async createCheckoutSession(userId: string, addressId: string) {
+  async createCheckoutSession(userId: string, addressId: string, expected?: ExpectedPaymentDto) {
     const stripe = this.requireStripe();
     const address = await this.findCheckoutAddress(userId, addressId);
 
@@ -77,6 +82,7 @@ export class CheckoutService {
 
     const cart = await this.findCheckoutCart({ userId });
     const session = await this.openPaymentPage(stripe, cart, {
+      expected,
       address: snapshotAddress(address),
       email: cart?.user?.email,
       metadata: { userId, addressId: address.id }
@@ -95,9 +101,10 @@ export class CheckoutService {
     }
 
     const cart = visitorKeyHash ? await this.findCheckoutCart({ visitorKeyHash }) : null;
-    const { email, fullName, ...address } = dto;
+    const { email, expected, fullName, ...address } = dto;
 
     return this.openPaymentPage(stripe, cart, {
+      expected,
       address: snapshotAddress(address),
       contact: { email, fullName },
       email,
@@ -118,9 +125,10 @@ export class CheckoutService {
     stripe: Stripe,
     cart: CheckoutCart | null,
     payer: {
-      address: Prisma.InputJsonObject;
+      address: ReturnType<typeof snapshotAddress>;
       contact?: VisitorContact;
       email?: string;
+      expected?: ExpectedPaymentDto;
       metadata: Record<string, string>;
     }
   ) {
@@ -128,7 +136,11 @@ export class CheckoutService {
       throw new BadRequestException("Add at least one item to the cart before checkout.");
     }
 
-    if (cart.items.length > 100) {
+    const country = findCountry(payer.address.country);
+    const deliveries = quoteEachStall(cart.items, country);
+    const paidDeliveries = deliveries.filter(({ priceCents }) => priceCents > 0);
+
+    if (cart.items.length + paidDeliveries.length > 100) {
       throw new BadRequestException("Stripe Checkout supports up to 100 line items per session.");
     }
 
@@ -144,12 +156,24 @@ export class CheckoutService {
       throw new ConflictException("Resolve unavailable or out-of-stock cart items before checkout.");
     }
 
+    const unreachable = deliveries.filter(({ delivers }) => !delivers).map(({ storeName }) => storeName);
+
+    if (unreachable.length > 0) {
+      throw new ConflictException(
+        `${unreachable.join(" and ")} ${unreachable.length === 1 ? "doesn’t" : "don’t"} deliver to ${country?.name ?? payer.address.country}. Choose another address, or take those things out of your cart.`
+      );
+    }
+
     const currency = cart.items[0].product.currency.toLowerCase();
-    const snapshot = buildCheckoutSnapshot(cart, payer.address, payer.contact);
-    const amountCents = totalCentsOf(snapshot.items);
+    const snapshot = buildCheckoutSnapshot(cart, payer.address, { contact: payer.contact, deliveries });
+    const amountCents = totalCentsOf(snapshot.items) + deliveryTotalOf(deliveries);
 
     if (amountCents < 1) {
       throw new BadRequestException("Cart total must be greater than zero before checkout.");
+    }
+
+    if (payer.expected && !isAsExpected(payer.expected, amountCents, snapshot)) {
+      throw new ConflictException("The total or a delivery date has just changed. Please look at your order again before you pay.");
     }
 
     const holdExpiresAt = new Date(Date.now() + CHECKOUT_HOLD_MS);
@@ -158,22 +182,32 @@ export class CheckoutService {
       mode: "payment",
       client_reference_id: cart.id,
       customer_email: payer.email,
-      line_items: cart.items.map((item) => ({
-        quantity: item.quantity,
-        price_data: {
-          currency,
-          unit_amount: item.product.priceCents,
-          product_data: {
-            name: item.product.title,
-            description: [item.optionLabel, item.product.store.name].filter(Boolean).join(" · "),
-            images: getStripeImages(item.product.images),
-            metadata: {
-              productId: item.product.id,
-              storeId: item.product.store.id
+      line_items: [
+        ...cart.items.map((item) => ({
+          quantity: item.quantity,
+          price_data: {
+            currency,
+            unit_amount: item.product.priceCents,
+            product_data: {
+              name: item.product.title,
+              description: [item.optionLabel, item.product.store.name].filter(Boolean).join(" · "),
+              images: getStripeImages(item.product.images),
+              metadata: {
+                productId: item.product.id,
+                storeId: item.product.store.id
+              }
             }
           }
-        }
-      })),
+        })),
+        ...paidDeliveries.map(({ priceCents, storeId, storeName }) => ({
+          quantity: 1,
+          price_data: {
+            currency,
+            unit_amount: priceCents,
+            product_data: { name: `Delivery from ${storeName}`, metadata: { storeId } }
+          }
+        }))
+      ],
       success_url: `${this.frontendUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${this.frontendUrl}/checkout?checkout=cancelled`,
       expires_at: Math.floor(holdExpiresAt.getTime() / 1000),
@@ -642,7 +676,8 @@ export class CheckoutService {
         currency: true,
         checkoutSnapshot: true,
         holdStatus: true,
-        refundReason: true
+        refundReason: true,
+        createdAt: true
       }
     });
 
@@ -685,7 +720,10 @@ export class CheckoutService {
 
     const purchase =
       readCheckoutSnapshot(payment.checkoutSnapshot) ?? (await this.readPurchaseFromCart(tx, checkout));
-    const totalCents = totalCentsOf(purchase.items);
+    const { deliveries = [] } = purchase;
+    const subtotalCents = totalCentsOf(purchase.items);
+    const shippingCents = deliveryTotalOf(deliveries);
+    const totalCents = subtotalCents + shippingCents;
 
     if (payment.amountCents !== totalCents || payment.currency !== purchase.currency) {
       this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
@@ -694,7 +732,8 @@ export class CheckoutService {
         sessionId,
         paymentId: payment.id,
         expectedAmountCents: payment.amountCents,
-        currentSubtotalCents: totalCents,
+        currentSubtotalCents: subtotalCents,
+        currentShippingCents: shippingCents,
         expectedCurrency: payment.currency,
         currentCurrency: purchase.currency
       });
@@ -732,7 +771,8 @@ export class CheckoutService {
           : { contactName: purchase.contact?.fullName, contactEmail: purchase.contact?.email, linkKey: createCartKey() }),
         orderNumber: generateOrderNumber(),
         status: OrderStatus.PAID,
-        subtotalCents: totalCents,
+        subtotalCents,
+        shippingCents,
         totalCents,
         shippingAddress: purchase.shippingAddress,
         items: {
@@ -748,6 +788,9 @@ export class CheckoutService {
             totalCents: item.unitPriceCents * item.quantity,
             sellerFulfillmentStatus: OrderStatus.PAID
           }))
+        },
+        deliveries: {
+          create: promiseFromPayment(deliveries, payment.createdAt)
         }
       },
       select: orderEmailSelect
@@ -922,8 +965,10 @@ export class CheckoutService {
         orderNumber: context.orderNumber,
         items: context.items,
         itemCount: context.itemCount,
+        deliveryCents: context.deliveryCents,
         totalCents: context.totalCents,
-        currency: context.currency
+        currency: context.currency,
+        days: context.days
       }),
       ...context.sellers.map((seller) =>
         this.emailQueue.enqueue(`seller-new-order-${context.orderId}-${seller.storeId}`, {
@@ -935,8 +980,10 @@ export class CheckoutService {
           storeName: seller.storeName,
           items: seller.items,
           itemCount: seller.itemCount,
-          totalCents: seller.totalCents,
-          currency: context.currency
+          deliveryCents: seller.deliveryCents,
+          totalCents: seller.totalCents + seller.deliveryCents,
+          currency: context.currency,
+          days: seller.days
         })
       )
     ]);
@@ -995,7 +1042,18 @@ function cartUserOf(payment: { buyerId: string | null; cart: { userId: string | 
 const orderEmailSelect = {
   id: true,
   orderNumber: true,
+  shippingCents: true,
   totalCents: true,
+  deliveries: {
+    select: {
+      storeId: true,
+      priceCents: true,
+      sendBy: true,
+      arrivesFrom: true,
+      arrivesTo: true,
+      store: { select: { name: true } }
+    }
+  },
   linkKey: true,
   ...contactSelect,
   buyer: {
@@ -1061,6 +1119,7 @@ const checkoutCartSelect = {
               id: true,
               name: true,
               status: true,
+              ...deliveryTermsSelect,
               sellerProfile: {
                 select: { status: true }
               }
@@ -1106,7 +1165,10 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
     email: string;
     items: string[];
     itemCount: number;
+    /** Of the items alone. */
     totalCents: number;
+    deliveryCents: number;
+    days: string[];
   }>();
 
   for (const item of order.items) {
@@ -1120,6 +1182,8 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
       continue;
     }
 
+    const delivery = order.deliveries.find(({ storeId }) => storeId === store.id);
+
     sellers.set(store.id, {
       storeId: store.id,
       storeName: store.name,
@@ -1127,15 +1191,19 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
       email: store.sellerProfile.user.email,
       items: [describeItem(item)],
       itemCount: item.quantity,
-      totalCents: item.totalCents
+      totalCents: item.totalCents,
+      deliveryCents: delivery?.priceCents ?? 0,
+      days: delivery ? [`Send it by ${describeDays(delivery.sendBy, delivery.sendBy)}.`] : []
     });
   }
 
   return {
     orderId: order.id,
     orderNumber: order.orderNumber,
+    deliveryCents: order.shippingCents,
     totalCents: order.totalCents,
     currency,
+    days: order.deliveries.map(({ arrivesFrom, arrivesTo, store }) => `${store.name}: arrives ${describeDays(arrivesFrom, arrivesTo)}`),
     items: order.items.map(describeItem),
     itemCount: order.items.reduce((total, item) => total + item.quantity, 0),
     linkKey: order.linkKey,
@@ -1160,10 +1228,17 @@ function isPurchasableCartItem(item: CheckoutCartItem) {
   );
 }
 
+/** A page that was open for a while can show an older price or date than the one we are about to agree on. */
+function isAsExpected(expected: ExpectedPaymentDto, amountCents: number, { deliveries = [] }: CheckoutSnapshot) {
+  const inOrder = (days: string[]) => [...days].sort().join();
+
+  return expected.totalCents === amountCents && inOrder(expected.arrivals) === inOrder(deliveries.map(({ arrivesTo }) => arrivesTo));
+}
+
 function buildCheckoutSnapshot(
   cart: CheckoutCart,
   shippingAddress: Prisma.InputJsonObject,
-  contact?: VisitorContact
+  { contact, deliveries = [] }: { contact?: VisitorContact; deliveries?: StallDelivery[] } = {}
 ): CheckoutSnapshot {
   return {
     cartId: cart.id,
@@ -1178,6 +1253,7 @@ function buildCheckoutSnapshot(
       unitPriceCents: item.product.priceCents,
       quantity: item.quantity
     })),
+    deliveries: agreeOnDeliveries(deliveries),
     shippingAddress,
     ...(contact ? { contact } : {})
   };

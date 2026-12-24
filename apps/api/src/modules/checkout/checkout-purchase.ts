@@ -1,4 +1,5 @@
 import { Prisma, StockHoldStatus } from "@prisma/client";
+import { addWorkingDays, countWorkingDays, StallDelivery } from "../delivery/delivery";
 import { returnStock, StockItem } from "../products/product-stock";
 
 // Stripe requires a payment page to stay open for at least 30 minutes. The extra minute keeps the
@@ -17,11 +18,16 @@ export type PurchasedItem = StockItem & {
 /** What we know about someone who pays without an account. */
 export type VisitorContact = { email: string; fullName: string };
 
+/** What a buyer was promised about one stall's parcel. Days look like "2026-12-28". */
+export type AgreedDelivery = { storeId: string; priceCents: number; sendBy: string; arrivesFrom: string; arrivesTo: string };
+
 /** Exactly what a buyer agreed to pay for. Orders are built from this, never from the live cart. */
 export type CheckoutSnapshot = {
   cartId: string;
   currency: string;
   items: PurchasedItem[];
+  /** Without the stalls that hadn't set delivery prices. Missing from checkouts saved before any could. */
+  deliveries?: AgreedDelivery[];
   shippingAddress: Prisma.InputJsonObject;
   contact?: VisitorContact;
 };
@@ -32,6 +38,31 @@ export function readCheckoutSnapshot(value: Prisma.JsonValue): CheckoutSnapshot 
 
 export function totalCentsOf(items: PurchasedItem[]) {
   return items.reduce((total, item) => total + item.unitPriceCents * item.quantity, 0);
+}
+
+/** Leaves out stalls that promise nothing and charge nothing, because they haven't set their delivery prices. */
+export function agreeOnDeliveries(quotes: StallDelivery[]): AgreedDelivery[] {
+  return quotes.flatMap(({ arrivesFrom, arrivesTo, priceCents, sendBy, storeId }) =>
+    sendBy && arrivesFrom && arrivesTo ? [{ storeId, priceCents, sendBy, arrivesFrom, arrivesTo }] : []
+  );
+}
+
+/**
+ * A bank transfer can arrive days after the payment page was closed, and the stall only starts packing then.
+ * Its days move along, and its price stays as agreed.
+ */
+export function promiseFromPayment(deliveries: AgreedDelivery[], openedAt: Date, paidAt = new Date()) {
+  const isLate = paidAt.getTime() - openedAt.getTime() > CHECKOUT_HOLD_MS;
+  const wait = isLate ? countWorkingDays(openedAt, paidAt) : 0;
+  const move = (day: string) => addWorkingDays(new Date(day), wait);
+
+  return deliveries.map(({ arrivesFrom, arrivesTo, priceCents, sendBy, storeId }) => ({
+    storeId,
+    priceCents,
+    sendBy: move(sendBy),
+    arrivesFrom: move(arrivesFrom),
+    arrivesTo: move(arrivesTo)
+  }));
 }
 
 /** Puts held items back on sale. Safe to call repeatedly: only the call that ends the hold returns stock. */

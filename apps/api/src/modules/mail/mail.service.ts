@@ -109,8 +109,10 @@ export class MailService implements OnModuleDestroy {
           orderNumber: job.orderNumber,
           items: job.items,
           itemCount: job.itemCount,
+          deliveryCents: job.deliveryCents,
           totalCents: job.totalCents,
           currency: job.currency,
+          days: job.days,
           orderUrl: this.buyerOrderUrl(job),
           forVisitor: Boolean(job.linkKey)
         });
@@ -121,8 +123,10 @@ export class MailService implements OnModuleDestroy {
           orderNumber: job.orderNumber,
           items: job.items,
           itemCount: job.itemCount,
+          deliveryCents: job.deliveryCents,
           totalCents: job.totalCents,
           currency: job.currency,
+          days: job.days,
           orderUrl: `${this.frontendUrl}/dashboard/seller/orders`
         });
       case "shipping-update":

@@ -178,13 +178,14 @@ Errors use:
 | --- | --- | --- | --- |
 | GET | `/cart` | Buyer or visitor | Current cart |
 | GET | `/cart/summary` | Buyer or visitor | Cart totals |
+| GET | `/cart/delivery?deliverTo=ET` | Buyer or visitor | What each stall charges to deliver its part to a country, and when it arrives |
 | GET | `/cart/count` | Buyer or visitor | Cart item count |
 | POST | `/cart/items` | Buyer or visitor | Add item |
 | PATCH | `/cart/items/:itemId` | Buyer or visitor | Update quantity |
 | DELETE | `/cart/items/:itemId` | Buyer or visitor | Remove item |
 | DELETE | `/cart` | Buyer or visitor | Clear cart |
 | POST | `/cart/merge` | Buyer | Move the visitor's cart from `X-Cart-Key` into the account's cart |
-| POST | `/checkout/sessions` | Buyer | Create Stripe Checkout session |
+| POST | `/checkout/sessions` | Buyer | Create Stripe Checkout session. With `expected` (`totalCents`, `arrivals`), it answers 409 when the total or a delivery date isn’t what the page showed |
 | POST | `/checkout/visitor-sessions` | Visitor | Create Stripe Checkout session with an email, a name and an address |
 | GET | `/checkout/sessions/:sessionId` | Buyer or visitor | How a payment ended |
 

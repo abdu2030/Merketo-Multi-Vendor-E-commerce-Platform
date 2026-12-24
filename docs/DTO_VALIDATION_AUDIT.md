@@ -25,8 +25,8 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `PATCH /cart/items/:itemId` | `UpdateCartItemDto` + `ParseCuidPipe` | Explicit quantity update after cart ownership check |
 | `DELETE /cart/items/:itemId` | `ParseCuidPipe` route param | Owner-scoped delete by cart id and item id |
 | `DELETE /cart` | No body | Owner-scoped delete by active cart id |
-| `POST /checkout/sessions` | `CreateCheckoutSessionDto` | Address id validated; payment/order fields built server-side |
-| `POST /checkout/visitor-sessions` | `CreateVisitorCheckoutDto` | Email, name and address only; payment/order fields built server-side |
+| `POST /checkout/sessions` | `CreateCheckoutSessionDto` | Address id validated; payment/order fields built server-side; `expected` is only compared, never charged |
+| `POST /checkout/visitor-sessions` | `CreateVisitorCheckoutDto` | Email, name and address; payment/order fields built server-side; `expected` is only compared, never charged |
 | `POST /products/:productId/reviews` | `CreateReviewDto` + `ParseCuidPipe` | Explicit review fields with `userId` from token |
 | `POST /seller-applications` | `CreateSellerApplicationDto` | Explicit application fields with `userId` from token |
 | `PATCH /seller/store/settings` | `UpdateStoreSettingsDto` | Explicit seller profile/store update maps |
