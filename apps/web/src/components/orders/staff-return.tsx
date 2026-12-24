@@ -38,12 +38,12 @@ export function StaffReturn({
   const { answer, answeredBy, answers, courier, helpAskedAt, helpNote, status, trackingNumber, trackingPage } = one;
   const isDecided = answeredBy === "ADMIN";
   const isComingBack = status === "ACCEPTED" || status === "SENT";
-  // An answer isn't a surprise any more once there is one. An administrator only has to look again when the buyer asked.
-  const isUrgent = status === "ASKED" || one.needsUs;
+  // The stall answers first. An administrator steps in when it doesn't, or when the buyer doesn't agree.
+  const isUrgent = stall ? Boolean(one.needsUs) : status === "ASKED";
   const close = () => setOpen(null);
 
   return (
-    <ReturnCard about={about} one={one} things={things} title={titleOf(one, stall, money)}>
+    <ReturnCard about={about} isUrgent={isUrgent} one={one} things={things} title={titleOf(one, stall, money)}>
       <div className="mt-3 grid max-w-2xl gap-2">
         {isOpen(one) ? (
           <p>
@@ -68,6 +68,7 @@ export function StaffReturn({
             ) : null}
           </p>
         ) : null}
+        {status === "SENT" && one.needsUs ? <p className="font-semibold">The buyer still waits for the money. Find out whether {stall} has it.</p> : null}
         {answer && (status === "REFUSED" || (status === "REFUNDED" && isDecided)) ? (
           <p className="whitespace-pre-line break-words [overflow-wrap:anywhere]">
             {isDecided ? "Velabro" : (stall ?? "You")}: {answer}
@@ -92,7 +93,7 @@ export function StaffReturn({
             </>
           ) : (
             <button className={isUrgent ? "btn btn-small" : "link text-sm"} onClick={() => setOpen("answer")} type="button">
-              {isUrgent ? "Answer" : "Change the answer"}
+              {isUrgent || status === "ASKED" ? "Answer" : "Change the answer"}
             </button>
           )}
         </div>

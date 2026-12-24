@@ -3,11 +3,13 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { Queue } from "bullmq";
+import { TOTP } from "otpauth";
 const { database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const emails = new Queue("emails", { connection: { host: "127.0.0.1", port: 16387 }, prefix: "marketobrowser" });
 const run = randomUUID();
 const password = randomUUID();
+const adminId = process.env.MARKETO_E2E_ADMIN_ID!;
 const seller = `return-seller-${run}@example.invalid`;
 const buyer = `return-buyer-${run}@example.invalid`;
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
@@ -22,6 +24,9 @@ test.beforeAll(async () => {
     include: { sellerProfile: { include: { store: { include: { products: true } } } } } });
   const { id: storeId, products } = sellerProfile!.store!;
   const { id: buyerId } = await db.user.create({ data: { email: buyer, fullName: "Bethel Buyer", passwordHash } });
+
+  await db.user.upsert({ where: { id: adminId }, update: { passwordHash, role: "ADMIN", adminTotpLastStep: null },
+    create: { id: adminId, email: adminId + "@example.invalid", fullName: "Fixture Administrator", passwordHash, role: "ADMIN" } });
 
   // Three mugs and a bowl with 10% off, and 6 dollars for delivery.
   const order = async (name: string, who: object, arrived = 3) => {
@@ -38,10 +43,12 @@ test.beforeAll(async () => {
   await order("KEEP", { buyerId });
   await order("SELL", { buyerId });
   await order("NO", { buyerId });
+  await order("HELP", { buyerId });
   await order("OLD", { buyerId }, 31);
   await order("VISIT", { linkKey: "return-" + run, contactName: "Vera Visitor", contactEmail: "visitor-" + buyer });
 });
 test.afterAll(async () => {
+  await db.user.update({ where: { id: adminId }, data: { adminTotpLastStep: null } });
   await emails.close();
   await db.$disconnect();
 });
@@ -61,6 +68,10 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  if (email.startsWith(adminId)) {
+    await page.getByLabel("Authenticator code").fill(new TOTP({ secret: process.env.MARKETO_E2E_ADMIN_KEY! }).generate());
+    await page.getByRole("button", { name: "Sign in" }).click();
+  }
   await expect(page).toHaveURL(/\/dashboard$/);
 }
 
@@ -299,6 +310,52 @@ test("a seller says no, or lets the buyer keep it, and starts with the last addr
   await money.getByRole("button", { name: "Give back $10.00" }).click();
   await expect(card.getByRole("heading", { level: 3 })).toHaveText("The buyer got $10.00 back");
   await expect(card.getByRole("button")).toHaveCount(0);
+});
+
+test("an administrator finds a return where the two don't agree, and decides", async ({ page }) => {
+  const id = await askInDatabase("HELP", "NOT_AS_SHOWN");
+  await signIn(page, adminId + "@example.invalid");
+  await page.goto("/dashboard/admin/orders?returns=waiting&search=HELP-" + run);
+  await expect(page.getByRole("heading", { name: "No return needs you" })).toBeVisible();
+  await answer("HELP", { status: "REFUSED", answeredBy: "SELLER", answeredAt: new Date(), answer: "They were green on the page too.", helpAskedAt: new Date(), helpNote: "The page says blue." });
+
+  await page.goto("/dashboard/admin");
+  await page.getByRole("link", { name: "Review returns to check" }).click();
+  await expect(page.getByRole("link", { name: "Returns to check", exact: true })).toHaveAttribute("aria-current", "page");
+  await main(page).getByRole("link", { name: "HELP-" + run }).click();
+  const card = returned(page);
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText("Return Pots said no");
+  await expect(card.getByText("Return Pots: They were green on the page too.")).toBeVisible();
+  await expect(card.getByText("The buyer asked Velabro to look at it: “The page says blue.”")).toBeVisible();
+  await expectToFit(page);
+  await card.getByRole("button", { name: "Answer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Answer this return" });
+  await expect(dialog.getByRole("radio")).toHaveCount(3);
+  await dialog.getByRole("radio", { name: /^Let them send it back/ }).check();
+  await expect(dialog.getByText("Return Pots pays the postage for this one")).toBeVisible();
+  await dialog.getByLabel("Where should they send it?").fill("Bole Road 14, Addis Ababa");
+  await expectToFit(page);
+  await dialog.getByRole("button", { name: "Send your answer" }).click();
+  await expect(main(page).getByText("Saved. We told the buyer and Return Pots.")).toBeVisible();
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText("The buyer can send it back");
+  expect([...(await mailTo(buyer)), ...(await mailTo(seller))].filter(({ orderId }) => orderId === ids.HELP).map(({ kind, news }) => [kind, news])).toEqual([["order-return", "ACCEPTED"], ["seller-order-return", "ACCEPTED"]]);
+
+  await page.getByRole("button", { name: "Give money back for Return Pots" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "from the return" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // It has been on its way back for too long, so the money goes back from here.
+  await answer("HELP", { status: "SENT", sentAt: daysAgo(12) });
+  await page.goto("/dashboard/admin/orders?returns=waiting&search=HELP-" + run);
+  await main(page).getByRole("link", { name: "HELP-" + run }).click();
+  await expect(card.getByText("The buyer still waits for the money. Find out whether Return Pots has it.")).toBeVisible();
+  await card.getByRole("button", { name: "Give money back" }).click();
+  await page.getByRole("dialog").getByLabel("Put it back on sale").uncheck();
+  await page.getByRole("dialog").getByRole("button", { name: "Give back $36.00" }).click();
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText("The buyer got $36.00 back");
+  await expect(card.getByRole("button")).toHaveCount(0);
+  await expectToFit(page);
+  expect(await db.refund.count({ where: { returnId: id, decidedBy: "ADMIN" } })).toBe(1);
 });
 
 test("a visitor asks with the link in their email, and gets the delivery back with the rest", async ({ page }) => {
