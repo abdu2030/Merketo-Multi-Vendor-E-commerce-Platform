@@ -237,11 +237,15 @@ Opening this URL in a browser returns 404 because browser requests use GET. Stri
 | POST | `/visitor-orders/:linkKey/cancel` | Whoever has the link | The same, without an account |
 | POST | `/orders/:orderId/returns/photos` | Buyer | Add a photo (`file`, as a data address) to use in a return |
 | POST | `/orders/:orderId/returns` | Buyer | Ask one stall (`storeId`) to take things back. Answers 409 when `amountCents` isn't what the buyer would get back, or when it is too late. See [returns.md](returns.md) |
-| POST | `/visitor-orders/:linkKey/returns`, `/visitor-orders/:linkKey/returns/photos` | Whoever has the link | The same, without an account |
+| POST | `/orders/:orderId/returns/:returnId/sent` | Buyer | It is on its way back, with or without a courier and a number. Again corrects those |
+| POST | `/orders/:orderId/returns/:returnId/withdraw` | Buyer | Keep it after all, before it is sent |
+| POST | `/visitor-orders/:linkKey/returns`, and the others | Whoever has the link | The same four, without an account |
 | POST | `/visitor-orders/links` | Anyone | Email someone the links to what they bought without an account. The answer never says whether there are any |
 | GET | `/seller/orders` | Seller | Seller order items |
 | GET | `/seller/orders/:itemId` | Seller | Seller order item detail |
 | PATCH | `/seller/orders/:itemId/fulfillment` | Seller | Update fulfillment/tracking. Something that was cancelled or refunded can't be moved |
+| GET | `/seller/returns` | Seller | What waits for someone, the oldest first, and then the last 50 that ended |
+| POST | `/seller/returns/:returnId/answer` | Seller | `SEND_BACK` with an address, or `REFUSE` with a reason. Answers 409 when the return isn't at the given `status` any more |
 | POST | `/seller/orders/:orderId/refunds` | Seller | Give back all or part of what the buyer paid this stall. Answers 409 when `leftCents` isn't what is left to give back, or an item isn't at the given `status` any more. See [refunds.md](refunds.md) |
 
 ## Reviews

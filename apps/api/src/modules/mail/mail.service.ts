@@ -8,6 +8,7 @@ import {
   renderOrderConfirmationEmail,
   renderOrderLinksEmail,
   renderOrderRefundEmail,
+  renderOrderReturnEmail,
   renderPasswordResetEmail,
   renderSellerDecisionEmail,
   renderSellerNewOrderEmail,
@@ -152,6 +153,8 @@ export class MailService implements OnModuleDestroy {
         return renderOrderRefundEmail({ ...job, orderUrl: this.buyerOrderUrl(job), forVisitor: Boolean(job.linkKey) });
       case "seller-order-refund":
         return renderSellerOrderRefundEmail({ ...job, orderUrl: `${this.frontendUrl}/dashboard/seller/orders` });
+      case "order-return":
+        return renderOrderReturnEmail({ ...job, orderUrl: this.buyerOrderUrl(job), forVisitor: Boolean(job.linkKey) });
       case "seller-order-return":
         return renderSellerOrderReturnEmail({ ...job, returnsUrl: `${this.frontendUrl}/dashboard/seller/returns` });
       case "order-links":

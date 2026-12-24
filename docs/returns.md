@@ -23,6 +23,19 @@ What they really paid for those pieces: after a discount, and with tax.
 
 These rules follow the promise of 30 days in the build plan. Check them against the consumer law of the countries where the shop sells.
 
+## From question to answer
+
+| Status | Meaning | Next |
+| --- | --- | --- |
+| `ASKED` | The stall has 3 days to answer. | It says where to send it, gives the money back at once, or refuses with a reason. The buyer can still keep it. |
+| `ACCEPTED` | The buyer has 14 days to send it (`SEND_DAYS`). | The buyer says so, with a tracking number when they have one, or keeps it after all. |
+| `SENT` | It is on its way back. | The stall gives the money back when it has it, or refuses with a reason. |
+| `REFUNDED` | The money went back. | |
+| `REFUSED` | The stall said no. | The stall can still change its mind. |
+| `WITHDRAWN` | The buyer keeps it. | They can ask again, up to 5 times. |
+
+Everyone who changes a return waits for the others who change the same order, so nobody decides on something that just changed.
+
 ## Photos
 
 The browser makes photos smaller before it sends them, which also takes out where they were made. The API takes only the photo itself, never an address, and at most 40 for an order.

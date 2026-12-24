@@ -1,8 +1,8 @@
-import { ReturnReason } from "@prisma/client";
+import { ReturnReason, ReturnStatus } from "@prisma/client";
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsEnum, IsInt, IsString, Matches, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsEnum, IsIn, IsInt, IsString, Matches, MaxLength, Min, ValidateNested } from "class-validator";
 import { IsCuid } from "../../../common/validation/cuid";
-import { IsOptionalText, WITHOUT_LINKS } from "../../../common/validation/is-text.decorator";
+import { IsOptionalText, IsOptionalTextWithoutLinks, IsText, WITHOUT_LINKS } from "../../../common/validation/is-text.decorator";
 
 const NO_LINKS = "Leave out web and email addresses, and put a space after each full stop.";
 
@@ -45,6 +45,28 @@ export class AskForReturnDto {
   @IsInt()
   @Min(1)
   amountCents!: number;
+}
+
+export class SendBackDto {
+  @IsOptionalTextWithoutLinks(60, "Enter the courier’s name in 60 characters or fewer, without a web address.")
+  courier?: string;
+
+  @IsOptionalTextWithoutLinks(80, "Enter only the tracking number, in 80 characters or fewer.")
+  trackingNumber?: string;
+}
+
+export class AnswerReturnDto {
+  @IsIn(["SEND_BACK", "REFUSE"])
+  how!: "SEND_BACK" | "REFUSE";
+
+  /** Where the page said it was, because the buyer can send it or keep it at the same moment. */
+  @IsEnum(ReturnStatus)
+  status!: ReturnStatus;
+
+  /** Where to send it, or why not. */
+  @IsText(5, 600, "Write 5 to 600 characters.")
+  @Matches(WITHOUT_LINKS, { message: NO_LINKS })
+  text!: string;
 }
 
 export class ReturnPhotoDto {

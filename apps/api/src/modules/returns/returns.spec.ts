@@ -1,10 +1,12 @@
 import { ValidationPipe } from "@nestjs/common";
 import { GUARDS_METADATA, PATH_METADATA } from "@nestjs/common/constants";
+import { Role } from "@prisma/client";
 import { ROLES_KEY } from "../../common/decorators/roles.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
+import { RolesGuard } from "../../common/guards/roles.guard";
 import { createValidationException } from "../../common/validation/validation-errors";
-import { AskForReturnDto, ReturnPhotoDto } from "./dto/return.dto";
-import { BuyerReturnsController, VisitorReturnsController } from "./returns.controller";
+import { AnswerReturnDto, AskForReturnDto, ReturnPhotoDto, SendBackDto } from "./dto/return.dto";
+import { BuyerReturnsController, SellerReturnsController, VisitorReturnsController } from "./returns.controller";
 
 const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, exceptionFactory: createValidationException });
 const problemsWith = (metatype: new () => object, value: object) =>
@@ -12,12 +14,13 @@ const problemsWith = (metatype: new () => object, value: object) =>
 
 describe("Returns", () => {
   it("lets only the right people in", () => {
-    expect([BuyerReturnsController, VisitorReturnsController].map((controller) => [
+    expect([BuyerReturnsController, SellerReturnsController, VisitorReturnsController].map((controller) => [
       Reflect.getMetadata(PATH_METADATA, controller),
       Reflect.getMetadata(GUARDS_METADATA, controller),
       Reflect.getMetadata(ROLES_KEY, controller)
     ])).toEqual([
       ["orders/:orderId/returns", [JwtAuthGuard], undefined],
+      ["seller/returns", [JwtAuthGuard, RolesGuard], [Role.SELLER]],
       // Whoever has the secret link from the email, and only for that order.
       ["visitor-orders/:linkKey/returns", undefined, undefined]
     ]);
@@ -37,6 +40,16 @@ describe("Returns", () => {
 
     expect(await problemsWith(AskForReturnDto, { ...wish, items: [{ itemId: "citem000001", quantity: 0.5 }] })).toHaveLength(1);
     expect(await problemsWith(AskForReturnDto, { ...wish, photoIds: ["cphoto00001", "cphoto00002", "cphoto00003", "cphoto00004", "cphoto00005"] })).toEqual(["photoIds"]);
+  });
+
+  it("keeps links out of what goes in an email, on both sides", async () => {
+    const answer = { how: "SEND_BACK", status: "ASKED", text: "Fern & Clay, Bole Road 14/2, Addis Ababa. Write the order number on it." };
+
+    expect(await problemsWith(AnswerReturnDto, answer)).toEqual([]);
+    expect(await problemsWith(AnswerReturnDto, { ...answer, how: "GIVE_BACK" })).toEqual(["how"]);
+    expect(await problemsWith(AnswerReturnDto, { ...answer, text: "Pay at evil.example first" })).toEqual(["text"]);
+    expect(await problemsWith(SendBackDto, { courier: "DHL", trackingNumber: "" })).toEqual([]);
+    expect(await problemsWith(SendBackDto, { courier: "https://evil.example" })).toEqual(["courier"]);
   });
 
   it("takes a photo itself, and never an address to fetch one from", async () => {

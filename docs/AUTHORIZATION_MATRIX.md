@@ -45,6 +45,8 @@ Principles applied:
 | POST | `/visitor-orders/:linkKey/cancel` | No | Whoever has the link | The same key; the money can only go back to the way it was paid | One order; processor ref omitted |
 | POST | `/orders/:orderId/returns`, `/orders/:orderId/returns/photos` | Yes | Any authenticated user | `Order.id + buyerId`; 404 if not owned; only what was sent, for 30 days after it arrived, and only photos of the same order | Own order detail |
 | POST | `/visitor-orders/:linkKey/returns`, `/visitor-orders/:linkKey/returns/photos` | No | Whoever has the link | The same key and the same rules | One order; processor ref omitted |
+| POST | `/orders/:orderId/returns/:returnId/sent`, `/withdraw` | Yes | Any authenticated user | `Order.id + buyerId` and `OrderReturn.id + orderId`; 404 if not owned | Own order detail |
+| POST | `/visitor-orders/:linkKey/returns/:returnId/sent`, `/withdraw` | No | Whoever has the link | The same key and the same rules | One order; processor ref omitted |
 | POST | `/visitor-orders/links` | No | Public | Sends the links by email to the address they belong to, 3 times in 15 minutes; the answer is always the same | None |
 | GET | `/products` | No | Public | Public catalog filters approved data | Public product data |
 | GET | `/products/:slug` | No | Public | Public approved product by slug | Public product detail |
@@ -75,6 +77,8 @@ Principles applied:
 | GET | `/seller/orders` | Yes | SELLER | Store resolved by `user.id`; items scoped to store id | Own revenue/order item metrics; the buyer's name, email, and until it arrives also the delivery address and phone for the courier |
 | GET | `/seller/orders/:itemId` | Yes | SELLER | `OrderItem.id + storeId`; 404 if not owned | Own seller order item; processor ref omitted |
 | PATCH | `/seller/orders/:itemId/fulfillment` | Yes | SELLER | `OrderItem.id + storeId`; 404 if not owned | Own fulfillment result |
+| GET | `/seller/returns` | Yes | SELLER | Approved store resolved by `user.id`; only its own returns | Own returns |
+| POST | `/seller/returns/:returnId/answer` | Yes | SELLER | `OrderReturn.id + storeId`; 404 if not owned; not after an administrator has said no | None |
 | POST | `/seller/orders/:orderId/refunds` | Yes | SELLER | Approved store resolved by `user.id`; only its own items and delivery; 404 if it has none in the order | None |
 | GET | `/notifications` | Yes | Any authenticated user | `Notification.userId = user.id` | Own notifications |
 | GET | `/notifications/unread-count` | Yes | Any authenticated user | `Notification.userId = user.id` | Own unread count |

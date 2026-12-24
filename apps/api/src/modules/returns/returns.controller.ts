@@ -1,10 +1,13 @@
-import { Body, Controller, Param, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, UseGuards } from "@nestjs/common";
+import { Role } from "@prisma/client";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
+import { Roles } from "../../common/decorators/roles.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
+import { RolesGuard } from "../../common/guards/roles.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { OrdersService } from "../orders/orders.service";
-import { AskForReturnDto, ReturnPhotoDto } from "./dto/return.dto";
+import { AnswerReturnDto, AskForReturnDto, ReturnPhotoDto, SendBackDto } from "./dto/return.dto";
 import { ReturnsService } from "./returns.service";
 
 @Controller("orders/:orderId/returns")
@@ -23,6 +26,27 @@ export class BuyerReturnsController {
   @Post()
   async ask(@CurrentUser() { id: buyerId }: AuthenticatedUser, @Param("orderId", ParseCuidPipe) id: string, @Body() dto: AskForReturnDto) {
     await this.returns.ask({ id, buyerId }, dto);
+
+    return this.orders.getBuyerOrder(buyerId, id);
+  }
+
+  @Post(":returnId/sent")
+  @HttpCode(200)
+  async sendBack(
+    @CurrentUser() { id: buyerId }: AuthenticatedUser,
+    @Param("orderId", ParseCuidPipe) id: string,
+    @Param("returnId", ParseCuidPipe) returnId: string,
+    @Body() dto: SendBackDto
+  ) {
+    await this.returns.sendBack({ id, buyerId }, returnId, dto);
+
+    return this.orders.getBuyerOrder(buyerId, id);
+  }
+
+  @Post(":returnId/withdraw")
+  @HttpCode(200)
+  async withdraw(@CurrentUser() { id: buyerId }: AuthenticatedUser, @Param("orderId", ParseCuidPipe) id: string, @Param("returnId", ParseCuidPipe) returnId: string) {
+    await this.returns.withdraw({ id, buyerId }, returnId);
 
     return this.orders.getBuyerOrder(buyerId, id);
   }
@@ -46,5 +70,39 @@ export class VisitorReturnsController {
     await this.returns.ask({ linkKey }, dto);
 
     return this.orders.getVisitorOrder(linkKey);
+  }
+
+  @Post(":returnId/sent")
+  @HttpCode(200)
+  async sendBack(@Param("linkKey") linkKey: string, @Param("returnId", ParseCuidPipe) returnId: string, @Body() dto: SendBackDto) {
+    await this.returns.sendBack({ linkKey }, returnId, dto);
+
+    return this.orders.getVisitorOrder(linkKey);
+  }
+
+  @Post(":returnId/withdraw")
+  @HttpCode(200)
+  async withdraw(@Param("linkKey") linkKey: string, @Param("returnId", ParseCuidPipe) returnId: string) {
+    await this.returns.withdraw({ linkKey }, returnId);
+
+    return this.orders.getVisitorOrder(linkKey);
+  }
+}
+
+@Controller("seller/returns")
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.SELLER)
+export class SellerReturnsController {
+  constructor(private readonly returns: ReturnsService) {}
+
+  @Get()
+  list(@CurrentUser() user: AuthenticatedUser) {
+    return this.returns.listForSeller(user.id);
+  }
+
+  @Post(":returnId/answer")
+  @HttpCode(204)
+  answer(@CurrentUser() user: AuthenticatedUser, @Param("returnId", ParseCuidPipe) returnId: string, @Body() dto: AnswerReturnDto) {
+    return this.returns.answerAsSeller(user.id, returnId, dto);
   }
 }

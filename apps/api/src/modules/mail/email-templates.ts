@@ -1,3 +1,4 @@
+import { SEND_DAYS } from "../returns/what-can-come-back";
 import type { QueuedEmailJob, RefundNews } from "./mail.types";
 
 export type EmailTemplate = {
@@ -380,26 +381,74 @@ export function renderSellerOrderRefundEmail(input: RefundNews & { recipientName
 
 export function renderSellerOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "seller-order-return" }> & { returnsUrl: string }): EmailTemplate {
   const name = input.recipientName.trim() || "there";
-  const what = "The buyer wants to return this:";
-  const subject = `Return for order ${input.orderNumber}`;
+  const { heading, next, subject, what } = {
+    ASKED: {
+      subject: `Return for order ${input.orderNumber}`,
+      heading: "A buyer wants to return something",
+      what: "The buyer wants to return this:",
+      next: [`Why: ${input.why}.`, ...(input.note ? [`In their words: ${input.note}`] : []), "Please answer within 3 days. After that, we look at it ourselves."]
+    },
+    SENT: {
+      subject: `Something from order ${input.orderNumber} is on its way back`,
+      heading: "It’s on its way back to you",
+      what: "The buyer has sent this back:",
+      next: [...(input.parcel ? [input.parcel] : []), "When you have it, give the buyer their money back."]
+    },
+    WITHDRAWN: {
+      subject: `No return for order ${input.orderNumber} after all`,
+      heading: "The buyer is keeping it",
+      what: "The buyer doesn’t want to return this any more:",
+      next: ["You don’t have to do anything."]
+    }
+  }[input.news];
+  const body = [what, ...input.items, ...next];
+  const action = input.news === "ASKED" ? "Answer the buyer" : "See your returns";
+
+  return {
+    subject,
+    text: buildText(name, subject, body, action, input.returnsUrl),
+    html: emailLayout({
+      preheader: what,
+      heading,
+      greeting: `Hi ${name},`,
+      body,
+      actionLabel: action,
+      actionUrl: input.returnsUrl
+    })
+  };
+}
+
+export function renderOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "order-return" }> & { orderUrl: string; forVisitor?: boolean }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const { answer, by, orderNumber, storeName } = input;
+  const accepted = input.news === "ACCEPTED";
+  const subject = accepted ? `Send it back: order ${orderNumber}` : `Your return for order ${orderNumber}`;
+  const what = accepted
+    ? by === "SELLER" ? `${storeName} takes this back:` : `We decided that you can send this back to ${storeName}:`
+    : by === "SELLER" ? `${storeName} doesn’t take this back:` : "We looked at your return, and you can’t give this back:";
   const body = [
     what,
     ...input.items,
-    `Why: ${input.why}.`,
-    ...(input.note ? [`In their words: ${input.note}`] : []),
-    "Please answer within 3 days. After that, we look at it ourselves."
+    ...(accepted
+      ? [
+          `Where to send it: ${answer}`,
+          input.stallPays ? `${storeName} pays the postage.` : "You pay the postage.",
+          `Send it within ${SEND_DAYS} days, and then say so on your order, so that they expect it. You get ${formatMoney(input.amountCents, input.currency)} back when the stall has it.`
+        ]
+      : [`Reason: ${answer}`, ...(by === "SELLER" ? ["If you don’t agree, you can ask us to look at it. The button for that is on your order."] : [])])
   ];
 
   return {
     subject,
-    text: buildText(name, subject, body, "Answer the buyer", input.returnsUrl),
+    text: buildText(name, subject, body, "View order", input.orderUrl),
     html: emailLayout({
       preheader: what,
-      heading: "A buyer wants to return something",
+      heading: accepted ? "You can send it back" : "You can’t return this",
       greeting: `Hi ${name},`,
       body,
-      actionLabel: "Answer the buyer",
-      actionUrl: input.returnsUrl
+      actionLabel: "View order",
+      actionUrl: input.orderUrl,
+      reason: input.forVisitor ? BOUGHT_SOMETHING : undefined
     })
   };
 }

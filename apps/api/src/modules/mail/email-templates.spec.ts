@@ -3,6 +3,7 @@ import {
   renderEmailVerificationEmail,
   renderNotificationEmail,
   renderOrderConfirmationEmail,
+  renderOrderReturnEmail,
   renderPasswordResetEmail,
   renderSellerDecisionEmail,
   renderSellerNewOrderEmail,
@@ -160,6 +161,17 @@ describe("email templates", () => {
     expect(subject).toBe("Return for order ORD-1");
     expect(text).toContain("\nThe buyer wants to return this:\n2 × Mug (Colour: Blue)\nWhy: it’s damaged or doesn’t work.\nIn their words: A <b>crack</b>\nPlease answer within 3 days.");
     expect(text).toContain("\nAnswer the buyer: https://marketo.example/returns\n");
+  });
+
+  it("tells the buyer where to send it, who pays for that, and what they get back", () => {
+    const answer = { kind: "order-return", by: "SELLER", news: "ACCEPTED", to: "buyer@marketo.example", recipientName: "Buyer", orderId: "order", orderNumber: "ORD-1", storeName: "Fern", items: ["1 × Mug"],
+      answer: "Bole Road 14, Addis Ababa", stallPays: true, amountCents: 3690, currency: "usd", orderUrl: "https://marketo.example/order" } as const;
+    const textOf = (changed: object) => renderOrderReturnEmail({ ...answer, items: [...answer.items], ...changed }).text;
+
+    expect(textOf({})).toContain("\nFern takes this back:\n1 × Mug\nWhere to send it: Bole Road 14, Addis Ababa\nFern pays the postage.\nSend it within 14 days, and then say so on your order, so that they expect it. You get $36.90 back when the stall has it.");
+    expect(textOf({ stallPays: false })).toContain("\nYou pay the postage.\n");
+    expect(textOf({ news: "REFUSED", answer: "It was used" })).toContain("\nFern doesn’t take this back:\n1 × Mug\nReason: It was used\nIf you don’t agree, you can ask us");
+    expect(textOf({ news: "REFUSED", by: "ADMIN" })).not.toContain("If you don’t agree");
   });
 
   it("tells the buyer what the tax was", () => {
