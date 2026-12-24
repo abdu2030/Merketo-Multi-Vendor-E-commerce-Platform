@@ -533,6 +533,8 @@ model OrderDelivery {
   sendBy      DateTime @db.Date
   arrivesFrom DateTime @db.Date
   arrivesTo   DateTime @db.Date
+  /// What the buyer really paid for it: after a discount, and with tax. Null on orders older than this column, which had neither.
+  paidCents   Int?
   order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   store       Store    @relation(fields: [storeId], references: [id])
 
@@ -554,6 +556,8 @@ model OrderItem {
   unitPriceCents          Int
   quantity                Int
   totalCents              Int
+  /// What the buyer really paid for it: after a discount, and with tax. Null on orders older than this column, which had neither.
+  paidCents               Int?
   sellerFulfillmentStatus OrderStatus     @default(PAID)
   /// Who brings it: a courier from our list, or a name that the seller typed.
   courier                 String?
