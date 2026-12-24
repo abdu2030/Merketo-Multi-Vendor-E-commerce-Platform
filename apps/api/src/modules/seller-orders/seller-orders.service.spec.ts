@@ -43,8 +43,11 @@ describe("SellerOrdersService", () => {
       buyer: {
         id: "buyer_1",
         email: "buyer@example.com"
-      }
+      },
+      // Not what the other stall in the same order charges.
+      delivery: { priceCents: 600, sendBy: "2026-07-02" }
     });
+    expect(JSON.stringify(result)).not.toContain("9900");
   });
 
   it("keeps seller fulfillment updates scoped to the seller store", async () => {
@@ -145,6 +148,7 @@ function buildSellerOrderItem({
 }) {
   return {
     id,
+    storeId,
     productId: "product_1",
     productTitle: "Seller Product",
     optionLabel: "Size: 42",
@@ -171,6 +175,10 @@ function buildSellerOrderItem({
       orderNumber: "ORD-TEST",
       status: OrderStatus.PAID,
       placedAt: new Date("2026-07-01T10:00:00.000Z"),
+      deliveries: [
+        { storeId: "store_other", priceCents: 9900, sendBy: new Date("2026-07-09") },
+        { storeId, priceCents: 600, sendBy: new Date("2026-07-02") }
+      ],
       shippingAddress: { line1: "123 Market Street" },
       buyer: {
         id: "buyer_1",

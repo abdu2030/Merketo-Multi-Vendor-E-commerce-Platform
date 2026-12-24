@@ -315,6 +315,7 @@ function createSellerOrderPrisma(tx: Record<string, unknown>, getStatus: () => O
 function buildSellerOrderItem(status: OrderStatus) {
   return {
     id: "order_item_1",
+    storeId: "store_1",
     productId: "product_1",
     productTitle: "Seller Product",
     productImage: null,
@@ -332,6 +333,7 @@ function buildSellerOrderItem(status: OrderStatus) {
       orderNumber: "ORD-STOCK",
       status,
       placedAt: new Date("2026-07-01T10:00:00.000Z"),
+      deliveries: [],
       shippingAddress: { line1: "1 Main" },
       buyer: { id: "buyer_1", fullName: "Buyer One", email: "buyer@example.com", phone: null },
       payment: { id: "payment_1", status: PaymentStatus.PAID, amountCents: 1000, currency: "USD", provider: "stripe", providerRef: "cs_1", createdAt: new Date("2026-07-01T10:00:00.000Z") }
