@@ -1363,6 +1363,30 @@ test("a refund that the bank refuses is noticed, and old news doesn't undo the n
   assert.equal(await statusOf(), "OWED");
 });
 
+test("an administrator settles a refund that the bank refused", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const buyer = await createBuyer([[product, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [{ id }] = await ordersOf(buyer);
+  const admin = await createAdmin();
+  const settle = (refundId, how) => refunds.settle(id, refundId, admin.id, how);
+  await refunds.giveBack("ADMIN", { orderId: id, storeId: product.storeId, actorUserId: admin.id },
+    { items: [{ itemId: (await ordersOf(buyer))[0].items[0].id, amountCents: 2000, status: "PAID" }], deliveryCents: 0, leftCents: 2000, reason: "The stall closed" });
+  const [refund] = await refundsFor(id);
+  await assert.rejects(settle(refund.id, "AGAIN"), { status: 409 });
+
+  await refuseLast(stripe);
+  assert.deepEqual([(await refundsFor(id))[0].status], ["FAILED"]);
+
+  await settle(refund.id, "AGAIN");
+  assert.deepEqual([(await refundsFor(id))[0].status, stripe.sent.length], ["SENT", 2]);
+
+  await refuseLast(stripe);
+  await settle(refund.id, "ANOTHER_WAY");
+  await assert.rejects(settle(refund.id, "AGAIN"), { status: 409 });
+  assert.deepEqual([(await refundsFor(id))[0].status, stripe.sent.length], ["SENT", 2]);
+});
+
 test("a visitor cancels with the link from their email", async () => {
   const product = await createProduct({ priceCents: 2000, stock: 5 });
   const visitor = await addAsVisitor([product, 1]);

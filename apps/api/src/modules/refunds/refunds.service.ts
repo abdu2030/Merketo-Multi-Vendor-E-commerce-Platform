@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { OrderStatus, PaymentStatus, Prisma, RefundDecider, SellerStatus } from "@prisma/client";
+import { OrderStatus, PaymentStatus, Prisma, RefundDecider, RefundStatus, SellerStatus } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
@@ -8,8 +8,8 @@ import { hasLeftStall } from "../orders/parcel-steps";
 import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { returnStock } from "../products/product-stock";
-import { RefundSender } from "./refund-sender.service";
-import { cancellableAt, leftWithStall, refundableSelect } from "./what-is-left";
+import { isDue, RefundSender } from "./refund-sender.service";
+import { cancellableAt, keepsFailing, leftWithStall, refundableSelect } from "./what-is-left";
 
 /** One stall's part of an order, and who decides about it. A buyer without an account has no id. */
 type Decision = { orderId: string; storeId: string; actorUserId: string | null };
@@ -78,6 +78,33 @@ export class RefundsService {
 
       return choice;
     });
+  }
+
+  /** The money didn't get through. An administrator tries again, or paid the buyer in some other way. */
+  async settle(orderId: string, refundId: string, adminUserId: string, how: "AGAIN" | "ANOTHER_WAY") {
+    await this.prisma.$transaction(async (tx) => {
+      const settled = await tx.refund.updateMany({
+        where: {
+          id: refundId,
+          orderId,
+          // We keep trying the ones that Stripe says no to, so those only need settling when the buyer has the money. Never during a try.
+          OR: [{ status: RefundStatus.FAILED }, ...(how === "ANOTHER_WAY" ? [{ ...keepsFailing, ...isDue() }] : [])]
+        },
+        data: how === "AGAIN" ? { status: RefundStatus.OWED, attemptedAt: null } : { status: RefundStatus.SENT, providerRef: null, sentAt: new Date() }
+      });
+
+      if (!settled.count) {
+        const isBeingSent = await tx.refund.count({ where: { id: refundId, orderId, status: RefundStatus.OWED } });
+
+        throw new ConflictException(isBeingSent ? "We’re still trying to send it. Wait 5 minutes, then look again." : CHANGED);
+      }
+
+      await this.auditLogs.create({ actorUserId: adminUserId, action: "ORDER_REFUND_SETTLED", entity: "Order", entityId: orderId, metadata: { refundId, how } }, tx);
+    });
+
+    if (how === "AGAIN") {
+      await this.sender.send(refundId);
+    }
   }
 
   private async decide(by: RefundDecider, { actorUserId, orderId, storeId }: Decision, reason: string | null, choose: (order: Order) => Choice) {

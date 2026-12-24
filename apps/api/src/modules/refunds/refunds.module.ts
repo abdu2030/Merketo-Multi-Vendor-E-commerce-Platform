@@ -3,12 +3,12 @@ import { AuditLogsModule } from "../audit-logs/audit-logs.module";
 import { PrismaModule } from "../prisma/prisma.module";
 import { RefundSender } from "./refund-sender.service";
 import { RefundSweeper } from "./refund-sweeper.service";
-import { SellerRefundsController } from "./refunds.controller";
+import { AdminRefundsController, SellerRefundsController } from "./refunds.controller";
 import { RefundsService } from "./refunds.service";
 
 @Module({
   imports: [AuditLogsModule, PrismaModule],
-  controllers: [SellerRefundsController],
+  controllers: [AdminRefundsController, SellerRefundsController],
   providers: [RefundSender, RefundSweeper, RefundsService],
   exports: [RefundsService]
 })

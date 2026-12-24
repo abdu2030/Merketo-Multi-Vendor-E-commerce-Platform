@@ -11,7 +11,7 @@ import { CartCacheService } from "../cart/cart-cache.service";
 import { CheckoutService } from "../checkout/checkout.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { OrdersController } from "../orders/orders.controller";
-import { SellerRefundsController } from "../refunds/refunds.controller";
+import { AdminRefundsController, SellerRefundsController } from "../refunds/refunds.controller";
 
 describe("Payment and webhook security", () => {
   it("rejects invalid Stripe webhook signatures before recording events", async () => {
@@ -149,16 +149,19 @@ describe("Payment and webhook security", () => {
     expect(exposedMoneyMutations.sort()).toEqual([
       'orders.controller.ts:Post:":id/cancel"',
       'refunds.controller.ts:Post:":orderId/refunds"',
+      'refunds.controller.ts:Post:":orderId/refunds"',
+      'refunds.controller.ts:Post:":orderId/refunds/:refundId/settle"',
       // Whoever has the secret link from the email, and only for that order.
       'visitor-orders.controller.ts:Post:":linkKey/cancel"'
     ]);
-    expect([OrdersController, SellerRefundsController].map((controller) => [
+    expect([OrdersController, SellerRefundsController, AdminRefundsController].map((controller) => [
       Reflect.getMetadata(PATH_METADATA, controller),
       Reflect.getMetadata(GUARDS_METADATA, controller),
       Reflect.getMetadata(ROLES_KEY, controller)
     ])).toEqual([
       ["orders", [JwtAuthGuard], undefined],
-      ["seller/orders", [JwtAuthGuard, RolesGuard], [Role.SELLER]]
+      ["seller/orders", [JwtAuthGuard, RolesGuard], [Role.SELLER]],
+      ["admin/orders", [JwtAuthGuard, RolesGuard], [Role.ADMIN]]
     ]);
   });
 });
