@@ -33,7 +33,7 @@ describe("OrdersService", () => {
         findFirst: jest.fn().mockResolvedValue({
           ...buildBuyerOrder(),
           shippingAddress: { line1: "123 Market Street" },
-          deliveries: [{ storeId: "store_1", priceCents: 600, arrivesFrom: new Date("2026-07-03"), arrivesTo: new Date("2026-07-07") }],
+          deliveries: [{ storeId: "store_1", priceCents: 600, sendBy: new Date("2026-07-02"), arrivesFrom: new Date("2026-07-03"), arrivesTo: new Date("2026-07-07") }],
           updatedAt: new Date("2026-07-01T11:00:00.000Z"),
           items: [
             {
@@ -44,8 +44,12 @@ describe("OrdersService", () => {
               unitPriceCents: 2500,
               quantity: 1,
               totalCents: 2500,
-              sellerFulfillmentStatus: "PAID",
-              trackingNumber: null,
+              sellerFulfillmentStatus: "SHIPPED",
+              courier: "DHL",
+              trackingNumber: "123 456",
+              packingAt: null,
+              sentAt: new Date("2026-07-02T09:00:00.000Z"),
+              deliveredAt: null,
               product: { id: "product_1", slug: "seller-product", status: "APPROVED" },
               store: { id: "store_1", name: "Seller One", slug: "seller-one" }
             }
@@ -67,7 +71,8 @@ describe("OrdersService", () => {
       id: "order_1",
       itemCount: 1,
       shippingAddress: { line1: "123 Market Street" },
-      deliveries: [{ storeId: "store_1", priceCents: 600, arrivesFrom: "2026-07-03", arrivesTo: "2026-07-07" }]
+      deliveries: [{ storeId: "store_1", priceCents: 600, sendBy: "2026-07-02", arrivesFrom: "2026-07-03", arrivesTo: "2026-07-07" }],
+      items: [{ courier: "DHL", sentAt: new Date("2026-07-02T09:00:00.000Z"), trackingPage: expect.stringContaining("tracking-id=123456&") }]
     });
   });
 

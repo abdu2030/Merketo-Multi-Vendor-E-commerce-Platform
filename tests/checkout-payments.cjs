@@ -515,6 +515,43 @@ test("a visitor pays with only an email, and the link in it opens the order", as
   assert.deepEqual(theirs.map((email) => [email.kind, email.linkKey]), [["order-confirmation", linkKey], ["shipping-update", linkKey]]);
 });
 
+test("a parcel keeps the date of each step, whether the seller or an administrator moves it", async () => {
+  const product = await createProduct({ stock: 3 });
+  const visitor = await addAsVisitor([product, 1]);
+  const session = await startVisitorCheckout(visitor);
+  await payAndNotify(session);
+  const { order: { id, linkKey } } = await checkout.getCheckoutStatus(visitor, session.sessionId);
+  const { sellerProfile: { userId: sellerId } } = await db.store.findUniqueOrThrow({ where: { id: product.storeId }, include: { sellerProfile: true } });
+  const sellerOrders = new SellerOrdersService(prisma, { enqueue: async (key, job) => emails.push({ key, ...job }) });
+  const adminOrders = new AdminOrdersService(prisma, { create: async () => {} });
+  const orders = new OrdersService(prisma);
+  const parcel = async () => (await orders.getVisitorOrder(linkKey)).items[0];
+  const move = async (status, how = {}) => { await sellerOrders.updateFulfillment(sellerId, (await parcel()).id, { status, ...how }); return parcel(); };
+
+  assert.deepEqual([(await parcel()).packingAt, (await parcel()).sentAt, (await parcel()).trackingPage], [null, null, null]);
+  const packing = await move("PROCESSING", { courier: "DHL", trackingNumber: "TOO EARLY" });
+  assert.ok(packing.packingAt instanceof Date);
+  assert.deepEqual([packing.courier, packing.trackingNumber, packing.sentAt], [null, null, null]);
+  const sent = await move("SHIPPED", { courier: "dhl", trackingNumber: "JD 1" });
+  assert.deepEqual([sent.packingAt, sent.courier, sent.trackingNumber, sent.deliveredAt], [packing.packingAt, "DHL", "JD 1", null]);
+  assert.match(sent.trackingPage, /^https:\/\/www\.dhl\.com\/.*tracking-id=JD1&/);
+  // Correcting the number keeps the day it was sent.
+  assert.deepEqual((await move("SHIPPED", { courier: "Zemen Express", trackingNumber: "JD 2" })).sentAt, sent.sentAt);
+  assert.equal((await parcel()).trackingPage, null);
+  await adminOrders.updateStatus(id, sellerId, { status: "DELIVERED" });
+  const delivered = await parcel();
+  assert.ok(delivered.deliveredAt > sent.sentAt);
+  assert.deepEqual([delivered.packingAt, delivered.sentAt, delivered.courier], [packing.packingAt, sent.sentAt, "Zemen Express"]);
+  await adminOrders.updateStatus(id, sellerId, { status: "PAID" });
+  const back = await parcel();
+  assert.deepEqual([back.packingAt, back.sentAt, back.deliveredAt, back.courier, back.trackingNumber], [null, null, null, null, null]);
+
+  // It was sent before we kept dates. Adding the courier doesn't make it sent today.
+  await db.orderItem.update({ where: { id: back.id }, data: { sellerFulfillmentStatus: "SHIPPED", trackingNumber: "OLD" } });
+  const old = await move("SHIPPED", { courier: "DHL", trackingNumber: "OLD" });
+  assert.deepEqual([old.courier, old.sentAt], ["DHL", null]);
+});
+
 test("a visitor's payment that can't become an order is refunded, and they are told by email", async () => {
   const product = await createProduct({ stock: 2 });
   const visitor = await addAsVisitor([product, 1]);

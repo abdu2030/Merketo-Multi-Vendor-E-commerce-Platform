@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { OrderStatus } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
+import { moveParcel, stepDatesSelect } from "../orders/parcel-steps";
 import { PrismaService } from "../prisma/prisma.service";
 import { returnStock } from "../products/product-stock";
 import { UpdateAdminOrderStatusDto } from "./dto/update-admin-order-status.dto";
@@ -64,7 +65,8 @@ export class AdminOrdersService {
             productId: true,
             variantId: true,
             quantity: true,
-            sellerFulfillmentStatus: true
+            sellerFulfillmentStatus: true,
+            ...stepDatesSelect
           }
         }
       }
@@ -101,10 +103,12 @@ export class AdminOrdersService {
           }
         }
       } else {
-        await tx.orderItem.updateMany({
-          where: { orderId },
-          data: { sellerFulfillmentStatus: nextStatus }
-        });
+        for (const item of order.items) {
+          await tx.orderItem.update({
+            where: { id: item.id },
+            data: { ...moveParcel(item.sellerFulfillmentStatus, nextStatus, item), sellerFulfillmentStatus: nextStatus }
+          });
+        }
       }
 
       const updatedOrder = await tx.order.update({
