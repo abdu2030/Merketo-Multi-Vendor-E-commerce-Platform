@@ -29,7 +29,8 @@ export function AdminToday() {
     );
   }
 
-  const { orders, pendingApprovals, products, revenue, sellers, users } = stats;
+  const { orders, pendingApprovals, products, revenue, sellers, stuckRefunds, users } = stats;
+  const waiting = pendingApprovals.total + stuckRefunds;
   const otherCurrencies = revenue.byCurrency.filter(({ currency }) => currency !== revenue.currency);
 
   return (
@@ -40,7 +41,7 @@ export function AdminToday() {
             {isLoading ? "Updating..." : "Update"}
           </button>
         }
-        title={pendingApprovals.total ? `${plural(pendingApprovals.total, "decision")} waiting` : "Nothing is waiting for you"}
+        title={waiting ? `${plural(waiting, "decision")} waiting` : "Nothing is waiting for you"}
       >
         <p>Numbers from {formatDateTime(stats.generatedAt)}.</p>
       </PageHead>
@@ -60,6 +61,13 @@ export function AdminToday() {
           nothing="Every product has been checked."
           title="Products to review"
           waiting="Shoppers can’t see these until you approve them."
+        />
+        <Task
+          count={stuckRefunds}
+          href="/dashboard/admin/orders?refunds=stuck"
+          nothing="Every refund got through."
+          title="Refunds to check"
+          waiting="Buyers who still wait for their money, because their bank or Stripe said no."
         />
       </ul>
 
