@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { DueDay } from "@/components/sellers/due-day";
 import { needsSending, useSeller } from "@/components/sellers/seller-shell";
@@ -37,14 +37,41 @@ const editableStatusOptions: Array<{ label: string; value: SellerFulfillmentStat
   { label: "Cancelled", value: "CANCELLED" }
 ];
 
+/** The choice in the list of couriers that asks for a name. */
+const ANOTHER = "another";
+
 type FulfillmentDraft = {
   status: SellerFulfillmentStatus;
+  /** One from the list, ANOTHER, or nothing yet. */
+  courier: string;
+  otherCourier: string;
   trackingNumber: string;
 };
 
+/** What the form shows until the seller changes something. */
+function savedDraft({ courier, sellerFulfillmentStatus: status, trackingNumber }: SellerOrderItem, couriers: string[]): FulfillmentDraft {
+  const isListed = courier !== null && couriers.includes(courier);
+
+  return {
+    status: editableStatusOptions.some(({ value }) => value === status) ? status : "PAID",
+    courier: courier && !isListed ? ANOTHER : (courier ?? ""),
+    otherCourier: courier && !isListed ? courier : "",
+    trackingNumber: trackingNumber ?? ""
+  };
+}
+
+const hasLeftStall = (status: SellerFulfillmentStatus) => status === "SHIPPED" || status === "DELIVERED";
+
+/** What to save. Something that is still at the stall has no courier yet. */
+function readDraft({ courier, otherCourier, status, trackingNumber }: FulfillmentDraft) {
+  return hasLeftStall(status)
+    ? { status, courier: (courier === ANOTHER ? otherCourier : courier).trim(), trackingNumber: trackingNumber.trim() }
+    : { status, courier: "", trackingNumber: "" };
+}
+
 export function SellerOrders() {
   const { accessToken } = useAuth();
-  const { refresh } = useSeller();
+  const { orders: allOrders, refresh } = useSeller();
   const [status, setStatus] = useState<SellerFulfillmentStatus | "">("");
   const [orders, setOrders] = useState<SellerOrdersResponse | null>(null);
   const [drafts, setDrafts] = useState<Record<string, FulfillmentDraft>>({});
@@ -54,24 +81,6 @@ export function SellerOrders() {
   const [isLoading, setIsLoading] = useState(true);
   const [reloads, setReloads] = useState(0);
   const reload = () => setReloads((count) => count + 1);
-
-  const setOrderResponse = useCallback((response: SellerOrdersResponse) => {
-    setOrders(response);
-    setDrafts((current) => {
-      const next: Record<string, FulfillmentDraft> = {};
-
-      for (const item of response.items) {
-        next[item.id] = current[item.id] ?? {
-          status: editableStatusOptions.some((option) => option.value === item.sellerFulfillmentStatus)
-            ? item.sellerFulfillmentStatus
-            : "PAID",
-          trackingNumber: item.trackingNumber ?? "",
-        };
-      }
-
-      return next;
-    });
-  }, []);
 
   useEffect(() => {
     // Someone can switch tabs before an answer arrives, so ignore the late one.
@@ -83,7 +92,7 @@ export function SellerOrders() {
 
       try {
         const next = await getSellerOrders(token, status || undefined);
-        if (isCurrent) setOrderResponse(next);
+        if (isCurrent) setOrders(next);
       } catch (caughtError) {
         if (isCurrent) setError(messageFrom(caughtError, "We couldn’t load your orders. Please try again."));
       } finally {
@@ -98,31 +107,10 @@ export function SellerOrders() {
     return () => {
       isCurrent = false;
     };
-  }, [accessToken, reloads, setOrderResponse, status]);
+  }, [accessToken, reloads, status]);
 
-  function updateDraft(itemId: string, patch: Partial<FulfillmentDraft>) {
-    setDrafts((current) => ({
-      ...current,
-      [itemId]: {
-        ...current[itemId],
-        ...patch,
-      },
-    }));
-  }
-
-  async function saveFulfillment(item: SellerOrderItem) {
+  async function saveFulfillment(item: SellerOrderItem, draft: FulfillmentDraft) {
     if (!accessToken || pendingItemId) {
-      return;
-    }
-
-    const draft = drafts[item.id];
-
-    if (!draft) {
-      return;
-    }
-
-    if (draft.status === "SHIPPED" && !draft.trackingNumber.trim()) {
-      setError("Add the tracking number first, so the buyer can follow the parcel.");
       return;
     }
 
@@ -131,9 +119,13 @@ export function SellerOrders() {
     setSuccess("");
 
     try {
-      await updateSellerOrderFulfillment(accessToken, item.id, {
-        status: draft.status,
-        trackingNumber: draft.trackingNumber,
+      const saved = await updateSellerOrderFulfillment(accessToken, item.id, readDraft(draft));
+      setOrders((current) => current && { ...current, items: current.items.map((other) => (other.id === saved.id ? saved : other)) });
+      setDrafts((current) => {
+        const { [item.id]: latest, ...others } = current;
+
+        // What someone typed while it was being saved isn't saved yet.
+        return latest === draft ? others : current;
       });
       setSuccess(`Saved. The buyer can see the change to ${item.productTitle}.`);
       void refresh();
@@ -144,6 +136,11 @@ export function SellerOrders() {
       setPendingItemId(null);
     }
   }
+
+  // The list on this page knows about the last save first. The other one also has what the tab above leaves out.
+  const everything = new Map([...(allOrders?.items ?? []), ...(orders?.items ?? [])].map((item) => [item.id, item]));
+  const findSentWith = ({ id, order }: SellerOrderItem) =>
+    [...everything.values()].find((other) => other.order.id === order.id && other.id !== id && other.sellerFulfillmentStatus === "SHIPPED");
 
   return (
     <>
@@ -184,12 +181,14 @@ export function SellerOrders() {
         <ul aria-busy={isLoading} className="border-b border-line">
           {orders.items.map((item) => (
             <OrderRow
-              draft={drafts[item.id]}
+              couriers={orders.couriers}
+              draft={drafts[item.id] ?? savedDraft(item, orders.couriers)}
               isPending={pendingItemId === item.id}
               item={item}
               key={item.id}
-              onDraftChange={(patch) => updateDraft(item.id, patch)}
-              onSave={() => void saveFulfillment(item)}
+              onDraftChange={(draft) => setDrafts((current) => ({ ...current, [item.id]: draft }))}
+              onSave={(draft) => void saveFulfillment(item, draft)}
+              sentAlready={findSentWith(item)}
             />
           ))}
         </ul>
@@ -205,21 +204,72 @@ export function SellerOrders() {
 }
 
 function OrderRow({
+  couriers,
   draft,
   isPending,
   item,
   onDraftChange,
-  onSave
+  onSave,
+  sentAlready
 }: {
-  draft?: FulfillmentDraft;
+  couriers: string[];
+  draft: FulfillmentDraft;
   isPending: boolean;
   item: SellerOrderItem;
-  onDraftChange: (patch: Partial<FulfillmentDraft>) => void;
-  onSave: () => void;
+  onDraftChange: (draft: FulfillmentDraft) => void;
+  onSave: (draft: FulfillmentDraft) => void;
+  /** Something else from the same order that is on its way, most likely in the same parcel. */
+  sentAlready?: SellerOrderItem;
 }) {
-  const hasChanges = Boolean(
-    draft && (draft.status !== item.sellerFulfillmentStatus || draft.trackingNumber.trim() !== (item.trackingNumber ?? ""))
-  );
+  const form = useRef<HTMLFormElement>(null);
+  const id = useId();
+  const [showsProblems, setShowsProblems] = useState(false);
+  const next = readDraft(draft);
+  const hasChanges =
+    next.status !== item.sellerFulfillmentStatus ||
+    (hasLeftStall(next.status) && (next.courier !== (item.courier ?? "") || next.trackingNumber !== (item.trackingNumber ?? "")));
+  // In the order of the fields, so that the first one can be pointed at.
+  const problems: Partial<Record<"courier" | "otherCourier" | "trackingNumber", string>> = {};
+
+  if (hasLeftStall(next.status) && draft.courier === ANOTHER && !next.courier) problems.otherCourier = "Enter the courier’s name.";
+
+  if (next.status === "SHIPPED") {
+    if (!draft.courier) problems.courier = "Choose who brings the parcel.";
+    if (!next.trackingNumber) problems.trackingNumber = "Enter the number, so the buyer can follow the parcel.";
+  }
+
+  /** What belongs on the control of a field that may have a problem. */
+  const describe = (name: keyof typeof problems) => ({
+    "aria-describedby": showsProblems && problems[name] ? `${id}-${name}` : undefined,
+    "aria-invalid": showsProblems && Boolean(problems[name]),
+    name
+  });
+  const explain = (name: keyof typeof problems) => ({ problem: showsProblems ? problems[name] : undefined, problemId: `${id}-${name}` });
+
+  function chooseStatus(status: SellerFulfillmentStatus) {
+    const isBlank = !draft.courier && !draft.trackingNumber;
+
+    setShowsProblems(false);
+    onDraftChange(sentAlready && isBlank && hasLeftStall(status) ? { ...savedDraft(sentAlready, couriers), status } : { ...draft, status });
+  }
+
+  function chooseCourier(courier: string) {
+    // Another choice can bring up a new field, which nobody has had the chance to fill in.
+    setShowsProblems(false);
+    onDraftChange({ ...draft, courier });
+  }
+
+  function save() {
+    const [first] = Object.keys(problems);
+    setShowsProblems(Boolean(first));
+
+    if (first) {
+      (form.current?.elements.namedItem(first) as HTMLElement | null)?.focus();
+      return;
+    }
+
+    onSave(draft);
+  }
 
   return (
     <li className="grid gap-x-8 gap-y-4 border-t border-line py-5 first:border-t-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,200px)_440px]">
@@ -251,24 +301,22 @@ function OrderRow({
           ) : null}
           {needsSending(item) ? <DueDay className="text-sm font-semibold" item={item} /> : null}
           <p className="mt-1.5">
-            <StatusText label={item.sellerFulfillmentStatus === "SHIPPED" ? "Sent" : undefined} status={item.sellerFulfillmentStatus} />
+            <StatusText label={describeStep(item)} status={item.sellerFulfillmentStatus} />
           </p>
         </div>
       </div>
       {item.shippingAddress ? <SendTo address={item.shippingAddress} name={item.buyer.fullName} /> : null}
       <form
-        className="grid grid-cols-2 items-end gap-3 self-start sm:grid-cols-[170px_minmax(0,1fr)_84px] xl:col-start-3"
+        className="grid max-w-[440px] grid-cols-2 items-start gap-3 self-start xl:col-start-3"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          onSave();
+          save();
         }}
+        ref={form}
       >
         <Field label="Status">
-          <select
-            className="field h-11"
-            onChange={(event) => onDraftChange({ status: event.target.value as SellerFulfillmentStatus })}
-            value={draft?.status ?? item.sellerFulfillmentStatus}
-          >
+          <select className="field h-11" onChange={(event) => chooseStatus(event.target.value as SellerFulfillmentStatus)} value={draft.status}>
             {editableStatusOptions.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
@@ -276,19 +324,56 @@ function OrderRow({
             ))}
           </select>
         </Field>
-        <Field label="Tracking number">
-          <input
-            className="field h-11"
-            onChange={(event) => onDraftChange({ trackingNumber: event.target.value })}
-            value={draft?.trackingNumber ?? item.trackingNumber ?? ""}
-          />
-        </Field>
-        <button className="btn col-span-2 h-11 px-4 sm:col-span-1" disabled={!hasChanges || isPending} type="submit">
+        {hasLeftStall(draft.status) ? (
+          <>
+            <Field label="Courier" {...explain("courier")}>
+              <select {...describe("courier")} className="field h-11" onChange={(event) => chooseCourier(event.target.value)} value={draft.courier}>
+                <option value="">Choose one</option>
+                {couriers.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+                <option value={ANOTHER}>Another courier</option>
+              </select>
+            </Field>
+            {draft.courier === ANOTHER ? (
+              <Field className="col-span-2" hint="Buyers see this name and the number, without a link to follow the parcel." label="Name of the courier" {...explain("otherCourier")}>
+                <input
+                  {...describe("otherCourier")}
+                  className="field h-11"
+                  maxLength={60}
+                  onChange={(event) => onDraftChange({ ...draft, otherCourier: event.target.value })}
+                  value={draft.otherCourier}
+                />
+              </Field>
+            ) : null}
+            <Field label="Tracking number" {...explain("trackingNumber")}>
+              <input
+                {...describe("trackingNumber")}
+                className="field h-11"
+                maxLength={80}
+                onChange={(event) => onDraftChange({ ...draft, trackingNumber: event.target.value })}
+                value={draft.trackingNumber}
+              />
+            </Field>
+          </>
+        ) : null}
+        {/* As far down as the labels above the other fields. */}
+        <button className="btn mt-[26px] h-11 px-4" disabled={!hasChanges || isPending} type="submit">
           {isPending ? "Saving" : "Save"}
         </button>
       </form>
     </li>
   );
+}
+
+/** The step an order is at, and the day it got there. */
+function describeStep({ deliveredAt, sellerFulfillmentStatus: status, sentAt }: SellerOrderItem) {
+  if (status === "SHIPPED") return sentAt ? `Sent ${formatDate(sentAt)}` : "Sent";
+  if (status === "DELIVERED" && deliveredAt) return `Delivered ${formatDate(deliveredAt)}`;
+
+  return undefined;
 }
 
 /** What goes on the parcel, and the number the courier can call. */
