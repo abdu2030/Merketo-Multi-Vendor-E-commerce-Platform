@@ -47,8 +47,12 @@ type OrderEmailInput = {
   /** One line for each thing that was bought, such as "2 × Test Shoes (Size: 42)". */
   items?: string[];
   itemCount: number;
+  /** The part of the total that pays for delivery. */
+  deliveryCents?: number;
   totalCents: number;
   currency: string;
+  /** What happens next, such as "Fern & Clay: arrives 28 to 30 December". */
+  days?: string[];
   orderUrl: string;
   /** Bought without an account, so the link opens the order for whoever has it. */
   forVisitor?: boolean;
@@ -225,7 +229,8 @@ export function renderOrderConfirmationEmail(input: OrderEmailInput): EmailTempl
   const body = [
     "Your payment was successful and your order is now being prepared.",
     ...(input.items ?? []),
-    `${formatItemCount(input.itemCount)}, ${formatMoney(input.totalCents, input.currency)}`,
+    describeTotal(input),
+    ...(input.days ?? []),
     ...(input.forVisitor ? ["Keep this email. Its link opens your order without signing in, for anyone who has it."] : [])
   ];
 
@@ -249,7 +254,8 @@ export function renderSellerNewOrderEmail(input: SellerNewOrderEmailInput): Emai
   const body = [
     "A customer has paid for items from your store. Review the order and begin fulfillment.",
     ...(input.items ?? []),
-    `${formatItemCount(input.itemCount)}, ${formatMoney(input.totalCents, input.currency)}`
+    describeTotal(input),
+    ...(input.days ?? [])
   ];
 
   return {
@@ -339,6 +345,13 @@ function buildText(
     "",
     "The Velabro team"
   ].join("\n");
+}
+
+/** "3 items and $6.00 for delivery, $220.00" */
+function describeTotal({ currency, deliveryCents, itemCount, totalCents }: OrderEmailInput) {
+  const delivery = deliveryCents ? ` and ${formatMoney(deliveryCents, currency)} for delivery` : "";
+
+  return `${formatItemCount(itemCount)}${delivery}, ${formatMoney(totalCents, currency)}`;
 }
 
 function formatItemCount(itemCount: number) {

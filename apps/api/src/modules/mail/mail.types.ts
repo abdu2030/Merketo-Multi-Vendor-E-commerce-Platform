@@ -42,8 +42,11 @@ export type QueuedEmailJob = EmailRecipient & (
       /** Missing from emails that were already waiting when this was added. */
       items?: string[];
       itemCount: number;
+      deliveryCents?: number;
       totalCents: number;
       currency: string;
+      /** When each stall's parcel arrives, in words. */
+      days?: string[];
     }
   | {
       kind: "seller-new-order";
@@ -52,8 +55,11 @@ export type QueuedEmailJob = EmailRecipient & (
       storeName: string;
       items?: string[];
       itemCount: number;
+      deliveryCents?: number;
       totalCents: number;
       currency: string;
+      /** When to send it, in words. */
+      days?: string[];
     }
   | {
       kind: "shipping-update";

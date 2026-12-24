@@ -123,4 +123,13 @@ describe("email templates", () => {
       expect(email.html).toContain(">3 items, $214.00<");
     }
   });
+
+  it("says what delivery cost, and when to expect or send the order", () => {
+    const order = { recipientName: "Buyer", orderNumber: "ORD-1", items: ["1 × Mug"], itemCount: 1, deliveryCents: 600, totalCents: 3600, currency: "usd", orderUrl: "https://marketo.example/order" };
+
+    expect(renderOrderConfirmationEmail({ ...order, days: ["Fern & Clay: arrives 28 to 30 December"] }).text)
+      .toContain("\n1 × Mug\n1 item and $6.00 for delivery, $36.00\nFern & Clay: arrives 28 to 30 December\n");
+    expect(renderSellerNewOrderEmail({ ...order, storeName: "Fern & Clay", days: ["Send it by 28 December."] }).text)
+      .toContain("\n1 item and $6.00 for delivery, $36.00\nSend it by 28 December.\n");
+  });
 });
