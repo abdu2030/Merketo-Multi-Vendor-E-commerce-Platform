@@ -36,6 +36,16 @@ These rules follow the promise of 30 days in the build plan. Check them against 
 
 Everyone who changes a return waits for the others who change the same order, so nobody decides on something that just changed.
 
+## The money
+
+The stall gives the money back in the same way as always ([refunds.md](refunds.md)), and says which return it is for (`endsReturn`). The refund, the return and the stock change together, or not at all.
+
+- Before the buyer sends it, a stall can give the money back and let them keep it.
+- What came back goes on sale again only when the stall says so (`restock`), and never while the buyer still has it.
+- When a stall gives everything back without naming the return, the return ends too. A return where the buyer is still owed the delivery stays open.
+- What is missing is worked out for each thing and for the delivery. Money for one thing never makes up for another.
+- The amount is the stall's choice, because something can come back used or broken.
+
 ## Photos
 
 The browser makes photos smaller before it sends them, which also takes out where they were made. The API takes only the photo itself, never an address, and at most 40 for an order.

@@ -124,6 +124,7 @@ describe("Inventory and concurrency security", () => {
       },
       productVariant: { count: jest.fn().mockResolvedValue(0) },
       inventoryLog: { createMany: jest.fn() },
+      orderReturn: { findMany: jest.fn().mockResolvedValue([]) },
       refund: { create: jest.fn().mockResolvedValue({ id: "refund_1", amountCents: 1000 }) },
       payment: { update: jest.fn() },
       order: { update: jest.fn(), findUnique: jest.fn().mockImplementation(async () => buildRefundableOrder(itemStatus)) }

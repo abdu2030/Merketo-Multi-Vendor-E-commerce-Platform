@@ -8,6 +8,7 @@ import { hasLeftStall } from "../orders/parcel-steps";
 import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { returnStock } from "../products/product-stock";
+import { EndedReturn, endReturns } from "../returns/end-returns";
 import { isDue, RefundSender } from "./refund-sender.service";
 import { cancellableAt, keepsFailing, leftWithStall, refundableSelect } from "./what-is-left";
 
@@ -15,7 +16,7 @@ import { cancellableAt, keepsFailing, leftWithStall, refundableSelect } from "./
 type Decision = { orderId: string; storeId: string; actorUserId: string | null };
 type Choice = { items: { itemId: string; amountCents: number }[]; deliveryCents: number };
 /** With what their page showed, because all of it can change while they write a reason. */
-type ChosenByStaff = { items: (Choice["items"][number] & { status: OrderStatus })[]; deliveryCents: number; leftCents: number; reason: string };
+type ChosenByStaff = { items: (Choice["items"][number] & { status: OrderStatus })[]; deliveryCents: number; leftCents: number; reason: string; endsReturn?: EndedReturn };
 
 const CHANGED = "This order has just changed. Look at it again before you decide.";
 
@@ -65,8 +66,8 @@ export class RefundsService {
   }
 
   /** A seller or an administrator gives back all or part of what the buyer paid one stall. */
-  async giveBack(by: "SELLER" | "ADMIN", decision: Decision, { leftCents, reason, ...choice }: ChosenByStaff) {
-    await this.decide(by, decision, reason, (order) => {
+  async giveBack(by: "SELLER" | "ADMIN", decision: Decision, { endsReturn, leftCents, reason, ...choice }: ChosenByStaff) {
+    await this.decide(by, { ...decision, endsReturn }, reason, (order) => {
       const left = leftWithStall(order, decision.storeId);
 
       const hasMoved = choice.items.some(({ itemId, status }) => left.items.some((item) => item.id === itemId && item.status !== status));
@@ -107,7 +108,7 @@ export class RefundsService {
     }
   }
 
-  private async decide(by: RefundDecider, { actorUserId, orderId, storeId }: Decision, reason: string | null, choose: (order: Order) => Choice) {
+  private async decide(by: RefundDecider, { actorUserId, endsReturn, orderId, storeId }: Decision & { endsReturn?: EndedReturn }, reason: string | null, choose: (order: Order) => Choice) {
     const { cancelled, order, refund } = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUnique({ where: { id: orderId }, select: orderSelect });
@@ -148,11 +149,14 @@ export class RefundsService {
       const lines = [...items.map(({ amountCents, itemId }) => ({ orderItemId: itemId, amountCents })), { orderItemId: null, amountCents: deliveryCents }];
       const refund = amountCents
         ? await tx.refund.create({
-            data: { orderId, storeId, decidedBy: by, actorUserId, reason, amountCents, lines: { create: lines.filter((line) => line.amountCents > 0) } },
+            data: { orderId, storeId, returnId: endsReturn?.returnId, decidedBy: by, actorUserId, reason, amountCents, lines: { create: lines.filter((line) => line.amountCents > 0) } },
             select: { id: true, amountCents: true }
           })
         : null;
 
+      const left = { before: leftWithStall(order, storeId), after: leftWithStall({ ...order, refunds: [...order.refunds, { storeId, amountCents, lines }] }, storeId) };
+
+      await endReturns(tx, { actorUserId, by, ended: endsReturn, left, orderId, refundId: refund?.id ?? null, storeId });
       await tx.order.update({ where: { id: orderId }, data: { status: statusOfOrder(after.map(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus)) } });
 
       if (!paymentLeftCents) {
@@ -164,7 +168,7 @@ export class RefundsService {
         action: `ORDER_REFUND_BY_${by}`,
         entity: "Order",
         entityId: orderId,
-        metadata: { orderNumber: order.orderNumber, storeId, refundId: refund?.id ?? null, amountCents, reason, items, deliveryCents, closedItemIds: finished.map(({ id }) => id) }
+        metadata: { orderNumber: order.orderNumber, storeId, refundId: refund?.id ?? null, amountCents, reason, items, deliveryCents, closedItemIds: finished.map(({ id }) => id), ...(endsReturn && { endsReturn }) }
       }, tx);
 
       return { cancelled, order, refund };
@@ -221,7 +225,7 @@ export class RefundsService {
     });
   }
 
-  /** Puts what was never sent back on sale. What was sent is still with the buyer. */
+  /** Puts what was never sent back on sale. What was sent is still with the buyer, or comes back with a return. */
   private async close(tx: Prisma.TransactionClient, items: Order["items"], actorUserId: string | null) {
     for (const { id, sellerFulfillmentStatus } of items) {
       await tx.orderItem.update({ where: { id }, data: { sellerFulfillmentStatus: closedStatus(sellerFulfillmentStatus) } });
