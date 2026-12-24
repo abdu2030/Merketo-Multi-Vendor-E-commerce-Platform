@@ -27,6 +27,8 @@ export type SellerOrderItem = {
     status: string;
     placedAt: string;
   };
+  /** Paid once for everything your stall sends with this order. Null when you had no delivery prices yet. */
+  delivery: { priceCents: number; sendBy: string } | null;
   buyer: {
     /** Null for someone who bought without an account. */
     id: string | null;

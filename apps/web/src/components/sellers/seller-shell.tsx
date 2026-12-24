@@ -51,7 +51,7 @@ export function SellerShell({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const store = overview?.store;
-  const toSend = orders?.items.filter(needsSending) ?? [];
+  const toSend = orders?.items.filter(needsSending).sort((a, b) => dueDay(a).localeCompare(dueDay(b))) ?? [];
 
   return (
     <SellerContext.Provider value={{ error, isLoading, orders, overview, refresh, toSend }}>
@@ -82,6 +82,11 @@ export function useSeller() {
   }
 
   return seller;
+}
+
+/** The most urgent orders come first. One without a promised day has been waiting since it was paid. */
+function dueDay({ delivery, order }: SellerOrderItem) {
+  return delivery?.sendBy ?? order.placedAt.slice(0, 10);
 }
 
 export function needsSending(item: SellerOrderItem) {

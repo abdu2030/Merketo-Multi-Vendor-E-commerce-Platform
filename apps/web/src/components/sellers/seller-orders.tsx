@@ -3,7 +3,8 @@
 import Link from "@/components/ui/link";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { useSeller } from "@/components/sellers/seller-shell";
+import { DueDay } from "@/components/sellers/due-day";
+import { needsSending, useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
@@ -237,6 +238,12 @@ function OrderRow({
           <p className="text-sm text-muted">
             Paid {formatDate(item.order.placedAt)}, {formatMoney(item.totalCents, item.payment?.currency ?? "USD")}
           </p>
+          {item.delivery ? (
+            <p className="text-sm text-muted">
+              Delivery for the whole order: {item.delivery.priceCents ? formatMoney(item.delivery.priceCents, item.payment?.currency ?? "USD") : "free"}
+            </p>
+          ) : null}
+          {needsSending(item) ? <DueDay className="text-sm font-semibold" item={item} /> : null}
           <p className="mt-1.5">
             <StatusText label={item.sellerFulfillmentStatus === "SHIPPED" ? "Sent" : undefined} status={item.sellerFulfillmentStatus} />
           </p>

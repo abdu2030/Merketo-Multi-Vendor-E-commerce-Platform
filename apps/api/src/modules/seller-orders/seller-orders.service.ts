@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
+import { toDay } from "../delivery/delivery";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
@@ -229,8 +230,11 @@ export class SellerOrdersService {
   }
 }
 
+const orderDeliverySelect = { storeId: true, priceCents: true, sendBy: true } as const;
+
 const sellerOrderItemListSelect = {
   id: true,
+  storeId: true,
   productId: true,
   productTitle: true,
   optionLabel: true,
@@ -255,6 +259,7 @@ const sellerOrderItemListSelect = {
       orderNumber: true,
       status: true,
       placedAt: true,
+      deliveries: { select: orderDeliverySelect },
       ...contactSelect,
       buyer: {
         select: {
@@ -292,6 +297,7 @@ const sellerOrderItemDetailSelect = {
       status: true,
       shippingAddress: true,
       placedAt: true,
+      deliveries: { select: orderDeliverySelect },
       linkKey: true,
       ...contactSelect,
       buyer: {
@@ -318,6 +324,7 @@ const sellerOrderItemDetailSelect = {
 
 type SellerOrderItemListRecord = {
   id: string;
+  storeId: string;
   productId: string;
   productTitle: string;
   optionLabel: string | null;
@@ -335,6 +342,7 @@ type SellerOrderItemListRecord = {
     orderNumber: string;
     status: OrderStatus;
     placedAt: Date;
+    deliveries: { storeId: string; priceCents: number; sendBy: Date }[];
     contactName: string | null;
     contactEmail: string | null;
     buyer: { id: string; fullName: string; email: string } | null;
@@ -361,6 +369,9 @@ type SellerOrderItemDetailRecord = SellerOrderItemListRecord & {
 };
 
 function formatSellerOrderItem(item: SellerOrderItemListRecord) {
+  // An order can have things from other stalls, and what those charge is not this seller's business.
+  const delivery = item.order.deliveries.find(({ storeId }) => storeId === item.storeId);
+
   return {
     id: item.id,
     productId: item.productId,
@@ -381,6 +392,8 @@ function formatSellerOrderItem(item: SellerOrderItemListRecord) {
       status: item.order.status,
       placedAt: item.order.placedAt
     },
+    /** Paid once for everything this stall sends with the order. Null when the stall had no delivery prices yet. */
+    delivery: delivery ? { priceCents: delivery.priceCents, sendBy: toDay(delivery.sendBy) } : null,
     buyer: buyerOf(item.order),
     payment: item.order.payment
   };

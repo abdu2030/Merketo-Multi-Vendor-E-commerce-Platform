@@ -4,7 +4,7 @@ import { ParcelProgress } from "@/components/orders/parcel-progress";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
 import { SummaryRow } from "@/components/ui/states";
-import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
+import { formatDate, formatDateTime, formatDays, formatMoney } from "@/lib/format";
 import type { BuyerOrderDetail } from "@/lib/orders";
 
 /** One order, for whoever may see it. */
@@ -24,6 +24,7 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
         <div className="grid gap-5">
           {parcels.map((items) => {
             const [{ id, sellerFulfillmentStatus, store, trackingNumber }] = items;
+            const delivery = order.deliveries.find(({ storeId }) => storeId === store.id);
 
             return (
               <section aria-label={`Parcel from ${store.name}`} className="border border-t-0 border-line" key={id}>
@@ -36,6 +37,7 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
                     </Link>
                   </div>
                   <ParcelProgress
+                    expected={delivery ? formatDays(delivery.arrivesFrom, delivery.arrivesTo) : null}
                     paidAt={formatDateTime(order.placedAt)}
                     status={sellerFulfillmentStatus}
                     trackingNumber={trackingNumber}

@@ -49,6 +49,8 @@ export type BuyerOrderSummary = {
 
 export type BuyerOrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
   shippingAddress: unknown;
+  /** What each stall promised. Stalls without delivery prices promised nothing. */
+  deliveries: { storeId: string; priceCents: number; arrivesFrom: string; arrivesTo: string }[];
   updatedAt: string;
   items: Array<{
     id: string;

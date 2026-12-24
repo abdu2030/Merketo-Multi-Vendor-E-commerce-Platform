@@ -33,6 +33,7 @@ describe("OrdersService", () => {
         findFirst: jest.fn().mockResolvedValue({
           ...buildBuyerOrder(),
           shippingAddress: { line1: "123 Market Street" },
+          deliveries: [{ storeId: "store_1", priceCents: 600, arrivesFrom: new Date("2026-07-03"), arrivesTo: new Date("2026-07-07") }],
           updatedAt: new Date("2026-07-01T11:00:00.000Z"),
           items: [
             {
@@ -65,7 +66,8 @@ describe("OrdersService", () => {
     expect(result).toMatchObject({
       id: "order_1",
       itemCount: 1,
-      shippingAddress: { line1: "123 Market Street" }
+      shippingAddress: { line1: "123 Market Street" },
+      deliveries: [{ storeId: "store_1", priceCents: 600, arrivesFrom: "2026-07-03", arrivesTo: "2026-07-07" }]
     });
   });
 

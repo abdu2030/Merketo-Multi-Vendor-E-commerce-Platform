@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { toDay } from "../delivery/delivery";
 import { PrismaService } from "../prisma/prisma.service";
 
 @Injectable()
@@ -97,6 +98,7 @@ const orderDetailSelect = {
   discountCents: true,
   totalCents: true,
   shippingAddress: true,
+  deliveries: { select: { storeId: true, priceCents: true, arrivesFrom: true, arrivesTo: true } },
   placedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -177,6 +179,7 @@ type OrderListRecord = {
 
 type OrderDetailRecord = OrderListRecord & {
   shippingAddress: unknown;
+  deliveries: { storeId: string; priceCents: number; arrivesFrom: Date; arrivesTo: Date }[];
   updatedAt: Date;
   items: Array<{
     id: string;
@@ -224,6 +227,12 @@ function formatOrderDetail(order: OrderDetailRecord) {
     status: order.status,
     totals: formatTotals(order),
     shippingAddress: order.shippingAddress,
+    // Only from stalls that had set their delivery prices.
+    deliveries: order.deliveries.map(({ arrivesFrom, arrivesTo, ...delivery }) => ({
+      ...delivery,
+      arrivesFrom: toDay(arrivesFrom),
+      arrivesTo: toDay(arrivesTo)
+    })),
     placedAt: order.placedAt,
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,
