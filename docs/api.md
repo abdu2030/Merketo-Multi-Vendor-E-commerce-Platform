@@ -178,6 +178,7 @@ Errors use:
 | --- | --- | --- | --- |
 | GET | `/cart` | Buyer or visitor | Current cart |
 | GET | `/cart/summary` | Buyer or visitor | Cart totals |
+| GET | `/cart/delivery?deliverTo=ET` | Buyer or visitor | What each stall charges to deliver its part to a country, and when it arrives |
 | GET | `/cart/count` | Buyer or visitor | Cart item count |
 | POST | `/cart/items` | Buyer or visitor | Add item |
 | PATCH | `/cart/items/:itemId` | Buyer or visitor | Update quantity |

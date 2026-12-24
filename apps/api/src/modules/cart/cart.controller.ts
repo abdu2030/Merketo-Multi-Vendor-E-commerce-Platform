@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { OptionalAuthGuard } from "../../common/guards/optional-auth.guard";
@@ -6,6 +6,7 @@ import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { CartKey, CartOwner, CurrentCartOwner } from "./cart-owner";
 import { CartService } from "./cart.service";
+import { CartDeliveryQueryDto } from "./dto/cart-delivery-query.dto";
 import { AddCartItemDto } from "./dto/add-cart-item.dto";
 import { UpdateCartItemDto } from "./dto/update-cart-item.dto";
 
@@ -22,6 +23,11 @@ export class CartController {
   @Get("summary")
   getCartSummary(@CurrentCartOwner() owner: CartOwner) {
     return this.cartService.getCartSummary(owner);
+  }
+
+  @Get("delivery")
+  getDelivery(@CurrentCartOwner() owner: CartOwner, @Query() { deliverTo }: CartDeliveryQueryDto) {
+    return this.cartService.getDelivery(owner, deliverTo);
   }
 
   @Get("count")
