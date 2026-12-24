@@ -30,7 +30,7 @@ Primary user groups:
 | API to PostgreSQL | Data exposure, destructive migration, SQL injection | Prisma query API, migration runbook, TLS-required database URL, provider network restrictions, no unsafe query concatenation. |
 | API to Redis/BullMQ | Queue poisoning, secret leakage, duplicate side effects | `rediss://`, Redis password, job payload safety checks, bounded retries, idempotent money/inventory jobs. |
 | API to Stripe | Fake paid orders, duplicate payment events, refund abuse | Webhook signature verification, provider status checks, processed-event IDs, transaction references, refunds only by the seller of the items or an administrator and never above what was paid, admin-only payouts. |
-| API to Cloudinary | Malicious upload, overwrite, public sensitive document | MIME/signature checks, size limits, server-side filenames, ownership checks, dangerous SVG/HTML blocking. |
+| API to Cloudinary | Malicious upload, overwrite, public sensitive document | MIME/signature checks, size limits, server-side filenames, ownership checks, dangerous SVG/HTML blocking. Buyers send only the photo itself, at most 40 for an order, so the API never fetches an address that they chose. |
 | API to Gmail SMTP | Header injection, spam, credential leakage | Recipient validation, escaped templates, queued sending, rate limits, provider-error suppression. |
 | CI/CD to production | Secret exposure, unreviewed dependency drift, failed migrations | Pinned actions, restricted CI permissions, `.dockerignore`, `render.yaml` secret prompts, Prisma deploy before API build. |
 

@@ -12,8 +12,9 @@ import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel"
 import { ProductRow } from "@/components/shop/product-row";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { StallName } from "@/components/ui/awning";
-import { Card, Star } from "@/components/ui/icons";
+import { Card, SendBack, Star } from "@/components/ui/icons";
 import { orNull } from "@/lib/api";
+import { RETURN_DAYS, WHO_PAYS_TO_RETURN } from "@/lib/brand";
 import { getCategories } from "@/lib/categories";
 import { getDeliverTo } from "@/lib/deliver-to-server";
 import { formatMoney, plural } from "@/lib/format";
@@ -116,6 +117,13 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
             <div className="mt-5 grid gap-3 bg-linen px-5 py-[18px]">
               <DeliveryFacts country={country} currency={currency} delivery={product.delivery} stall={store.name} />
+              <div className="flex gap-3">
+                <SendBack size={24} />
+                <p>
+                  <strong className="font-semibold">{RETURN_DAYS} days to return it</strong>
+                  <span className="block text-sm text-muted">{WHO_PAYS_TO_RETURN}</span>
+                </p>
+              </div>
               <div className="flex gap-3">
                 <Card size={24} />
                 <p>

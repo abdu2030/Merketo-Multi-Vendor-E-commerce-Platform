@@ -45,6 +45,7 @@ This checklist is the production deployment gate for the multi-vendor marketplac
 | Stripe endpoint configured | Production verification required | Stripe Dashboard must point to `https://YOUR_API_HOST/api/checkout/webhooks/stripe`. |
 | Duplicate webhook protection | Verified by tests | Processed webhook event IDs are stored and duplicate stock/payment changes are ignored. |
 | Refund and payout authorization | Verified by tests | Buyers cancel only their own unsent things, sellers refund only their own items, and nobody above what was paid; no public payout endpoint exists. |
+| Returns | Verified by tests | A buyer returns only what was sent in their own order and still has money left, for 30 days. The API works out the amount. A refund ends a return, so it can't be more than was paid either. Stock comes back only after the buyer was told where to send it. |
 
 ## Identity and Authorization
 

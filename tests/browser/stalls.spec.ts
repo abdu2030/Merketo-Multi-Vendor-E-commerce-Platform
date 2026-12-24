@@ -54,6 +54,7 @@ test("a visitor finds a stall's words, pieces and reviews on its own page", asyn
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(page.getByText("Two potters sharing one studio.")).toBeVisible();
   await expect(page.getByText("You have 30 days to return what you bought.")).toBeVisible();
+  await expect(page.getByText("You pay the postage, unless it’s damaged or not what you ordered.")).toBeVisible();
   await expect(page.locator("body")).not.toContainText("555 0199");
   await expect(pieces(page)).toHaveText(["Halo Vase", "Speckled Tumbler"]);
 
