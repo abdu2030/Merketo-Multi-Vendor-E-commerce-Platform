@@ -104,6 +104,7 @@ Principles applied:
 | PATCH | `/admin/seller-applications/:id/approve` | Yes | ADMIN | Admin role gate; actor from `user.id` | Reviewed seller application |
 | PATCH | `/admin/seller-applications/:id/reject` | Yes | ADMIN | Admin role gate; actor from `user.id` | Reviewed seller application |
 | PATCH | `/admin/seller-applications/:id/suspend` | Yes | ADMIN | Admin role gate; actor from `user.id` | Suspended seller account/store |
+| GET, PUT | `/admin/tax` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 if someone else changed it first | The tax for each country |
 
 ## Areas Without Current Public Endpoints
 

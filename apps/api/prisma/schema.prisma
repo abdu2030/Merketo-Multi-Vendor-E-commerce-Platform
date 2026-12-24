@@ -256,6 +256,18 @@ model DeliveryRate {
   @@map("delivery_rates")
 }
 
+/// The tax that is added to orders for one country. Countries that aren't here have none.
+model TaxRate {
+  /// A country's code.
+  country     String  @id
+  /// Hundredths of a percent: 1550 is 15.5%.
+  basisPoints Int
+  /// Whether the price of delivery is taxed as well.
+  onDelivery  Boolean
+
+  @@map("tax_rates")
+}
+
 /// A word that shoppers type at checkout to pay less.
 model DiscountCode {
   id            String       @id @default(cuid())
@@ -488,6 +500,8 @@ model Order {
   subtotalCents   Int
   shippingCents   Int         @default(0)
   taxCents        Int         @default(0)
+  /// The percentage behind the tax, in hundredths of a percent. Null when there was none.
+  taxBasisPoints  Int?
   discountCents   Int         @default(0)
   /// What the buyer typed. The code itself can be changed or deleted later.
   discountCode    String?
