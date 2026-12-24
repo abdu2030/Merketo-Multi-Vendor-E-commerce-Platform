@@ -67,6 +67,12 @@ enum StockHoldStatus {
   RELEASED
 }
 
+enum DiscountKind {
+  PERCENT
+  AMOUNT
+  FREE_DELIVERY
+}
+
 enum PayoutStatus {
   PENDING
   PROCESSING
@@ -225,6 +231,8 @@ model Store {
   followers       StoreFollow[]
   deliveryRates   DeliveryRate[]
   orderDeliveries OrderDelivery[]
+  discountCodes   DiscountCode[]
+  paidDiscounts   Order[]
 
   @@index([status])
   @@map("stores")
@@ -246,6 +254,31 @@ model DeliveryRate {
 
   @@unique([storeId, place])
   @@map("delivery_rates")
+}
+
+/// A word that shoppers type at checkout to pay less.
+model DiscountCode {
+  id            String       @id @default(cuid())
+  /// It counts for this stall's things, and the stall pays for it. Null when it counts for everything and the marketplace pays.
+  storeId       String?
+  /// In capitals. No two stalls can have the same one, so that a shopper only has to type the code.
+  code          String       @unique
+  kind          DiscountKind
+  /// The percentage, or the amount in cents. 0 for free delivery.
+  amount        Int
+  minSpendCents Int?
+  startsAt      DateTime     @default(now())
+  endsAt        DateTime?
+  maxUses       Int?
+  oncePerBuyer  Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  store         Store?       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  /// The ones that hold stock or have used it are the code's uses.
+  payments      Payment[]
+
+  @@index([storeId])
+  @@map("discount_codes")
 }
 
 model StoreFollow {
@@ -456,6 +489,10 @@ model Order {
   shippingCents   Int         @default(0)
   taxCents        Int         @default(0)
   discountCents   Int         @default(0)
+  /// What the buyer typed. The code itself can be changed or deleted later.
+  discountCode    String?
+  /// The stall that pays for the discount. Null when the marketplace does.
+  discountStoreId String?
   totalCents      Int
   shippingAddress Json
   placedAt        DateTime    @default(now())
@@ -465,6 +502,7 @@ model Order {
   items           OrderItem[]
   payment         Payment?
   deliveries      OrderDelivery[]
+  discountStore   Store?      @relation(fields: [discountStoreId], references: [id], onDelete: Restrict)
 
   @@index([buyerId])
   @@index([status])
@@ -531,6 +569,7 @@ model Payment {
   rawEventId       String?
   /// What the buyer agreed to buy, saved when checkout starts. Null on payments older than this column.
   checkoutSnapshot Json?
+  discountCodeId   String?
   /// Whether the snapshot's items are currently taken out of product stock.
   holdStatus       StockHoldStatus?
   holdExpiresAt    DateTime?
@@ -543,12 +582,14 @@ model Payment {
   order            Order?           @relation(fields: [orderId], references: [id])
   buyer            User?            @relation(fields: [buyerId], references: [id], onDelete: Restrict)
   cart             Cart?            @relation(fields: [cartId], references: [id], onDelete: SetNull)
+  discountCode     DiscountCode?    @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
   payouts          Payout[]
 
   @@index([buyerId])
   @@index([cartId])
   @@index([status])
   @@index([holdStatus, holdExpiresAt])
+  @@index([discountCodeId])
   @@map("payments")
 }
 
