@@ -29,12 +29,13 @@ import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, nameWithOption, withChosenVariant } from "../products/product-options";
 import { takeStock } from "../products/product-stock";
-import { AgreedTax, findTaxRate, workOutTax } from "../tax/tax";
+import { findTaxRate, workOutTax } from "../tax/tax";
 import { AddressFieldsDto } from "../users/dto/address-fields.dto";
 import {
   agreeOnDeliveries,
   CHECKOUT_HOLD_MS,
   CheckoutSnapshot,
+  paidForEach,
   priceOf,
   promiseFromPayment,
   PurchasedItem,
@@ -177,7 +178,9 @@ export class CheckoutService {
     const discount = payer.discountCode
       ? (await findDiscount(this.prisma, payer.discountCode, { items: cart.items, deliveries }, codeUser)).agreed
       : undefined;
-    const tax = workOutTax(taxRate, { items: cart.items, deliveries, discount });
+    const agreedTax = workOutTax(taxRate, { items: cart.items, deliveries, discount });
+    // The rate can change later, and a refund needs to know what this tax was for.
+    const tax = agreedTax && { ...agreedTax, onDelivery: taxRate?.onDelivery };
     const snapshot = buildCheckoutSnapshot(cart, payer.address, { contact: payer.contact, deliveries, discount, tax });
     const { totalCents: amountCents } = priceOf(snapshot);
 
@@ -758,6 +761,7 @@ export class CheckoutService {
       readCheckoutSnapshot(payment.checkoutSnapshot) ?? (await this.readPurchaseFromCart(tx, checkout));
     const { deliveries = [], discount, tax } = purchase;
     const { discountCents, shippingCents, subtotalCents, taxCents, totalCents } = priceOf(purchase);
+    const paid = paidForEach(purchase);
 
     if (payment.amountCents !== totalCents || payment.currency !== purchase.currency) {
       this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
@@ -817,7 +821,7 @@ export class CheckoutService {
         totalCents,
         shippingAddress: purchase.shippingAddress,
         items: {
-          create: items.map((item) => ({
+          create: items.map((item, index) => ({
             productId: item.productId,
             variantId: item.variantId,
             storeId: item.storeId,
@@ -827,11 +831,12 @@ export class CheckoutService {
             unitPriceCents: item.unitPriceCents,
             quantity: item.quantity,
             totalCents: item.unitPriceCents * item.quantity,
+            paidCents: paid.items[index],
             sellerFulfillmentStatus: OrderStatus.PAID
           }))
         },
         deliveries: {
-          create: promiseFromPayment(deliveries, payment.createdAt)
+          create: promiseFromPayment(deliveries, payment.createdAt).map((promise, index) => ({ ...promise, paidCents: paid.deliveries[index] }))
         }
       },
       select: orderEmailSelect
@@ -1293,7 +1298,7 @@ function isAsExpected(expected: ExpectedPaymentDto, amountCents: number, { deliv
 function buildCheckoutSnapshot(
   cart: CheckoutCart,
   shippingAddress: Prisma.InputJsonObject,
-  { contact, deliveries = [], discount, tax }: { contact?: VisitorContact; deliveries?: StallDelivery[]; discount?: AgreedDiscount; tax?: AgreedTax } = {}
+  { contact, deliveries = [], discount, tax }: { contact?: VisitorContact; deliveries?: StallDelivery[]; discount?: AgreedDiscount; tax?: CheckoutSnapshot["tax"] } = {}
 ): CheckoutSnapshot {
   return {
     cartId: cart.id,

@@ -1,4 +1,4 @@
-import { Prisma, StockHoldStatus } from "@prisma/client";
+import { DiscountKind, Prisma, StockHoldStatus } from "@prisma/client";
 import { addWorkingDays, countWorkingDays, deliveryTotalOf, StallDelivery } from "../delivery/delivery";
 import { AgreedDiscount } from "../discounts/discount";
 import { returnStock, StockItem } from "../products/product-stock";
@@ -31,7 +31,7 @@ export type CheckoutSnapshot = {
   /** Without the stalls that hadn't set delivery prices. Missing from checkouts saved before any could. */
   deliveries?: AgreedDelivery[];
   discount?: AgreedDiscount;
-  tax?: AgreedTax;
+  tax?: AgreedTax & { onDelivery?: boolean };
   shippingAddress: Prisma.InputJsonObject;
   contact?: VisitorContact;
 };
@@ -48,6 +48,42 @@ export function priceOf({ deliveries = [], discount, items, tax }: CheckoutSnaps
   const taxCents = tax?.cents ?? 0;
 
   return { subtotalCents, shippingCents, discountCents, taxCents, totalCents: subtotalCents + shippingCents - discountCents + taxCents };
+}
+
+/**
+ * What the buyer pays for each item and each delivery: after a discount, and with tax. Together they are the total, to the cent.
+ * This is what someone gets back for it.
+ */
+export function paidForEach({ deliveries = [], discount, items, tax }: CheckoutSnapshot) {
+  const isOffDelivery = discount?.kind === DiscountKind.FREE_DELIVERY;
+  const takeOff = (things: { cents: number; storeId: string }[], isDiscounted: boolean) => {
+    const off = shareOut(isDiscounted ? (discount?.cents ?? 0) : 0, things.map(({ cents, storeId }) => (!discount?.storeId || discount.storeId === storeId ? cents : 0)));
+
+    return things.map(({ cents }, index) => cents - off[index]);
+  };
+  const itemCents = takeOff(items.map(({ quantity, storeId, unitPriceCents }) => ({ cents: unitPriceCents * quantity, storeId })), !isOffDelivery);
+  const deliveryCents = takeOff(deliveries.map(({ priceCents, storeId }) => ({ cents: priceCents, storeId })), isOffDelivery);
+  const taxCents = shareOut(tax?.cents ?? 0, [...itemCents, ...(tax?.onDelivery ? deliveryCents : [])]);
+
+  return {
+    items: itemCents.map((cents, index) => cents + taxCents[index]),
+    deliveries: deliveryCents.map((cents, index) => cents + (taxCents[items.length + index] ?? 0))
+  };
+}
+
+/** Shares an amount in proportion. The cents that rounding leaves over go where it took the most, so nothing is lost. */
+export function shareOut(cents: number, weights: number[]) {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const exact = weights.map((weight) => (total ? (cents * weight) / total : 0));
+  const shares = exact.map(Math.floor);
+  const leftOver = total ? cents - shares.reduce((sum, share) => sum + share, 0) : 0;
+  const byLoss = exact.map((_, index) => index).sort((a, b) => exact[b] - shares[b] - (exact[a] - shares[a]) || a - b);
+
+  for (const index of byLoss.slice(0, leftOver)) {
+    shares[index] += 1;
+  }
+
+  return shares;
 }
 
 /** Leaves out stalls that promise nothing and charge nothing, because they haven't set their delivery prices. */
