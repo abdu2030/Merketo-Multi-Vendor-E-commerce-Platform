@@ -3,7 +3,7 @@ import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { toDay } from "../delivery/delivery";
 import { EmailQueueService } from "../jobs/email-queue.service";
-import { courierNames, readCourier } from "../orders/couriers";
+import { courierNames, readCourier, trackingPage } from "../orders/couriers";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { hasLeftStall, moveParcel, StepDates, stepDatesSelect } from "../orders/parcel-steps";
 import { PrismaService } from "../prisma/prisma.service";
@@ -117,7 +117,7 @@ export class SellerOrdersService {
       throw new NotFoundException("Seller order item was not found.");
     }
 
-    const { linkKey, updatedItem } = await this.prisma.$transaction(async (tx) => {
+    const { deliverTo, linkKey, updatedItem } = await this.prisma.$transaction(async (tx) => {
       if (dto.status === OrderStatus.CANCELLED) {
         const cancellation = await tx.orderItem.updateMany({
           where: {
@@ -192,11 +192,12 @@ export class SellerOrdersService {
         select: sellerOrderItemDetailSelect
       });
 
-      return { linkKey: updatedItem.order.linkKey, updatedItem: formatSellerOrderItemDetail(updatedItem) };
+      return { deliverTo: readDeliveryAddress(updatedItem.order.shippingAddress).country, linkKey: updatedItem.order.linkKey, updatedItem: formatSellerOrderItemDetail(updatedItem) };
     });
 
     const shippingDetailsChanged =
       existingItem.sellerFulfillmentStatus !== dto.status ||
+      existingItem.courier !== courier ||
       existingItem.trackingNumber !== trackingNumber;
 
     if (
@@ -205,7 +206,7 @@ export class SellerOrdersService {
     ) {
       // The queue drops an id it has already seen. With the time in it, changing something back sends an email too.
       const changeDigest = createHash("sha256")
-        .update(`${dto.status}|${trackingNumber ?? ""}|${updatedItem.updatedAt.toISOString()}`)
+        .update(`${dto.status}|${trackingNumber ?? ""}|${courier ?? ""}|${updatedItem.updatedAt.toISOString()}`)
         .digest("hex")
         .slice(0, 16);
 
@@ -218,7 +219,9 @@ export class SellerOrdersService {
         orderNumber: updatedItem.order.orderNumber,
         productTitle: nameWithOption(updatedItem.productTitle, updatedItem.optionLabel),
         status: dto.status,
-        trackingNumber: trackingNumber ?? undefined
+        courier: courier ?? undefined,
+        trackingNumber: trackingNumber ?? undefined,
+        trackingPage: trackingPage(courier, trackingNumber, deliverTo) ?? undefined
       });
     }
 

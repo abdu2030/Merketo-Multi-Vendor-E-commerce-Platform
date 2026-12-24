@@ -71,7 +71,10 @@ export type QueuedEmailJob = EmailRecipient & (
       orderNumber: string;
       productTitle: string;
       status: "SHIPPED" | "DELIVERED";
+      courier?: string;
       trackingNumber?: string;
+      /** The courier's own page about this parcel. */
+      trackingPage?: string;
     }
   | {
       kind: "back-in-stock";

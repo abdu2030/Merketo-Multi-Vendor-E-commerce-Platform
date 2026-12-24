@@ -163,7 +163,9 @@ describe("SellerOrdersService", () => {
         orderNumber: "ORD-TEST",
         productTitle: "Seller Product (Size: 42)",
         status: OrderStatus.SHIPPED,
-        trackingNumber: "TRACK123"
+        courier: "DHL",
+        trackingNumber: "TRACK123",
+        trackingPage: expect.stringContaining("tracking-id=TRACK123&")
       })
     );
   });

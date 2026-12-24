@@ -538,6 +538,14 @@ test("a parcel keeps the date of each step, whether the seller or an administrat
   // Correcting the number keeps the day it was sent.
   assert.deepEqual((await move("SHIPPED", { courier: "Zemen Express", trackingNumber: "JD 2" })).sentAt, sent.sentAt);
   assert.equal((await parcel()).trackingPage, null);
+  // Each change gets an email, also when something is changed back. Saving without a change doesn't.
+  const told = () => new Set(emails.filter(({ kind }) => kind === "shipping-update").map(({ key }) => key)).size;
+  assert.equal(told(), 2);
+  await move("SHIPPED", { courier: "DHL", trackingNumber: "JD 1" });
+  await move("SHIPPED", { courier: "DHL", trackingNumber: "JD 1" });
+  assert.equal(told(), 3);
+  await move("SHIPPED", { courier: "Zemen Express", trackingNumber: "JD 2" });
+
   await adminOrders.updateStatus(id, sellerId, { status: "DELIVERED" });
   const delivered = await parcel();
   assert.ok(delivered.deliveredAt > sent.sentAt);

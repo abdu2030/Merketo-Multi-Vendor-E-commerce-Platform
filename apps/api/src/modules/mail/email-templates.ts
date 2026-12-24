@@ -66,12 +66,16 @@ type SellerNewOrderEmailInput = OrderEmailInput & {
   storeName: string;
 };
 
+type EmailLink = { label: string; url: string };
+
 type ShippingUpdateEmailInput = {
   recipientName: string;
   orderNumber: string;
   productTitle: string;
   status: "SHIPPED" | "DELIVERED";
+  courier?: string;
   trackingNumber?: string;
+  trackingPage?: string;
   orderUrl: string;
   forVisitor?: boolean;
 };
@@ -288,13 +292,17 @@ export function renderShippingUpdateEmail(input: ShippingUpdateEmailInput): Emai
       : `${input.productTitle} has shipped.`
   ];
 
-  if (input.trackingNumber?.trim()) {
-    body.push(`Tracking number: ${input.trackingNumber.trim()}`);
+  const trackingNumber = input.trackingNumber?.trim();
+
+  if (trackingNumber) {
+    body.push(input.courier ? `${input.courier}, tracking number ${trackingNumber}` : `Tracking number: ${trackingNumber}`);
   }
+
+  const links = input.trackingPage && !delivered ? [{ label: "Track parcel", url: input.trackingPage }] : [];
 
   return {
     subject,
-    text: buildText(name, subject, body, "View order", input.orderUrl),
+    text: buildText(name, subject, body, "View order", input.orderUrl, links),
     html: emailLayout({
       preheader: body[0],
       heading: delivered ? "Your delivery was updated" : "Your order is on the way",
@@ -302,6 +310,7 @@ export function renderShippingUpdateEmail(input: ShippingUpdateEmailInput): Emai
       body,
       actionLabel: "View order",
       actionUrl: input.orderUrl,
+      links,
       reason: input.forVisitor ? BOUGHT_SOMETHING : undefined
     })
   };
@@ -337,7 +346,8 @@ function buildText(
   heading: string,
   body: string[],
   actionLabel: string,
-  actionUrl: string
+  actionUrl: string,
+  links: EmailLink[] = []
 ) {
   return [
     `Hi ${recipientName},`,
@@ -346,6 +356,7 @@ function buildText(
     ...body,
     "",
     `${actionLabel}: ${actionUrl}`,
+    ...links.map(({ label, url }) => `${label}: ${url}`),
     "",
     "The Velabro team"
   ].join("\n");
@@ -382,11 +393,16 @@ function emailLayout(input: {
   body: string[];
   actionLabel: string;
   actionUrl: string;
+  /** Other places to go, below the button. */
+  links?: EmailLink[];
   /** Why this person gets it. */
   reason?: string;
 }) {
   const paragraphs = input.body
     .map((paragraph) => `<p style="margin:0 0 16px;font-size:16px;line-height:1.55;">${escapeHtml(paragraph)}</p>`)
+    .join("");
+  const links = (input.links ?? [])
+    .map(({ label, url }) => `<p style="margin:18px 0 0;font-size:16px;line-height:1.55;"><a href="${escapeHtml(normalizeActionUrl(url))}" style="color:#14201B;">${escapeHtml(label)}</a></p>`)
     .join("");
   // The striped awning from the shop, drawn with table cells because many mail apps block pictures.
   const awning = Array.from({ length: 20 }, (_, index) =>
@@ -424,6 +440,7 @@ function emailLayout(input: {
                     </td>
                   </tr>
                 </table>
+                ${links}
               </td>
             </tr>
             <tr>

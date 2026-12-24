@@ -138,7 +138,9 @@ export class MailService implements OnModuleDestroy {
           orderNumber: job.orderNumber,
           productTitle: job.productTitle,
           status: job.status,
+          courier: job.courier,
           trackingNumber: job.trackingNumber,
+          trackingPage: job.trackingPage,
           orderUrl: this.buyerOrderUrl(job),
           forVisitor: Boolean(job.linkKey)
         });
