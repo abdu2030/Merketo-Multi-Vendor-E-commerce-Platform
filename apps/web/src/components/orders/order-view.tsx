@@ -75,8 +75,10 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
             <dl className="mt-3">
               <SummaryRow label="Items" value={formatMoney(subtotalCents, currency)} />
               {shippingCents ? <SummaryRow label="Delivery" value={formatMoney(shippingCents, currency)} /> : null}
+              {discountCents ? (
+                <SummaryRow label={order.discountCode ? `Discount, ${order.discountCode}` : "Discount"} value={`−${formatMoney(discountCents, currency)}`} />
+              ) : null}
               {taxCents ? <SummaryRow label="Tax" value={formatMoney(taxCents, currency)} /> : null}
-              {discountCents ? <SummaryRow label="Discount" value={`−${formatMoney(discountCents, currency)}`} /> : null}
             </dl>
             <p className="figure mt-3 flex justify-between border-t border-edge pt-3 text-2xl">
               <span>Total</span>

@@ -110,7 +110,7 @@ export function SellerToday() {
 
       <div className="my-10">
         <Figures>
-          <Figure label="Sales" note={`${plural(itemsSold, "item")} sold`} value={formatMoney(salesCents, orders.metrics.currency)} />
+          <Figure label="Sales" note={`${plural(itemsSold, "item")} sold${sold.some(({ discount }) => discount) ? ", before discounts" : ""}`} value={formatMoney(salesCents, orders.metrics.currency)} />
           <Figure label="Orders" note={`${formatCount(toSend.length)} still to send`} value={formatCount(orders.metrics.orders)} />
           <Figure
             label="Products on sale"

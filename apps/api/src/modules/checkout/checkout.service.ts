@@ -17,11 +17,13 @@ import {
   StockHoldStatus
 } from "@prisma/client";
 import Stripe from "stripe";
+import { formatMoney } from "../../common/format-money";
 import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { CartCacheService } from "../cart/cart-cache.service";
 import { CartOwner, createCartKey, hashCartKey } from "../cart/cart-owner";
-import { deliveryTermsSelect, deliveryTotalOf, describeDays, quoteEachStall, StallDelivery } from "../delivery/delivery";
+import { deliveryTermsSelect, describeDays, quoteEachStall, StallDelivery } from "../delivery/delivery";
 import { findCountry } from "../delivery/places";
+import { AgreedDiscount, findDiscount, holdUse } from "../discounts/discount";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
@@ -32,13 +34,14 @@ import {
   agreeOnDeliveries,
   CHECKOUT_HOLD_MS,
   CheckoutSnapshot,
+  priceOf,
   promiseFromPayment,
   PurchasedItem,
   readCheckoutSnapshot,
   releaseHeldStock,
-  totalCentsOf,
   VisitorContact
 } from "./checkout-purchase";
+import { CreateCheckoutSessionDto } from "./dto/create-checkout-session.dto";
 import { ExpectedPaymentDto } from "./dto/expected-payment.dto";
 import { CreateVisitorCheckoutDto } from "./dto/create-visitor-checkout.dto";
 
@@ -73,7 +76,7 @@ export class CheckoutService {
     this.webhookSecret = config.get<string>("STRIPE_WEBHOOK_SECRET")?.trim() ?? "";
   }
 
-  async createCheckoutSession(userId: string, addressId: string, expected?: ExpectedPaymentDto) {
+  async createCheckoutSession(userId: string, { addressId, discountCode, expected }: CreateCheckoutSessionDto) {
     const stripe = this.requireStripe();
     const address = await this.findCheckoutAddress(userId, addressId);
 
@@ -82,6 +85,7 @@ export class CheckoutService {
 
     const cart = await this.findCheckoutCart({ userId });
     const session = await this.openPaymentPage(stripe, cart, {
+      discountCode,
       expected,
       address: snapshotAddress(address),
       email: cart?.user?.email,
@@ -101,9 +105,10 @@ export class CheckoutService {
     }
 
     const cart = visitorKeyHash ? await this.findCheckoutCart({ visitorKeyHash }) : null;
-    const { email, expected, fullName, ...address } = dto;
+    const { discountCode, email, expected, fullName, ...address } = dto;
 
     return this.openPaymentPage(stripe, cart, {
+      discountCode,
       expected,
       address: snapshotAddress(address),
       contact: { email, fullName },
@@ -127,6 +132,7 @@ export class CheckoutService {
     payer: {
       address: ReturnType<typeof snapshotAddress>;
       contact?: VisitorContact;
+      discountCode?: string;
       email?: string;
       expected?: ExpectedPaymentDto;
       metadata: Record<string, string>;
@@ -165,8 +171,12 @@ export class CheckoutService {
     }
 
     const currency = cart.items[0].product.currency.toLowerCase();
-    const snapshot = buildCheckoutSnapshot(cart, payer.address, { contact: payer.contact, deliveries });
-    const amountCents = totalCentsOf(snapshot.items) + deliveryTotalOf(deliveries);
+    const codeUser = { userId: cart.userId, email: payer.email };
+    const discount = payer.discountCode
+      ? (await findDiscount(this.prisma, payer.discountCode, { items: cart.items, deliveries }, codeUser)).agreed
+      : undefined;
+    const snapshot = buildCheckoutSnapshot(cart, payer.address, { contact: payer.contact, deliveries, discount });
+    const { totalCents: amountCents } = priceOf(snapshot);
 
     if (amountCents < 1) {
       throw new BadRequestException("Cart total must be greater than zero before checkout.");
@@ -178,6 +188,9 @@ export class CheckoutService {
 
     const holdExpiresAt = new Date(Date.now() + CHECKOUT_HOLD_MS);
     const checkoutMetadata = { cartId: cart.id, ...payer.metadata };
+    // Stripe takes amounts off with a coupon of its own. This one is only for this payment.
+    const coupon =
+      discount && (await stripe.coupons.create({ amount_off: discount.cents, currency, duration: "once", max_redemptions: 1, name: discount.code }));
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       client_reference_id: cart.id,
@@ -208,6 +221,7 @@ export class CheckoutService {
           }
         }))
       ],
+      ...(coupon ? { discounts: [{ coupon: coupon.id }] } : {}),
       success_url: `${this.frontendUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${this.frontendUrl}/checkout?checkout=cancelled`,
       expires_at: Math.floor(holdExpiresAt.getTime() / 1000),
@@ -218,6 +232,17 @@ export class CheckoutService {
     });
 
     try {
+      // Stripe takes the discount off itself. Without one, it only adds up our own prices.
+      if (coupon && session.amount_total !== amountCents) {
+        this.securityLogger.log("PAYMENT_PAGE_AMOUNT_MISMATCH", {
+          provider: WEBHOOK_PROVIDER,
+          sessionId: session.id,
+          expectedAmountCents: amountCents,
+          stripeAmountCents: session.amount_total
+        }, "error");
+        throw new ServiceUnavailableException("We couldn’t open the payment page. Please try again.");
+      }
+
       await this.prisma.$transaction(async (tx) => {
         // If this cart is moving to an account at this very moment, one of the two waits for the other.
         const stillThere = await tx.cart.updateMany({ where: { id: cart.id }, data: { updatedAt: new Date() } });
@@ -232,10 +257,15 @@ export class CheckoutService {
           throw new ConflictException(`There are not enough of "${nameWithOption(soldOut.title, soldOut.optionLabel)}" left. Update your cart and try again.`);
         }
 
+        if (discount) {
+          await holdUse(tx, discount.codeId, codeUser);
+        }
+
         await tx.payment.create({
           data: {
             buyerId: cart.userId,
             cartId: cart.id,
+            discountCodeId: discount?.codeId,
             provider: "stripe",
             providerRef: session.id,
             amountCents,
@@ -720,10 +750,8 @@ export class CheckoutService {
 
     const purchase =
       readCheckoutSnapshot(payment.checkoutSnapshot) ?? (await this.readPurchaseFromCart(tx, checkout));
-    const { deliveries = [] } = purchase;
-    const subtotalCents = totalCentsOf(purchase.items);
-    const shippingCents = deliveryTotalOf(deliveries);
-    const totalCents = subtotalCents + shippingCents;
+    const { deliveries = [], discount } = purchase;
+    const { discountCents, shippingCents, subtotalCents, totalCents } = priceOf(purchase);
 
     if (payment.amountCents !== totalCents || payment.currency !== purchase.currency) {
       this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
@@ -734,6 +762,7 @@ export class CheckoutService {
         expectedAmountCents: payment.amountCents,
         currentSubtotalCents: subtotalCents,
         currentShippingCents: shippingCents,
+        currentDiscountCents: discountCents,
         expectedCurrency: payment.currency,
         currentCurrency: purchase.currency
       });
@@ -773,6 +802,9 @@ export class CheckoutService {
         status: OrderStatus.PAID,
         subtotalCents,
         shippingCents,
+        discountCents,
+        discountCode: discount?.code,
+        discountStoreId: discount?.storeId,
         totalCents,
         shippingAddress: purchase.shippingAddress,
         items: {
@@ -966,6 +998,7 @@ export class CheckoutService {
         items: context.items,
         itemCount: context.itemCount,
         deliveryCents: context.deliveryCents,
+        discount: context.discount,
         totalCents: context.totalCents,
         currency: context.currency,
         days: context.days
@@ -981,7 +1014,8 @@ export class CheckoutService {
           items: seller.items,
           itemCount: seller.itemCount,
           deliveryCents: seller.deliveryCents,
-          totalCents: seller.totalCents + seller.deliveryCents,
+          discount: seller.discount,
+          totalCents: seller.totalCents + seller.deliveryCents - (seller.discount?.cents ?? 0),
           currency: context.currency,
           days: seller.days
         })
@@ -1043,6 +1077,9 @@ const orderEmailSelect = {
   id: true,
   orderNumber: true,
   shippingCents: true,
+  discountCents: true,
+  discountCode: true,
+  discountStoreId: true,
   totalCents: true,
   deliveries: {
     select: {
@@ -1169,8 +1206,11 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
     /** Of the items alone. */
     totalCents: number;
     deliveryCents: number;
+    /** Only from the stall's own code. */
+    discount?: { cents: number; code: string };
     days: string[];
   }>();
+  const discount = order.discountCode ? { cents: order.discountCents, code: order.discountCode } : undefined;
 
   for (const item of order.items) {
     const store = item.store;
@@ -1194,6 +1234,7 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
       itemCount: item.quantity,
       totalCents: item.totalCents,
       deliveryCents: delivery?.priceCents ?? 0,
+      discount: order.discountStoreId === store.id ? discount : undefined,
       days: delivery ? [`Send it by ${describeDays(delivery.sendBy, delivery.sendBy)}.`] : []
     });
   }
@@ -1202,6 +1243,7 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
     orderId: order.id,
     orderNumber: order.orderNumber,
     deliveryCents: order.shippingCents,
+    discount,
     totalCents: order.totalCents,
     currency,
     days: order.deliveries.map(({ arrivesFrom, arrivesTo, store }) => `${store.name}: arrives ${describeDays(arrivesFrom, arrivesTo)}`),
@@ -1239,7 +1281,7 @@ function isAsExpected(expected: ExpectedPaymentDto, amountCents: number, { deliv
 function buildCheckoutSnapshot(
   cart: CheckoutCart,
   shippingAddress: Prisma.InputJsonObject,
-  { contact, deliveries = [] }: { contact?: VisitorContact; deliveries?: StallDelivery[] } = {}
+  { contact, deliveries = [], discount }: { contact?: VisitorContact; deliveries?: StallDelivery[]; discount?: AgreedDiscount } = {}
 ): CheckoutSnapshot {
   return {
     cartId: cart.id,
@@ -1256,7 +1298,8 @@ function buildCheckoutSnapshot(
     })),
     deliveries: agreeOnDeliveries(deliveries),
     shippingAddress,
-    ...(contact ? { contact } : {})
+    ...(contact ? { contact } : {}),
+    ...(discount ? { discount } : {})
   };
 }
 
@@ -1375,10 +1418,6 @@ function hasPaymentFailed(session: Stripe.Checkout.Session) {
 
 function getStripeErrorCode(error: unknown) {
   return typeof error === "object" && error && "code" in error ? error.code : undefined;
-}
-
-function formatMoney(amountCents: number, currency: string) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amountCents / 100);
 }
 
 function isUniqueConstraintError(error: unknown) {

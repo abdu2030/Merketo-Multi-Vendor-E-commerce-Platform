@@ -49,6 +49,8 @@ export type BuyerOrderSummary = {
 };
 
 export type BuyerOrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
+  /** What the buyer typed to get the discount. */
+  discountCode: string | null;
   /** The label is what the buyer calls an address in their account. */
   shippingAddress: (DeliveryAddress & { label?: string }) | null;
   /** What each stall promised. Stalls without delivery prices promised nothing. */

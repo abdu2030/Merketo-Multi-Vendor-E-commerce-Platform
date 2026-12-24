@@ -1,5 +1,5 @@
 const { randomUUID } = require("node:crypto");
-const { api, web, database, webhookSecret, accessSecret, webServerKey } = require("./fixture.cjs");
+const { api, web, database, webhookSecret, accessSecret, webServerKey, coupons, totalOf } = require("./fixture.cjs");
 const Stripe = require("stripe");
 
 // Keep Stripe's real signature verifier. Only the external session service is simulated.
@@ -9,7 +9,7 @@ class FixtureStripe extends Stripe {
     super(key);
     this.checkout.sessions.create = async (params) => {
       const id = "cs_test_" + randomUUID();
-      const session = { id, client_reference_id: params.client_reference_id, metadata: params.metadata,
+      const session = { id, amount_total: totalOf(params), client_reference_id: params.client_reference_id, metadata: params.metadata,
         url: web + "/checkout/success?session_id=" + id, status: "complete", payment_status: "paid", payment_intent: "pi_" + id };
       sessions.set(id, session);
       return session;
@@ -19,6 +19,7 @@ class FixtureStripe extends Stripe {
       return sessions.get(id);
     };
     this.checkout.sessions.expire = async (id) => Object.assign(sessions.get(id), { status: "expired" });
+    this.coupons.create = coupons.create;
     this.refunds.create = async ({ payment_intent }) => ({ id: "re_" + payment_intent, status: "succeeded" });
   }
 }

@@ -30,6 +30,8 @@ export type SellerOrderItem = {
   };
   /** Paid once for everything your stall sends with this order. Null when you had no delivery prices yet. */
   delivery: { priceCents: number; sendBy: string } | null;
+  /** What your own code took off this order, once for everything in it. */
+  discount: { cents: number; code: string } | null;
   buyer: {
     /** Null for someone who bought without an account. */
     id: string | null;

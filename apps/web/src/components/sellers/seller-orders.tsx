@@ -244,6 +244,11 @@ function OrderRow({
               Delivery for the whole order: {item.delivery.priceCents ? formatMoney(item.delivery.priceCents, item.payment?.currency ?? "USD") : "free"}
             </p>
           ) : null}
+          {item.discount ? (
+            <p className="text-sm text-muted">
+              Your code {item.discount.code} took {formatMoney(item.discount.cents, item.payment?.currency ?? "USD")} off this order
+            </p>
+          ) : null}
           {needsSending(item) ? <DueDay className="text-sm font-semibold" item={item} /> : null}
           <p className="mt-1.5">
             <StatusText label={item.sellerFulfillmentStatus === "SHIPPED" ? "Sent" : undefined} status={item.sellerFulfillmentStatus} />
