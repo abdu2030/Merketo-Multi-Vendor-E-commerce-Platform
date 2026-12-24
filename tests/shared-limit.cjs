@@ -55,7 +55,9 @@ test("the API counts what each visitor asks for, and nothing else", async (t) =>
   await t.test("a browser asking whether it may ask doesn't count", async () => {
     const preflight = { method: "OPTIONS", headers: { Origin: web, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization" } };
     for (let i = 0; i < 5; i++) assert.equal((await ask("203.0.113.3", preflight)).status, 204);
-    assert.equal((await ask("203.0.113.3")).headers.get("x-ratelimit-remaining"), "2");
+    const answer = await ask("203.0.113.3");
+    assert.equal(answer.headers.get("x-ratelimit-remaining"), "2");
+    assert.equal(answer.headers.get("cache-control"), "no-store");
   });
 
   await t.test("a refused browser can read why, and how long to wait", async () => {

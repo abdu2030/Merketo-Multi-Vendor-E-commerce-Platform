@@ -2,7 +2,7 @@ import { NestFactory } from "@nestjs/core";
 import { ConfigService } from "@nestjs/config";
 import { ValidationPipe } from "@nestjs/common";
 import { ExpressAdapter } from "@nestjs/platform-express";
-import { json, Request, Response, urlencoded } from "express";
+import { json, NextFunction, Request, Response, urlencoded } from "express";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./common/filters/http-exception.filter";
@@ -47,6 +47,11 @@ async function bootstrap() {
     })
   );
   app.use(createRequestLoggingMiddleware());
+  app.use((_request: Request, response: Response, next: NextFunction) => {
+    // Answers can hold someone's cart or address, and prices and stock change all the time.
+    response.setHeader("Cache-Control", "no-store");
+    next();
+  });
   // Before the limit, so that a browser asking whether it may ask doesn't count, and can read why it was refused.
   app.enableCors({
     origin: createCorsOriginHandler(corsOrigins),
