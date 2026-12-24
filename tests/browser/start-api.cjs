@@ -15,12 +15,22 @@ class FixtureStripe extends Stripe {
       return session;
     };
     this.checkout.sessions.retrieve = async (id) => {
+      // Orders that a test puts in the database itself are paid with these.
+      if (id.startsWith("cs_paid_")) return { id, payment_intent: "pi_" + id };
       if (!sessions.has(id)) throw new Error("Unknown fixture checkout session");
       return sessions.get(id);
     };
     this.checkout.sessions.expire = async (id) => Object.assign(sessions.get(id), { status: "expired" });
     this.coupons.create = coupons.create;
-    this.refunds.create = async ({ payment_intent }) => ({ id: "re_" + payment_intent, status: "succeeded" });
+    // A bank refuses the first refund of a payment with "refused" in its name.
+    const refunds = [];
+    this.refunds.create = async ({ payment_intent, amount, metadata }) => {
+      const isRefused = payment_intent.includes("refused") && !refunds.some((refund) => refund.payment_intent === payment_intent);
+      const refund = { id: "re_" + randomUUID(), payment_intent, amount, metadata, status: isRefused ? "failed" : "succeeded" };
+      refunds.push(refund);
+      return refund;
+    };
+    this.refunds.list = async ({ payment_intent }) => ({ data: refunds.filter((refund) => refund.payment_intent === payment_intent) });
   }
 }
 require.cache[require.resolve("stripe")].exports = FixtureStripe;
