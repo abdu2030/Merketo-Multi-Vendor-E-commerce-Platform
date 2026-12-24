@@ -10,7 +10,7 @@ import { Awning, stallColor } from "@/components/ui/awning";
 import { Close } from "@/components/ui/icons";
 import { Empty } from "@/components/ui/states";
 import { Category, getCategories } from "@/lib/categories";
-import { plural } from "@/lib/format";
+import { plural, toCents } from "@/lib/format";
 import { getPublicProducts } from "@/lib/public-products";
 import { describePage, unlisted } from "@/lib/site";
 
@@ -287,12 +287,6 @@ function read(value: string | string[] | undefined) {
 
 function readAll(value: string | string[] | undefined) {
   return [value ?? []].flat().filter(Boolean);
-}
-
-function toCents(value: string) {
-  const amount = Number(value.trim() || NaN);
-
-  return Number.isFinite(amount) && amount >= 0 ? Math.round(amount * 100) : undefined;
 }
 
 /** The same list with some choices changed, such as without "size" or only without "size=42". Any change goes back to the first page. */
