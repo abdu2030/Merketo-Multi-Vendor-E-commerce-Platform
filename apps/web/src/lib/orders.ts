@@ -1,6 +1,7 @@
 import type { DeliveryAddress } from "./addresses";
 import { apiRequest } from "./api";
 import type { Refund } from "./refunds";
+import type { OrderReturn, Returnable } from "./returns";
 
 export type OrderStatus = "PENDING" | "PAID" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED" | "REFUNDED";
 
@@ -62,6 +63,10 @@ export type BuyerOrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
   refunds: Refund[];
   /** The stalls where something can still be cancelled, and what the buyer gets back for it. */
   cancellable: Cancellable[];
+  /** What the buyer gives back, or asked to. The oldest first. */
+  returns: OrderReturn[];
+  /** What the buyer can still return to each stall. */
+  returnable: Returnable[];
   updatedAt: string;
   items: Array<{
     id: string;

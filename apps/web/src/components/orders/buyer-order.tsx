@@ -3,13 +3,16 @@
 import { ReactNode, useState } from "react";
 import { OrderItem, OrderView } from "@/components/orders/order-view";
 import { HOW_LONG_BANKS_TAKE } from "@/components/orders/refund-list";
+import { ReturnCard } from "@/components/orders/return-card";
+import { ReturnDialog } from "@/components/orders/return-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
-import { formatMoney, messageFrom } from "@/lib/format";
+import { formatDays, formatMoney, messageFrom } from "@/lib/format";
 import { BuyerOrderDetail, Cancellable, cancelOrder, getOrder, OrderAccess } from "@/lib/orders";
+import { addReturnPhoto, askForReturn } from "@/lib/returns";
 
-/** An order for the person who bought it, who can cancel whatever a stall hasn't sent yet. */
+/** An order for the person who bought it, who can cancel whatever a stall hasn't sent yet, and return what it has. */
 export function BuyerOrder({
   access,
   onChange,
@@ -22,8 +25,12 @@ export function BuyerOrder({
   renderBelowItem?: (item: OrderItem) => ReactNode;
 }) {
   const [cancelling, setCancelling] = useState<Cancellable | null>(null);
+  const [returning, setReturning] = useState<OrderItem[] | null>(null);
   const [news, setNews] = useState<{ text: string; tone: "good" | "problem" } | null>(null);
   const { currency } = order.totals;
+  const nameOf = (storeId: string) => order.items.find(({ store }) => store.id === storeId)!.store.name;
+  const returnableOf = ([{ store }]: OrderItem[]) => order.returnable.find(({ storeId }) => storeId === store.id);
+  const offerToReturn = returning && returnableOf(returning);
   const cancelsAll = (offer: Cancellable) => offer.itemIds.length === order.items.length;
 
   /** Closes the dialog and shows how things are now, also when the stall was first. */
@@ -43,6 +50,7 @@ export function BuyerOrder({
     }
 
     setCancelling(null);
+    setReturning(null);
   }
 
   const cancel = (offer: Cancellable) => change(cancelOrder(access, offer), offer.amountCents ? `Cancelled. You get ${formatMoney(offer.amountCents, currency)} back.` : "Cancelled.");
@@ -55,10 +63,24 @@ export function BuyerOrder({
         renderParcelAction={(items) => {
           const offer = order.cancellable.find(({ itemIds }) => items.some(({ id }) => itemIds.includes(id)));
 
-          return offer ? (
-            <button className="link py-1 text-sm" onClick={() => setCancelling(offer)} type="button">
-              {cancelsAll(offer) ? "Cancel order" : <>Cancel<span className="sr-only"> what {items[0].store.name} hasn’t sent</span></>}
-            </button>
+          if (offer) {
+            return (
+              <button className="link py-1 text-sm" onClick={() => setCancelling(offer)} type="button">
+                {cancelsAll(offer) ? "Cancel order" : <>Cancel<span className="sr-only"> what {items[0].store.name} hasn’t sent</span></>}
+              </button>
+            );
+          }
+
+          const returnable = returnableOf(items)?.items.filter(({ itemId }) => items.some(({ id }) => id === itemId)) ?? [];
+          const until = returnable.flatMap((item) => item.until ?? []).sort()[0];
+
+          return returnable.length ? (
+            <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <button className="link py-1" onClick={() => setReturning(items)} type="button">
+                Return something<span className="sr-only"> to {items[0].store.name}</span>
+              </button>
+              {until ? <span className="text-muted">until {formatDays(until, until)}</span> : null}
+            </p>
           ) : null;
         }}
       >
@@ -67,8 +89,34 @@ export function BuyerOrder({
             {news.text}
           </Notice>
         ) : null}
+        {order.returns.length ? (
+          <section aria-labelledby="returns" className="mt-7">
+            <h2 className="text-2xl" id="returns">
+              Returns
+            </h2>
+            <div className="mt-3 grid gap-5">
+              {order.returns.map((one) => (
+                <ReturnCard key={one.id} one={one} things={order.items} title={`We asked ${nameOf(one.storeId)} about your return`}>
+                  {one.answerBy ? (
+                    <p className="mt-3">They have until {formatDays(one.answerBy, one.answerBy)} to answer. After that, we look at it ourselves.</p>
+                  ) : null}
+                </ReturnCard>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </OrderView>
       {cancelling ? <CancelDialog offer={cancelling} onCancel={cancel} onClose={() => setCancelling(null)} order={order} /> : null}
+      {returning && offerToReturn ? (
+        <ReturnDialog
+          offer={offerToReturn}
+          onAsk={(wish) => change(askForReturn(access, wish), `We asked ${nameOf(wish.storeId)}. You get an email when they answer.`)}
+          onClose={() => setReturning(null)}
+          order={order}
+          startWith={returning.map(({ id }) => id)}
+          upload={(file) => addReturnPhoto(access, file)}
+        />
+      ) : null}
     </>
   );
 }
