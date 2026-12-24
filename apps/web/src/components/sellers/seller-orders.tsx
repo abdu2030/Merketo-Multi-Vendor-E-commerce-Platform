@@ -14,6 +14,7 @@ import { addressLines, type DeliveryAddress } from "@/lib/addresses";
 import { ApiError } from "@/lib/api";
 import { formatDate, formatMoney, messageFrom } from "@/lib/format";
 import { giveBackAsSeller, type GiveBackChoice } from "@/lib/refunds";
+import { isOpen } from "@/lib/returns";
 import {
   getSellerOrders,
   SellerFulfillmentStatus,
@@ -77,7 +78,7 @@ function readDraft({ courier, otherCourier, status, trackingNumber }: Fulfillmen
 
 export function SellerOrders() {
   const { accessToken } = useAuth();
-  const { orders: allOrders, refresh } = useSeller();
+  const { orders: allOrders, refresh, returns } = useSeller();
   const [status, setStatus] = useState<SellerFulfillmentStatus | "">("");
   const [orders, setOrders] = useState<SellerOrdersResponse | null>(null);
   const [drafts, setDrafts] = useState<Record<string, FulfillmentDraft>>({});
@@ -253,6 +254,7 @@ export function SellerOrders() {
           left={refunding.left}
           onClose={() => setRefundingId(null)}
           onGiveBack={(choice) => giveBack(refunding, choice)}
+          returnsHref={returns?.returns.some((one) => one.orderId === refunding.order.id && isOpen(one)) ? "/dashboard/seller/returns" : undefined}
           startWith={refunding.id}
           things={findOrder(refunding).map(({ id, optionLabel, productTitle, quantity, sellerFulfillmentStatus }) => ({
             id,

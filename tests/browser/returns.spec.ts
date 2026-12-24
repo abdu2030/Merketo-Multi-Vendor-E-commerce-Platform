@@ -248,6 +248,14 @@ test("a seller says where to send it, and gives the money back when it is there"
   await expect(page.getByRole("dialog").getByLabel("Put it back on sale")).not.toBeChecked();
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
 
+  // Someone who starts from the order hears that there is a return.
+  await page.goto("/dashboard/seller/orders");
+  await main(page).getByRole("listitem").filter({ hasText: "SELL-" + run }).getByRole("button", { name: /money back/ }).first().click();
+  await expect(page.getByRole("dialog").getByText("The buyer is returning something from this order.")).toBeVisible();
+  await expectToFit(page);
+  await page.getByRole("dialog").getByRole("link", { name: "from the return" }).click();
+  await expect(page).toHaveURL(/\/seller\/returns$/);
+
   await db.orderReturn.update({ where: { id: one }, data: { status: "SENT", sentAt: new Date(), courier: "DHL", trackingNumber: "JD2" } });
   await page.reload();
   await expect(card.getByRole("heading", { level: 3 })).toHaveText("On its way back to you");

@@ -3,6 +3,7 @@
 import { FormEvent, useId, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import Link from "@/components/ui/link";
 import { Notice } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
 import { formatMoney, messageFrom, toCents } from "@/lib/format";
@@ -29,6 +30,7 @@ export function GiveBackDialog({
   left: leftNow,
   onClose,
   onGiveBack,
+  returnsHref,
   startWith,
   things: thingsNow,
   title
@@ -39,6 +41,8 @@ export function GiveBackDialog({
   left: MoneyLeft;
   onClose: () => void;
   onGiveBack: (choice: GiveBackChoice) => Promise<void>;
+  /** Where to answer the return that the buyer waits for, when this isn't about one. */
+  returnsHref?: string;
   /** The thing whose button opened this. Everything when it was a button for the whole parcel. */
   startWith?: string;
   things: RefundableThing[];
@@ -148,6 +152,15 @@ export function GiveBackDialog({
   return (
     <Dialog isBusy={isSaving} onClose={onClose} title={title}>
       <form className="mt-4 grid gap-5" noValidate onSubmit={submit}>
+        {returnsHref ? (
+          <p className="border-l-[3px] border-marigold bg-linen px-4 py-3">
+            The buyer is returning something from this order. Give the money for that{" "}
+            <Link className="link" href={returnsHref} onClick={onClose}>
+              from the return
+            </Link>
+            , so that it isn’t paid twice.
+          </p>
+        ) : null}
         <fieldset>
           <legend className="text-muted">Choose what the buyer gets money back for. The amounts are what they really paid.</legend>
           <ul className="mt-3 border-b border-line">
