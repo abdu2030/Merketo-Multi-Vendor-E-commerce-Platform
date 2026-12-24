@@ -28,9 +28,9 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (address, options) => String(address).startsWith("https://api.cloudinary.com/")
   ? Response.json({ public_id: options.body.get("public_id"), secure_url: web + "/images/catalog-collection.webp", resource_type: "image", width: 1440, height: 960 })
   : realFetch(address, options);
-// Every test shares one address, so leave room under the limit. tests/shared-limit.cjs checks the limit itself.
+// Every test shares one address, and a fast computer sends over 1000 requests a minute. tests/shared-limit.cjs checks the limit itself.
 Object.assign(process.env, {
-  RATE_LIMIT_MAX: "1000",
+  RATE_LIMIT_MAX: "10000",
   NODE_ENV: "test", BIND_HOST: "127.0.0.1", PORT: new URL(api).port, FRONTEND_URL: web,
   CORS_ORIGIN: web, DATABASE_URL: database, REDIS_URL: "redis://127.0.0.1:16387",
   QUEUE_PREFIX: "marketobrowser", WEB_SERVER_KEY: webServerKey, JWT_ACCESS_SECRET: accessSecret, JWT_REFRESH_SECRET: "browser-local-refresh-only",
