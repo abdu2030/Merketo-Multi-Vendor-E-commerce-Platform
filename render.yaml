@@ -42,6 +42,8 @@ services:
         value: "120"
       - key: RATE_LIMIT_SKIP_PATHS
         value: /api/checkout/webhooks/stripe
+      - key: WEB_SERVER_KEY
+        sync: false
       - key: CART_SUMMARY_CACHE_TTL_SECONDS
         value: "60"
       - key: CART_COUNT_CACHE_TTL_SECONDS

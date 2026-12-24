@@ -36,6 +36,13 @@ export function setTokenKeeper(keeper: TokenKeeper | null) {
   tokenKeeper = keeper;
 }
 
+let readServerHeaders: (() => Promise<Record<string, string>>) | null = null;
+
+/** Only for our web server, which has something to say about each request it makes. */
+export function setServerHeaders(read: () => Promise<Record<string, string>>) {
+  readServerHeaders = read;
+}
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
 
 export type RequestOptions = RequestInit & {
@@ -51,6 +58,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}) 
 
   if (!headers.has("Content-Type") && options.body) {
     headers.set("Content-Type", "application/json");
+  }
+
+  for (const [name, value] of Object.entries((await readServerHeaders?.()) ?? {})) {
+    headers.set(name, value);
   }
 
   const send = async (token?: string | null) => {

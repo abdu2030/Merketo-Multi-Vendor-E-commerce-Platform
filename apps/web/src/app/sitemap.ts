@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { apiRequest } from "@/lib/api";
 import { SITE_URL } from "@/lib/site";
+import "@/lib/visitor-server";
 
 export const dynamic = "force-dynamic";
 
