@@ -7,7 +7,15 @@ export type VisitorForm = AddressForm & { email: string; fullName: string };
 export const emptyVisitorForm: VisitorForm = { ...emptyAddress, email: "", fullName: "" };
 
 /** Everything we ask of someone who buys without an account. */
-export function VisitorDetails({ onChange, value }: { onChange: (change: Partial<VisitorForm>) => void; value: VisitorForm }) {
+export function VisitorDetails({
+  onChange,
+  usualCountry,
+  value
+}: {
+  onChange: (change: Partial<VisitorForm>) => void;
+  usualCountry: string | null;
+  value: VisitorForm;
+}) {
   return (
     <>
       <section className="mt-7 border-t border-line py-7">
@@ -43,7 +51,7 @@ export function VisitorDetails({ onChange, value }: { onChange: (change: Partial
       <section className="border-t border-line py-7">
         <h2 className="text-2xl">Deliver to</h2>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <AddressInputs onChange={onChange} value={value} />
+          <AddressInputs onChange={onChange} usualCountry={usualCountry} value={value} />
         </div>
       </section>
     </>
