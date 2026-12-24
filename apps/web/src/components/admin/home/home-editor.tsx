@@ -8,6 +8,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Loading, Notice, PageHead } from "@/components/ui/states";
+import { useLeaveWarning } from "@/components/ui/use-leave-warning";
 import {
   ChosenProduct,
   HomeCollectionContent,
@@ -290,31 +291,4 @@ export function HomeEditor() {
 
 function toContent({ collections, ...form }: Form): HomeContent {
   return { ...form, collections: collections.map(({ key: _, ...collection }) => collection) };
-}
-
-/** Asks before someone closes the page, or follows a link, with changes that aren't saved. */
-function useLeaveWarning(isActive: boolean) {
-  useEffect(() => {
-    if (!isActive) {
-      return;
-    }
-
-    const onLeave = (event: BeforeUnloadEvent) => event.preventDefault();
-    const onClick = (event: MouseEvent) => {
-      const link = event.target instanceof Element ? event.target.closest("a[href]:not([href^='#'])") : null;
-
-      if (link && !window.confirm("Leave without saving your changes?")) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
-
-    window.addEventListener("beforeunload", onLeave);
-    document.addEventListener("click", onClick, true);
-
-    return () => {
-      window.removeEventListener("beforeunload", onLeave);
-      document.removeEventListener("click", onClick, true);
-    };
-  }, [isActive]);
 }
