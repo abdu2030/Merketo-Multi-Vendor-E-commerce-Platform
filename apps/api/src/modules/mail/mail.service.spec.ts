@@ -50,6 +50,23 @@ describe("MailService SMTP security", () => {
     expect(await sent(refund)).toContain("https://marketo.example/dashboard");
   });
 
+  it("sends the link of each order to someone without an account", async () => {
+    const { service, sendMail } = createMailService();
+    const order = (number: number) => ({ linkKey: `key-${number}`, orderNumber: `ORD-${number}`, placedAt: `2026-12-0${number}T10:00:00.000Z` });
+    const sent = async (orders: ReturnType<typeof order>[]) => {
+      await service.sendQueuedEmail({ kind: "order-links", to: "visitor@example.com", recipientName: "Vera", orders });
+
+      return sendMail.mock.lastCall[0];
+    };
+    const [one, two] = [await sent([order(1)]), await sent([order(2), order(1)])];
+
+    expect([one.subject, two.subject]).toEqual(["The link to your order", "The links to your orders"]);
+    expect(one.text).toContain("See your order: https://marketo.example/orders/key-1\n");
+    expect(two.text).toContain("See your order: https://marketo.example/orders/key-2\nOrder ORD-1, 1 December 2026: https://marketo.example/orders/key-1\n");
+    expect(two.html).toMatch(/href="https:\/\/marketo\.example\/orders\/key-1"[^>]*>Order ORD-1, 1 December 2026</);
+    expect(one.html + two.html).not.toMatch(/dashboard|you have a Velabro account/);
+  });
+
   it("tells the buyer what the tax was", async () => {
     const { service, sendMail } = createMailService();
 

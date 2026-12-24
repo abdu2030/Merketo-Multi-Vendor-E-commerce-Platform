@@ -519,6 +519,7 @@ model Order {
   discountStore   Store?      @relation(fields: [discountStoreId], references: [id], onDelete: Restrict)
 
   @@index([buyerId])
+  @@index([contactEmail])
   @@index([status])
   @@map("orders")
 }

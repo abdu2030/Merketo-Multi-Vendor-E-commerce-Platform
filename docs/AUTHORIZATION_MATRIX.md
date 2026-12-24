@@ -41,6 +41,7 @@ Principles applied:
 | GET | `/orders` | Yes | Any authenticated user | `Order.buyerId = user.id` | Own orders; processor ref omitted |
 | GET | `/orders/:id` | Yes | Any authenticated user | `Order.id + buyerId`; 404 if not owned | Own order detail; processor ref omitted |
 | GET | `/visitor-orders/:linkKey` | No | Whoever has the link | 256-bit random key from the order's emails; 404 if unknown | One order; processor ref omitted |
+| POST | `/visitor-orders/links` | No | Public | Sends the links by email to the address they belong to, 3 times in 15 minutes; the answer is always the same | None |
 | GET | `/products` | No | Public | Public catalog filters approved data | Public product data |
 | GET | `/products/:slug` | No | Public | Public approved product by slug | Public product detail |
 | GET | `/search/suggestions` | No | Public | Public catalog filters approved data | Public product, stall and category names |
