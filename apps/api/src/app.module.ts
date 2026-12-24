@@ -13,6 +13,7 @@ import { CartModule } from "./modules/cart/cart.module";
 import { CategoriesModule } from "./modules/categories/categories.module";
 import { CheckoutModule } from "./modules/checkout/checkout.module";
 import { DeliveryModule } from "./modules/delivery/delivery.module";
+import { DiscountsModule } from "./modules/discounts/discounts.module";
 import { HomePageModule } from "./modules/home-page/home-page.module";
 import { JobsModule } from "./modules/jobs/jobs.module";
 import { MailModule } from "./modules/mail/mail.module";
@@ -49,6 +50,7 @@ const nodeEnv = process.env.NODE_ENV?.trim() || "development";
     CartModule,
     CheckoutModule,
     DeliveryModule,
+    DiscountsModule,
     NotificationsModule,
     OrdersModule,
     CategoriesModule,

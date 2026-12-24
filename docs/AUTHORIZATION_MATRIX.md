@@ -54,6 +54,9 @@ Principles applied:
 | PATCH | `/seller/store/settings` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; protected ids/status not accepted | Own store settings |
 | GET | `/seller/store/delivery` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own delivery prices |
 | PUT | `/seller/store/delivery` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; store id not accepted | Own delivery prices |
+| GET | `/seller/store/discounts` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own discount codes and how often each was used |
+| POST | `/seller/store/discounts` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; store id not accepted; 409 if the code is taken | Own discount codes |
+| PUT, DELETE | `/seller/store/discounts/:id` | Yes | SELLER | 404 unless the code belongs to the seller's own store | Own discount codes |
 | GET | `/seller/products` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own products only |
 | GET | `/seller/products/:id` | Yes | SELLER | Product owner `store.sellerProfile.userId`; 404 if not owned | Own product detail |
 | POST | `/seller/products` | Yes | SELLER | Store id derived from `user.id`; protected storeId not accepted | Created own product |
@@ -86,6 +89,9 @@ Principles applied:
 | PATCH | `/admin/categories/:id` | Yes | ADMIN | Admin role gate; actor from `user.id` | Updated category |
 | PATCH | `/admin/categories/:id/activate` | Yes | ADMIN | Admin role gate; actor from `user.id` | Updated category |
 | PATCH | `/admin/categories/:id/deactivate` | Yes | ADMIN | Admin role gate; actor from `user.id` | Updated category |
+| GET | `/admin/discounts` | Yes | ADMIN | Admin role gate; only codes without a stall | The marketplace's discount codes and how often each was used |
+| POST | `/admin/discounts` | Yes | ADMIN | Admin role gate; actor from `user.id` | The marketplace's discount codes |
+| PUT, DELETE | `/admin/discounts/:id` | Yes | ADMIN | Admin role gate; 404 for a stall's code; actor from `user.id` | The marketplace's discount codes |
 | GET | `/admin/home` | Yes | ADMIN | Admin role gate | Draft home page, uploaded photos, product and stall names |
 | GET | `/admin/home/preview` | Yes | ADMIN | Admin role gate | Draft home page |
 | GET | `/admin/home/preview/collections/:slug` | Yes | ADMIN | Admin role gate; 404 if missing | Draft collection |
@@ -103,7 +109,6 @@ Principles applied:
 | Area | Status | Authorization Note |
 | --- | --- | --- |
 | Inventory | Managed through seller product stock changes and audit logs | Seller product ownership required before stock changes |
-| Coupons | No coupon endpoints present | Deny by absence |
 | Payments | Created and updated through checkout/webhook services only | Buyer identity comes from the payment row, checked against session metadata; webhooks require Stripe signature |
 | Payouts | Prisma model exists but no payout endpoints present | Deny by absence |
 ## Stage 19 Operational Authorization Review
