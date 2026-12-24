@@ -3,6 +3,7 @@ import { CartStatus, Prisma, ProductStatus, SellerStatus, StockHoldStatus } from
 import { readCheckoutSnapshot } from "../checkout/checkout-purchase";
 import { deliveryTermsSelect, deliveryTotalOf, quoteEachStall } from "../delivery/delivery";
 import { findCountry } from "../delivery/places";
+import { findDiscount } from "../discounts/discount";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
 import { CartCacheService } from "./cart-cache.service";
@@ -65,14 +66,25 @@ export class CartService {
 
   /** What each stall charges to send its part of the cart to a country, and when that arrives. */
   async getDelivery(owner: CartOwner, deliverTo: string) {
-    const cart = await this.findCart(owner);
-    const items = cart
-      ? await this.prisma.cartItem.findMany({ where: { cartId: cart.id }, orderBy: { createdAt: "asc" }, select: deliveredItemSelect })
-      : [];
     const country = findCountry(deliverTo);
-    const stalls = quoteEachStall(items.map(withChosenVariant), country);
+    const stalls = quoteEachStall(await this.findDeliveredItems(await this.findCart(owner)), country);
 
     return { country: country?.name ?? deliverTo, stalls, totalCents: deliveryTotalOf(stalls) };
+  }
+
+  /** What a discount code takes off the cart, or an error that says why it can't be used. */
+  async getDiscount(owner: CartOwner, typed: string, deliverTo?: string) {
+    const cart = await this.findCart(owner);
+    const items = await this.findDeliveredItems(cart);
+    const user = cart?.userId ? await this.prisma.user.findUnique({ where: { id: cart.userId }, select: { email: true } }) : null;
+    const { agreed, terms } = await findDiscount(
+      this.prisma,
+      typed,
+      { items, deliveries: deliverTo ? quoteEachStall(items, findCountry(deliverTo)) : null },
+      { userId: cart?.userId, email: user?.email, openCartId: cart?.id }
+    );
+
+    return { code: agreed.code, kind: terms.kind, amount: terms.amount, storeName: terms.store?.name ?? null, cents: agreed.cents };
   }
 
   /** A visitor without a cart gets one here, together with the key that opens it. We show that key only once. */
@@ -199,6 +211,14 @@ export class CartService {
   }
 
   /** An account always has a cart. Visitors have none until they add something, so that looking around stores nothing. */
+  private async findDeliveredItems(cart: CartRef | null) {
+    const items = cart
+      ? await this.prisma.cartItem.findMany({ where: { cartId: cart.id }, orderBy: { createdAt: "asc" }, select: deliveredItemSelect })
+      : [];
+
+    return items.map(withChosenVariant);
+  }
+
   private async findCart(owner: CartOwner): Promise<CartRef | null> {
     if ("userId" in owner) {
       return this.findAccountCart(owner.userId);
