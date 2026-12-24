@@ -30,6 +30,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /products/:productId/reviews` | `CreateReviewDto` + `ParseCuidPipe` | Explicit review fields with `userId` from token |
 | `POST /seller-applications` | `CreateSellerApplicationDto` | Explicit application fields with `userId` from token |
 | `PATCH /seller/store/settings` | `UpdateStoreSettingsDto` | Explicit seller profile/store update maps |
+| `PUT /seller/store/delivery` | `UpdateDeliveryDto` | Known places only, once each; whole cents and days within limits; store id from the token |
 | `POST /seller/products` | `CreateSellerProductDto` | Explicit product, image, variant, audit, and inventory mappings |
 | `PATCH /seller/products/:id` | `UpdateSellerProductDto` + `ParseCuidPipe` | Explicit product/image/variant mappings after ownership check |
 | `PATCH /seller/products/:id/archive` | `ParseCuidPipe` route param | Explicit status update after ownership check |

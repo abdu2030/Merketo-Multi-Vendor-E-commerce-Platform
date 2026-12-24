@@ -120,6 +120,8 @@ Errors use:
 | GET | `/seller/dashboard` | Seller | Seller overview |
 | GET | `/seller/store/settings` | Seller | Store settings |
 | PATCH | `/seller/store/settings` | Seller | Update store settings |
+| GET | `/seller/store/delivery` | Seller | Delivery prices and the days needed to send an order |
+| PUT | `/seller/store/delivery` | Seller | Replace all of them |
 | GET | `/seller/products` | Seller | List seller products |
 | GET | `/seller/products/:id` | Seller | Product detail |
 | POST | `/seller/products` | Seller | Create product |
