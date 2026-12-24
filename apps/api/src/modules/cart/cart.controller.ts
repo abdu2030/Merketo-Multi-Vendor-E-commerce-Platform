@@ -7,6 +7,7 @@ import { ParseCuidPipe } from "../../common/validation/cuid";
 import { CartKey, CartOwner, CurrentCartOwner } from "./cart-owner";
 import { CartService } from "./cart.service";
 import { CartDeliveryQueryDto } from "./dto/cart-delivery-query.dto";
+import { CartDiscountQueryDto } from "./dto/cart-discount-query.dto";
 import { AddCartItemDto } from "./dto/add-cart-item.dto";
 import { UpdateCartItemDto } from "./dto/update-cart-item.dto";
 
@@ -28,6 +29,11 @@ export class CartController {
   @Get("delivery")
   getDelivery(@CurrentCartOwner() owner: CartOwner, @Query() { deliverTo }: CartDeliveryQueryDto) {
     return this.cartService.getDelivery(owner, deliverTo);
+  }
+
+  @Get("discount")
+  getDiscount(@CurrentCartOwner() owner: CartOwner, @Query() { code, deliverTo }: CartDiscountQueryDto) {
+    return this.cartService.getDiscount(owner, code, deliverTo);
   }
 
   @Get("count")
