@@ -36,6 +36,8 @@ test.beforeAll(async () => {
   };
   await order("ASK", { buyerId });
   await order("KEEP", { buyerId });
+  await order("SELL", { buyerId });
+  await order("NO", { buyerId });
   await order("OLD", { buyerId }, 31);
   await order("VISIT", { linkKey: "return-" + run, contactName: "Vera Visitor", contactEmail: "visitor-" + buyer });
 });
@@ -112,7 +114,7 @@ test("a buyer asks to return two of three things, with photos", async ({ page })
   await ask.click();
   await expect(main(page).getByText("We asked Return Pots. You get an email when they answer.")).toBeVisible();
   await expect(dialog).toHaveCount(0);
-  await expect(returned(page).getByRole("heading")).toHaveText("We asked Return Pots about your return");
+  await expect(returned(page).getByRole("heading", { level: 3 })).toHaveText("We asked Return Pots about your return");
   await expect(returned(page).getByText("2 × Return mug")).toBeVisible();
   await expect(returned(page).getByRole("link", { name: /from the buyer/ })).toHaveCount(3);
   await expectToFit(page);
@@ -125,6 +127,13 @@ test("a buyer asks to return two of three things, with photos", async ({ page })
   await dialog.getByRole("button", { name: "Close" }).last().click();
 });
 
+/** Two of the three mugs, as the API would have saved it. */
+async function askInDatabase(name: string, reason: "CHANGED_MIND" | "NOT_AS_SHOWN") {
+  const { id: orderItemId, storeId } = await db.orderItem.findFirstOrThrow({ where: { orderId: ids[name], productTitle: "Return mug" } });
+  const { id } = await db.orderReturn.create({ data: { orderId: ids[name], storeId, reason, note: "They are green, not blue.", items: { create: { orderItemId, quantity: 2, amountCents: 3600 } } } });
+  return id;
+}
+
 /** What the other side does while this page is closed. */
 const answer = (name: string, data: object) => db.orderReturn.updateMany({ where: { orderId: ids[name] }, data });
 
@@ -136,7 +145,7 @@ test("a buyer sends it back, and asks Velabro when the stall says no", async ({ 
 
   await answer("ASK", { status: "ACCEPTED", answeredBy: "SELLER", answeredAt: new Date(), answer: "Return Pots\nBole Road 14, Addis Ababa" });
   await page.reload();
-  await expect(returned(page).getByRole("heading")).toHaveText("Send it back to Return Pots");
+  await expect(returned(page).getByRole("heading", { level: 3 })).toHaveText("Send it back to Return Pots");
   await expect(returned(page).getByText("Bole Road 14, Addis Ababa")).toBeVisible();
   await expect(returned(page).getByText("Return Pots pays the postage. You get $36.00 back when they have it.")).toBeVisible();
   await expectToFit(page);
@@ -151,7 +160,7 @@ test("a buyer sends it back, and asks Velabro when the stall says no", async ({ 
   await expectToFit(page);
   await dialog.getByRole("button", { name: "Tell Return Pots" }).click();
   await expect(main(page).getByText("Thank you. Return Pots knows that it’s on its way.")).toBeVisible();
-  await expect(returned(page).getByRole("heading")).toHaveText("On its way back to Return Pots");
+  await expect(returned(page).getByRole("heading", { level: 3 })).toHaveText("On its way back to Return Pots");
   await expect(returned(page).getByText("DHL, JD014")).toBeVisible();
   await expect(returned(page).getByRole("link", { name: /^Track it/ })).toHaveAttribute("href", /JD014/);
   await expect(returned(page).getByRole("button", { name: "Keep it after all" })).toHaveCount(0);
@@ -198,6 +207,90 @@ test("a buyer who keeps it can ask again, and hears when the stall was first", a
   await expect(main(page).getByRole("alert")).toHaveText("This return has just changed. Look at it again before you decide.");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(returned(page).getByText("Return Pots: It was made for you")).toBeVisible();
+});
+
+test("a seller says where to send it, and gives the money back when it is there", async ({ page }) => {
+  const item = await db.orderItem.findFirstOrThrow({ where: { orderId: ids.SELL, productTitle: "Return mug" } });
+  const stock = async () => (await db.product.findUniqueOrThrow({ where: { id: item.productId } })).stockQuantity;
+  const [before, one] = [await stock(), await askInDatabase("SELL", "NOT_AS_SHOWN")];
+  await signIn(page, seller);
+  await page.goto("/dashboard/seller");
+  await expect(main(page).getByText(/returns? (is|are) waiting for you/)).toBeVisible();
+  await main(page).getByRole("link", { name: "See your returns" }).click();
+  const card = returned(page).filter({ hasText: "SELL-" + run });
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText(/^Answer by \d+ /);
+  await expect(card.getByText("The buyer expects $36.00 back. You pay the postage.")).toBeVisible();
+  await expect(card.getByText("“They are green, not blue.”")).toBeVisible();
+  await expectToFit(page);
+
+  await card.getByRole("button", { name: "Answer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Answer this return" });
+  const send = dialog.getByRole("button", { name: "Send your answer" });
+  await send.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Choose what to answer.");
+  await dialog.getByRole("radio", { name: /^Let them send it back/ }).check();
+  await expect(dialog.getByText("You pay the postage for this one, so also say how")).toBeVisible();
+  await send.click();
+  await expect(dialog.getByLabel("Where should they send it?")).toBeFocused();
+  await dialog.getByLabel("Where should they send it?").fill("P.O.Box 14");
+  await send.click();
+  await expect(dialog.getByText(/put a space after each full stop/)).toBeVisible();
+  await dialog.getByLabel("Where should they send it?").fill("Bole Road 14, Addis Ababa");
+  await expectToFit(page);
+  await send.click();
+  await expect(main(page).getByText("Saved. We told the buyer where to send it.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Waiting for the buyer" }).getByText("SELL-" + run)).toBeVisible();
+  expect((await mailTo(buyer)).filter(({ orderId }) => orderId === ids.SELL).map(({ answer, kind, news }) => [kind, news, answer])).toEqual([["order-return", "ACCEPTED", "Bole Road 14, Addis Ababa"]]);
+
+  // The buyer still has it, so nothing goes on sale unless the seller says so.
+  await expect(card.getByText(/They have until \d+ .* to send it\./)).toBeVisible();
+  await card.getByRole("button", { name: "Give money back" }).click();
+  await expect(page.getByRole("dialog").getByLabel("Put it back on sale")).not.toBeChecked();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
+
+  await db.orderReturn.update({ where: { id: one }, data: { status: "SENT", sentAt: new Date(), courier: "DHL", trackingNumber: "JD2" } });
+  await page.reload();
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText("On its way back to you");
+  await card.getByRole("button", { name: "Give money back" }).click();
+  const money = page.getByRole("dialog", { name: "Give money back for this return" });
+  await expect(money.getByRole("checkbox", { checked: true })).toHaveCount(2);
+  await expect(money.getByLabel("Dollars back for Return mug")).toHaveValue("36.00");
+  await expect(money.getByLabel("Put it back on sale")).toBeChecked();
+  await expectToFit(page);
+  await money.getByRole("button", { name: "Give back $36.00" }).click();
+  await expect(main(page).getByText("The buyer gets $36.00 back.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Done" }).filter({ hasText: "SELL-" + run }).getByRole("heading", { name: "The buyer got $36.00 back" })).toBeVisible();
+  expect(await stock()).toBe(before + 2);
+});
+
+test("a seller says no, or lets the buyer keep it, and starts with the last address", async ({ page }) => {
+  await askInDatabase("NO", "CHANGED_MIND");
+  await signIn(page, seller);
+  await page.goto("/dashboard/seller/returns");
+  const card = returned(page).filter({ hasText: "NO-" + run });
+  await card.getByRole("button", { name: "Answer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Answer this return" });
+  await dialog.getByRole("radio", { name: /^Let them send it back/ }).check();
+  await expect(dialog.getByLabel("Where should they send it?")).toHaveValue("Bole Road 14, Addis Ababa");
+  await expect(dialog.getByText("The buyer pays the postage.")).toBeVisible();
+  await dialog.getByRole("radio", { name: /^Say no/ }).check();
+  await dialog.getByLabel("Why?").fill("These were made for you.");
+  await dialog.getByRole("button", { name: "Send your answer" }).click();
+  await expect(main(page).getByText("Saved. We told the buyer why.")).toBeVisible();
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText("You said no");
+  await expect(card.getByText("You: These were made for you.")).toBeVisible();
+
+  await card.getByRole("button", { name: "Change the answer" }).click();
+  await expect(dialog.getByRole("radio")).toHaveCount(2);
+  await dialog.getByRole("radio", { name: /^Give the money back now/ }).check();
+  await dialog.getByRole("button", { name: "Choose the amount" }).click();
+  const money = page.getByRole("dialog", { name: "Give money back for this return" });
+  // The buyer still has it.
+  await expect(money.getByLabel("Put it back on sale")).toHaveCount(0);
+  await money.getByLabel("Dollars back for Return mug").fill("10");
+  await money.getByRole("button", { name: "Give back $10.00" }).click();
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText("The buyer got $10.00 back");
+  await expect(card.getByRole("button")).toHaveCount(0);
 });
 
 test("a visitor asks with the link in their email, and gets the delivery back with the rest", async ({ page }) => {
