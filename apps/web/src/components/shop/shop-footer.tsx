@@ -14,7 +14,7 @@ const columns = [
   {
     title: "Help",
     links: [
-      { href: "/dashboard/orders", label: "Track an order" },
+      { href: "/track", label: "Track an order" },
       { href: "/password-reset", label: "Reset your password" },
       { href: "/verify-email", label: "Confirm your email" }
     ]

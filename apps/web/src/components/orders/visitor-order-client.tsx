@@ -35,8 +35,8 @@ export function VisitorOrderClient({ linkKey }: { linkKey: string }) {
         ) : problem === "unknown" ? (
           <Empty
             action={
-              <Link className="btn" href="/products">
-                Go to the shop
+              <Link className="btn" href="/track">
+                Send me the link again
               </Link>
             }
             isPage

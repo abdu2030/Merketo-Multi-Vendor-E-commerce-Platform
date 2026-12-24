@@ -39,7 +39,7 @@ export function VerifyEmailClient({ token }: { token: string }) {
         buttonLabel="Send confirmation link"
         notice={token ? "This link has expired or was already used. If you’ve confirmed your email before, you don’t need to do anything." : undefined}
         send={requestEmailVerification}
-        sentText=" that isn’t confirmed yet, we’ve sent a new link. Only the newest link works."
+        sentText=" has an account that isn’t confirmed yet, we’ve sent a new link. Only the newest link works."
         text="Enter your account email and we’ll send you a link to confirm it."
         title="Confirm your email"
       />
