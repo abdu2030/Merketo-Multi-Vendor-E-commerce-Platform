@@ -1742,6 +1742,26 @@ test("a buyer who keeps it while the stall pays gets one or the other", async ()
   }
 });
 
+test("what a buyer returns stays sent, so it can't go on sale twice", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const { id, itemId, theirs, wish } = await arrive(product);
+  const admin = await createBuyer([]);
+  const [adminOrders, item] = [new AdminOrdersService(prisma, { create: async () => {} }), { id: itemId, orderId: id }];
+  await returns.ask(theirs, wish);
+  const { id: returnId } = await db.orderReturn.findFirstOrThrow({ where: { orderId: id } });
+
+  for (const status of ["PAID", "PROCESSING"]) {
+    await assert.rejects(moveItem(product, item, status), { status: 409, message: /asked to return/ });
+    await assert.rejects(adminOrders.updateStatus(id, admin.id, { status }), { status: 409, message: /asked to return/ });
+  }
+
+  await moveItem(product, item, "SHIPPED");
+  await moveItem(product, item, "DELIVERED");
+  await returns.withdraw(theirs, returnId);
+  await moveItem(product, item, "PROCESSING");
+  assert.equal(await stockOf(product), 4);
+});
+
 function createStripe() {
   const sessions = new Map();
   const refunded = [];

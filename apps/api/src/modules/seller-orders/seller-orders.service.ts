@@ -7,6 +7,7 @@ import { courierNames, readCourier, trackingPage } from "../orders/couriers";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { isClosed, lockOrder, statusOfOrder } from "../orders/order-status";
 import { hasLeftStall, moveParcel, StepDates, stepDatesSelect } from "../orders/parcel-steps";
+import { checkStaysSent } from "../returns/stays-sent";
 import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { describeLeft, RefundableOrder, refundableSelect, RefundRecord } from "../refunds/what-is-left";
@@ -128,6 +129,7 @@ export class SellerOrdersService {
         throw new ConflictException("This was cancelled or refunded, so please don’t send it.");
       }
 
+      await checkStaysSent(tx, [itemId], dto.status);
       await tx.orderItem.update({
         where: { id: itemId },
         data: {

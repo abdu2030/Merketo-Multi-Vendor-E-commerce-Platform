@@ -7,6 +7,7 @@ import { formatOrderDetail, orderDetailSelect, OrderDetailRecord } from "../orde
 import { moveParcel, stepDatesSelect } from "../orders/parcel-steps";
 import { PrismaService } from "../prisma/prisma.service";
 import { describeLeft, stuckRefund } from "../refunds/what-is-left";
+import { checkStaysSent } from "../returns/stays-sent";
 import { ListAdminOrdersQueryDto } from "./dto/list-admin-orders-query.dto";
 import { UpdateAdminOrderStatusDto } from "./dto/update-admin-order-status.dto";
 
@@ -92,6 +93,8 @@ export class AdminOrdersService {
       if (!open.length) {
         throw new ConflictException("Everything in this order was cancelled or refunded.");
       }
+
+      await checkStaysSent(tx, open.map(({ id }) => id), nextStatus);
 
       for (const item of open) {
         await tx.orderItem.update({

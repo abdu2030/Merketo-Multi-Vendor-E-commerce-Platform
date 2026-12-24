@@ -44,6 +44,7 @@ The stall gives the money back in the same way as always ([refunds.md](refunds.m
 - What came back goes on sale again only when the stall says so (`restock`), and never while the buyer still has it.
 - When a stall gives everything back without naming the return, the return ends too. A return where the buyer is still owed the delivery stays open.
 - What is missing is worked out for each thing and for the delivery. Money for one thing never makes up for another.
+- What a buyer returns can't go back to "Being packed" or an earlier step. A refund would then cancel it and put it on sale a second time.
 - The amount is the stall's choice, because something can come back used or broken.
 
 ## Photos
