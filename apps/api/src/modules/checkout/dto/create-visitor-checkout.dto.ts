@@ -1,5 +1,5 @@
 import { Transform, Type } from "class-transformer";
-import { IsEmail, IsOptional, MaxLength, ValidateNested } from "class-validator";
+import { IsEmail, IsOptional, IsString, MaxLength, ValidateNested } from "class-validator";
 import { IsText } from "../../../common/validation/is-text.decorator";
 import { AddressFieldsDto } from "../../users/dto/address-fields.dto";
 import { ExpectedPaymentDto } from "./expected-payment.dto";
@@ -13,6 +13,11 @@ export class CreateVisitorCheckoutDto extends AddressFieldsDto {
 
   @IsText(2, 80, "Enter your full name, in 2 to 80 characters.")
   fullName!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  discountCode?: string;
 
   @IsOptional()
   @ValidateNested()

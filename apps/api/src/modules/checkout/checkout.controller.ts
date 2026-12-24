@@ -15,7 +15,7 @@ export class CheckoutController {
   @Post("sessions")
   @UseGuards(JwtAuthGuard)
   createSession(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateCheckoutSessionDto) {
-    return this.checkoutService.createCheckoutSession(user.id, dto.addressId, dto.expected);
+    return this.checkoutService.createCheckoutSession(user.id, dto);
   }
 
   @Post("visitor-sessions")

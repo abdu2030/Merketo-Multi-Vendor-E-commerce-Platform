@@ -15,7 +15,7 @@ const { AdminOrdersService } = require("../apps/api/dist/modules/admin-orders/ad
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
-const { database, webhookSecret } = require("./browser/fixture.cjs");
+const { coupons, database, totalOf, webhookSecret } = require("./browser/fixture.cjs");
 
 const values = {
   DATABASE_URL: database,
@@ -782,7 +782,7 @@ test("nobody pays another total, or gets another date, than their page shows", a
   await setDelivery(mug, [toUnitedStates]);
   const buyer = await createBuyer([[mug, 1]]);
   const { stalls: [{ arrivesTo }] } = await cart.getDelivery({ userId: buyer.id }, "US");
-  const pay = (totalCents, ...arrivals) => checkout.createCheckoutSession(buyer.id, buyer.addressId, { totalCents, arrivals });
+  const pay = (totalCents, ...arrivals) => checkout.createCheckoutSession(buyer.id, { addressId: buyer.addressId, expected: { totalCents, arrivals } });
 
   await assert.rejects(pay(2000, arrivesTo), { status: 409, message: /has just changed/ });
   await assert.rejects(pay(2600, "2020-01-01"), { status: 409 });
@@ -817,12 +817,180 @@ test("two saves of delivery prices at once leave one whole list", async () => {
   assert.ok(lists.some((rates) => rates.map(({ place }) => place).sort().join() === saved.join()), saved.join());
 });
 
+test("a stall's code takes a part off its own things only, and that stall pays for it", async () => {
+  const [mug, vase] = [await createProduct({ priceCents: 1999, stock: 9 }), await createProduct({ priceCents: 4000, stock: 9 })];
+  await setDelivery(mug, [toUnitedStates]);
+  const code = await createCode({ storeId: mug.storeId, amount: 15 });
+  const buyer = await createBuyer([[mug, 3], [vase, 1]]);
+
+  // 15% of $59.97 is $8.9955. People can type a code in small letters, and with spaces.
+  const { amount, cents, kind, storeName } = await cart.getDiscount({ userId: buyer.id }, " " + code.toLowerCase() + " ", "US");
+  assert.deepEqual([amount, cents, kind, storeName], [15, 900, "PERCENT", "Store"]);
+  const session = await startCheckout(buyer, code.toLowerCase());
+  assert.equal(session.amountCents, 5997 + 4000 + 600 - 900);
+  assert.equal(stripe.sessions.get(session.sessionId).amount_total, session.amountCents);
+
+  // Whatever happens to the code now, the buyer has agreed to this price.
+  await db.discountCode.delete({ where: { code } });
+  await payAndNotify(session);
+
+  const [order] = await ordersOf(buyer);
+  assert.deepEqual([order.subtotalCents, order.shippingCents, order.discountCents, order.totalCents], [9997, 600, 900, 9697]);
+  assert.deepEqual([order.discountCode, order.discountStoreId], [code, mug.storeId]);
+});
+
+test("a code of the marketplace counts for every stall, and none of them pays for it", async () => {
+  const [mug, vase] = [await createProduct({ priceCents: 2000, stock: 9 }), await createProduct({ priceCents: 4000, stock: 9 })];
+  await setDelivery(mug, [toUnitedStates]);
+  await setDelivery(vase, [{ ...toUnitedStates, priceCents: 850 }]);
+  const buyer = await createBuyer([[mug, 1], [vase, 1]]);
+
+  assert.equal(await saved(buyer, await createCode(), "US"), 600);
+  assert.equal(await saved(buyer, await createCode({ kind: "AMOUNT", amount: 500 }), "US"), 500);
+  assert.equal(await saved(buyer, await createCode({ kind: "FREE_DELIVERY", amount: 0, storeId: vase.storeId }), "US"), 850);
+  const code = await createCode({ kind: "FREE_DELIVERY", amount: 0 });
+  assert.equal(await saved(buyer, code, "US"), 1450);
+  // Before anyone has said where it goes, the code is fine and there is nothing to take off yet.
+  assert.equal(await saved(buyer, code), 0);
+  // And that nothing can be sent there isn't the same as free delivery.
+  assert.equal(await saved(buyer, code, "FR"), 0);
+
+  const session = await startCheckout(buyer, code);
+  assert.equal(session.amountCents, 6000);
+  await payAndNotify(session);
+  const [order] = await ordersOf(buyer);
+  assert.deepEqual([order.shippingCents, order.discountCents, order.totalCents, order.discountStoreId], [1450, 1450, 6000, null]);
+});
+
+test("a code that can't be used says why, and nobody is asked to pay the full price instead", async () => {
+  const [mug, vase] = [await createProduct({ priceCents: 2000, stock: 9 }), await createProduct({ stock: 9 })];
+  const buyer = await createBuyer([[mug, 1]]);
+  const day = 86_400_000;
+  const reasons = [
+    ["NOSUCHCODE", /don’t know this code/],
+    ["no\0such'code", /don’t know this code/],
+    [await createCode({ startsAt: new Date(Date.now() + day) }), /can’t be used yet/],
+    [await createCode({ endsAt: new Date(Date.now() - 1000) }), /has ended/],
+    [await createCode({ storeId: vase.storeId }), /for things from Store, and your cart has none/],
+    [await createCode({ minSpendCents: 2001 }), /works from \$20\.01\. Add \$0\.01 more/],
+    [await createCode({ kind: "FREE_DELIVERY", amount: 0 }), /already free/],
+    [await createCode({ kind: "AMOUNT", amount: 5000 }), /can’t take payments under \$0\.50/],
+    [await createCode({ kind: "AMOUNT", amount: 1951 }), /can’t take payments under \$0\.50/]
+  ];
+
+  for (const [code, message] of reasons) {
+    await assert.rejects(saved(buyer, code, "US"), { status: 409, message }, code);
+    await assert.rejects(startCheckout(buyer, code), { status: 409, message }, code);
+  }
+
+  assert.equal(stripe.sessions.size, 0);
+  assert.equal(await stockOf(mug), 9);
+  assert.equal(await saved(buyer, await createCode({ kind: "AMOUNT", amount: 1950, minSpendCents: 2000, endsAt: new Date(Date.now() + day) }), "US"), 1950);
+});
+
+test("only one of the people who pay at the same moment gets the last use of a code", async () => {
+  // Different things, so that only the code can bring them together.
+  const products = await Promise.all(Array.from({ length: 4 }, () => createProduct({ stock: 5 })));
+  const buyers = await Promise.all(products.map((product) => createBuyer([[product, 1]])));
+  const code = await createCode({ maxUses: 1 });
+  // Everyone has been told that the code is fine before anyone goes on.
+  const { create } = stripe.checkout.sessions;
+  let arrive;
+  let waiting = 0;
+  const everyone = new Promise((resolve) => (arrive = resolve));
+  stripe.checkout.sessions.create = async (params) => {
+    if (++waiting === buyers.length) arrive();
+    await everyone;
+    return create(params);
+  };
+
+  const results = await Promise.allSettled(buyers.map((buyer) => startCheckout(buyer, code)));
+
+  assert.equal(waiting, buyers.length);
+  const losers = results.flatMap(({ reason }, index) => (reason ? [{ message: reason.message, product: products[index] }] : []));
+  assert.equal(losers.length, buyers.length - 1);
+  for (const { message, product } of losers) {
+    assert.match(message, /has been used up/);
+    assert.equal(await stockOf(product), 5);
+  }
+  assert.equal([...stripe.sessions.values()].filter(({ status }) => status === "open").length, 1);
+});
+
+test("a use comes back when nobody pays, and an agreed price holds when the money comes late", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 9 });
+  const [first, second] = [await createBuyer([[product, 1]]), await createBuyer([[product, 1]])];
+  const code = await createCode({ maxUses: 1 });
+  const session = await startCheckout(first, code);
+  await assert.rejects(saved(second, code), { message: /used up/ });
+  // Whoever comes back from the payment page still sees their own code.
+  assert.equal(await saved(first, code), 200);
+
+  await notify("checkout.session.expired", session.sessionId);
+  const next = await startCheckout(second, code);
+  await payAndNotify(next);
+  await payAndNotify(session);
+
+  assert.deepEqual((await Promise.all([first, second].map(ordersOf))).map(([{ totalCents }]) => totalCents), [1800, 1800]);
+  assert.equal(stripe.refunded.length, 0);
+});
+
+test("a cancelled order gives the use of its code back", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 9 });
+  const buyer = await createBuyer([[product, 1]]);
+  const code = await createCode({ maxUses: 1, oncePerBuyer: true });
+  await payAndNotify(await startCheckout(buyer, code));
+  await db.cartItem.create({ data: { cartId: buyer.cartId, productId: product.id, quantity: 1 } });
+  await assert.rejects(saved(buyer, code), { message: /used up/ });
+
+  await db.order.updateMany({ where: { buyerId: buyer.id }, data: { status: "CANCELLED" } });
+  assert.equal(await saved(buyer, code, "US"), 200);
+});
+
+test("a code for once per person knows them with and without their account", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 99 });
+  const buyer = await createBuyer([[product, 1]]);
+  const code = await createCode({ oncePerBuyer: true });
+  const again = async () => db.cartItem.create({ data: { cartId: buyer.cartId, productId: product.id, quantity: 1 } });
+
+  await payAndNotify(await startCheckout(buyer, code));
+  await again();
+  await assert.rejects(saved(buyer, code), { message: /already used this code/ });
+  await assert.rejects(startCheckout(buyer, code), { message: /already used this code/ });
+  await assert.rejects(startVisitorCheckout(await addAsVisitor([product, 1]), { discountCode: code, email: buyer.email }), { message: /already used this code/ });
+
+  const email = "visitor-" + randomUUID() + "@example.invalid";
+  await payAndNotify(await startVisitorCheckout(await addAsVisitor([product, 1]), { discountCode: code, email }));
+  await assert.rejects(startVisitorCheckout(await addAsVisitor([product, 1]), { discountCode: code, email }), { message: /already used this code/ });
+  // Then they make an account.
+  await db.user.update({ where: { id: buyer.id }, data: { email } });
+  await db.payment.updateMany({ where: { buyerId: buyer.id }, data: { discountCodeId: null } });
+  await assert.rejects(saved(buyer, code), { message: /already used this code/ });
+});
+
+test("nobody gets a payment page that asks for another amount than we worked out", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 3 });
+  const buyer = await createBuyer([[product, 1]]);
+  stripe.surprise = 200;
+
+  await assert.rejects(startCheckout(buyer, await createCode()), { status: 503 });
+
+  assert.deepEqual([...stripe.sessions.values()].map(({ status }) => status), ["expired"]);
+  assert.equal(await stockOf(product), 3);
+  assert.equal(await db.payment.count({ where: { buyerId: buyer.id } }), 0);
+
+  // Stripe can leave its total out. Without a code it takes nothing off, so that is no reason to refuse someone's money.
+  stripe.surprise = null;
+  await assert.rejects(startCheckout(buyer, await createCode()), { status: 503 });
+  assert.equal((await startCheckout(buyer)).amountCents, 2000);
+});
+
 function createStripe() {
   const sessions = new Map();
   const refunded = [];
   const fake = {
-    sessions, refunded, refundsDown: false, unreachable: new Set(),
+    sessions, refunded, refundsDown: false, surprise: 0, unreachable: new Set(),
     webhooks: signer.webhooks,
+    coupons,
     pay(id) {
       const session = sessions.get(id);
       // Stripe refuses payment on a closed page.
@@ -834,6 +1002,7 @@ function createStripe() {
         async create(params) {
           const id = "cs_test_" + randomUUID();
           sessions.set(id, { id, status: "open", payment_status: "unpaid", payment_intent: null, line_items: params.line_items,
+            amount_total: fake.surprise === null ? null : totalOf(params) + fake.surprise,
             client_reference_id: params.client_reference_id, metadata: params.metadata, url: "https://stripe.example.test/" + id });
           return { ...sessions.get(id) };
         },
@@ -900,8 +1069,15 @@ async function addAsVisitor([product, quantity]) {
 }
 
 const contact = { email: "visitor@example.invalid", fullName: "Vera Visitor", line1: "Visitor Street 1", city: "Test City", country: "US", phone: "+1 555 0101" };
-const startVisitorCheckout = ({ visitorKey }) => checkout.createVisitorCheckoutSession(visitorKey, contact);
-const startCheckout = (buyer) => checkout.createCheckoutSession(buyer.id, buyer.addressId);
+const startVisitorCheckout = ({ visitorKey }, changed) => checkout.createVisitorCheckoutSession(visitorKey, { ...contact, ...changed });
+const startCheckout = (buyer, discountCode) => checkout.createCheckoutSession(buyer.id, { addressId: buyer.addressId, discountCode });
+
+/** Ten percent off everything, unless told otherwise. */
+async function createCode(terms) {
+  const { code } = await db.discountCode.create({ data: { code: randomUUID().replaceAll("-", "").slice(0, 20).toUpperCase(), kind: "PERCENT", amount: 10, ...terms } });
+  return code;
+}
+const saved = async (buyer, code, country) => (await cart.getDiscount({ userId: buyer.id }, code, country)).cents;
 
 // Before this change, a payment row held no items and no stock was taken.
 async function startOldCheckout(buyer, amountCents) {
