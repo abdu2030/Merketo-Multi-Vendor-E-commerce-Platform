@@ -76,6 +76,27 @@ enum RefundDecider {
   ADMIN
 }
 
+enum ReturnReason {
+  FAULTY
+  NOT_AS_SHOWN
+  WRONG_THING
+  DOES_NOT_FIT
+  CHANGED_MIND
+}
+
+enum ReturnStatus {
+  /// The stall has to answer.
+  ASKED
+  /// The buyer has to send it back.
+  ACCEPTED
+  /// It is on its way back.
+  SENT
+  REFUNDED
+  REFUSED
+  /// The buyer keeps it after all.
+  WITHDRAWN
+}
+
 enum StockHoldStatus {
   HELD
   USED
@@ -250,6 +271,7 @@ model Store {
   discountCodes   DiscountCode[]
   paidDiscounts   Order[]
   refunds         Refund[]
+  returns         OrderReturn[]
 
   @@index([status])
   @@map("stores")
@@ -534,6 +556,8 @@ model Order {
   payment         Payment?
   deliveries      OrderDelivery[]
   refunds         Refund[]
+  returns         OrderReturn[]
+  returnPhotos    OrderReturnPhoto[]
   discountStore   Store?      @relation(fields: [discountStoreId], references: [id], onDelete: Restrict)
 
   @@index([buyerId])
@@ -591,6 +615,7 @@ model OrderItem {
   store                   Store           @relation(fields: [storeId], references: [id])
   variant                 ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
   refundLines             RefundLine[]
+  returnItems             OrderReturnItem[]
 
   @@index([orderId])
   @@index([productId])
@@ -621,11 +646,15 @@ model Refund {
   order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
   store       Store         @relation(fields: [storeId], references: [id])
   actor       User?         @relation("RefundActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  /// The return that it is for.
+  returnId    String?
+  return      OrderReturn?  @relation(fields: [returnId], references: [id], onDelete: SetNull)
   lines       RefundLine[]
 
   @@index([orderId])
   @@index([storeId])
   @@index([actorUserId])
+  @@index([returnId])
   @@index([status, attemptedAt])
   @@map("refunds")
 }
@@ -642,6 +671,73 @@ model RefundLine {
   @@index([refundId])
   @@index([orderItemId])
   @@map("refund_lines")
+}
+
+/// What a buyer wants to give back to one stall.
+model OrderReturn {
+  id             String             @id @default(cuid())
+  orderId        String
+  storeId        String
+  reason         ReturnReason
+  /// In the buyer's own words.
+  note           String?
+  /// The part of the delivery that comes back with it.
+  deliveryCents  Int                @default(0)
+  status         ReturnStatus       @default(ASKED)
+  /// For the buyer to read: where to send it, or why not.
+  answer         String?
+  answeredBy     RefundDecider?
+  answeredAt     DateTime?
+  courier        String?
+  trackingNumber String?
+  sentAt         DateTime?
+  /// Why the buyer thinks that the stall is wrong. Then the marketplace decides.
+  helpNote       String?
+  helpAskedAt    DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  order          Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  store          Store              @relation(fields: [storeId], references: [id])
+  /// The money that ended it, and what an administrator added to that.
+  refunds        Refund[]
+  items          OrderReturnItem[]
+  photos         OrderReturnPhoto[]
+
+  @@index([orderId])
+  @@index([storeId, status])
+  @@index([status, createdAt])
+  @@map("order_returns")
+}
+
+model OrderReturnItem {
+  id          String      @id @default(cuid())
+  returnId    String
+  orderItemId String
+  quantity    Int
+  /// What the buyer was told they get back for it.
+  amountCents Int
+  return      OrderReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem   @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@unique([returnId, orderItemId])
+  @@index([orderItemId])
+  @@map("order_return_items")
+}
+
+/// A buyer adds these one by one, before they ask. Until then they belong to no return.
+model OrderReturnPhoto {
+  id        String       @id @default(cuid())
+  orderId   String
+  returnId  String?
+  url       String
+  publicId  String
+  createdAt DateTime     @default(now())
+  order     Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  return    OrderReturn? @relation(fields: [returnId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([returnId])
+  @@map("order_return_photos")
 }
 
 model Payment {
