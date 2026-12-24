@@ -44,7 +44,8 @@ test("two HTTP instances share a limit, expire together, and fail closed on Redi
 });
 
 test("the API counts what each visitor asks for, and nothing else", async (t) => {
-  const { ask, web } = await startApi(t, { RATE_LIMIT_MAX: "3" });
+  const webServerKey = randomUUID();
+  const { ask, web } = await startApi(t, { RATE_LIMIT_MAX: "3", WEB_SERVER_KEY: webServerKey });
 
   await t.test("visitors behind the same machine have their own count", async () => {
     for (const status of [200, 200, 200, 429]) assert.equal((await ask("203.0.113.1")).status, status);
@@ -67,6 +68,16 @@ test("the API counts what each visitor asks for, and nothing else", async (t) =>
     assert.match(refused.headers.get("access-control-expose-headers"), /Retry-After/);
     assert.ok(Number(refused.headers.get("retry-after")) <= 60);
     assert.equal((await refused.json()).message, "Too many requests from your connection. Wait a minute, then try again.");
+  });
+
+  await t.test("a page from the web server counts for the visitor who opened it", async () => {
+    const server = "192.0.2.50";
+    const askFor = (visitor, key) => ask(server, { headers: { "X-Visitor-Address": visitor, "X-Web-Server-Key": key } });
+    for (let i = 0; i < 4; i++) assert.equal((await askFor("203.0.113.1" + i, webServerKey)).status, 200);
+    assert.equal((await askFor("203.0.113.1", webServerKey)).status, 429, "together with what their browser asked for");
+    // Without the right key, the one who asks is the one who counts.
+    for (const [status, key] of [[200, "guess"], [200, ""], [200, webServerKey + "x"], [429, "guess"]]) assert.equal((await askFor("203.0.113.99", key)).status, status);
+    assert.equal((await askFor("nobody", webServerKey)).status, 429);
   });
 });
 
