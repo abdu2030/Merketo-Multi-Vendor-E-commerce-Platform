@@ -17,6 +17,7 @@ const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { RefundSender } = require("../apps/api/dist/modules/refunds/refund-sender.service");
 const { RefundsService } = require("../apps/api/dist/modules/refunds/refunds.service");
+const { ReturnsService } = require("../apps/api/dist/modules/returns/returns.service");
 const { ReviewsService } = require("../apps/api/dist/modules/reviews/reviews.service");
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
@@ -43,6 +44,7 @@ let emails;
 let checkout;
 let refundSender;
 let refunds;
+let returns;
 let cart;
 let category;
 
@@ -59,6 +61,8 @@ beforeEach(async () => {
   checkout = new CheckoutService(prisma, noCache, emailQueue, config, quietLog);
   refundSender = new RefundSender(prisma, config, quietLog);
   refunds = new RefundsService(prisma, new AuditLogsService(prisma, quietLog), emailQueue, refundSender);
+  const cloudinary = { uploadImage: async (file, folder) => ({ url: "https://photos.example.test/" + randomUUID() + ".jpg", publicId: folder }) };
+  returns = new ReturnsService(prisma, new AuditLogsService(prisma, quietLog), cloudinary, emailQueue);
   checkout.stripe = refundSender.stripe = stripe;
   cart = new CartService(prisma, noCache);
 });
@@ -1499,6 +1503,69 @@ test("what the shop earned is without the money that went back", async () => {
   assert.equal(await earned(), before + 1700);
   await part(1700, 1700);
   assert.equal(await earned(), before);
+});
+
+test("a buyer asks to return something with photos, and the stall hears about it once", async () => {
+  const cup = await createProduct({ priceCents: 1000, stock: 9 });
+  await setDelivery(cup, [toUnitedStates]);
+  const buyer = await createBuyer([[cup, 3]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [{ id, items: [item] }] = await ordersOf(buyer);
+  const orders = new OrdersService(prisma);
+  const theirs = { id, buyerId: buyer.id };
+  const seen = () => orders.getBuyerOrder(buyer.id, id);
+  await assert.rejects(returns.addPhoto(theirs, "photo"), { status: 409 });
+  assert.deepEqual((await seen()).returnable, []);
+  await moveItem(cup, item, "DELIVERED");
+
+  const [offer] = (await seen()).returnable;
+  assert.deepEqual([offer.storeId, offer.items[0].amountsCents, offer.deliveryCents], [cup.storeId, [1000, 2000, 3000], 600]);
+  const photo = await returns.addPhoto(theirs, "photo");
+  const wish = { storeId: cup.storeId, items: [{ itemId: item.id, quantity: 2 }], reason: "FAULTY", note: "The glaze has a crack.", photoIds: [photo.id], amountCents: 2000 };
+  await assert.rejects(returns.addPhoto({ ...theirs, buyerId: "another" }, "photo"), { status: 404 });
+  await assert.rejects(returns.ask({ ...theirs, buyerId: "another" }, wish), { status: 404 });
+  await assert.rejects(returns.ask(theirs, { ...wish, amountCents: 2600 }), { status: 409 });
+  await assert.rejects(returns.ask(theirs, { ...wish, storeId: "another" }), { status: 409 });
+  await assert.rejects(returns.ask(theirs, { ...wish, items: [{ itemId: item.id, quantity: 4 }] }), { status: 409 });
+  await assert.rejects(returns.ask(theirs, { ...wish, photoIds: ["another"] }), { status: 400 });
+  assert.equal(await db.orderReturn.count({ where: { orderId: id } }), 0);
+
+  // Pressing twice asks once.
+  emails.length = 0;
+  const presses = await Promise.allSettled([returns.ask(theirs, wish), returns.ask(theirs, wish)]);
+  assert.deepEqual(presses.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+  const order = await seen();
+  assert.deepEqual(order.returns.map(({ amountCents, canAskForHelp, items, photos, stallPays, status }) => [status, items[0].quantity, amountCents, stallPays, photos, canAskForHelp]),
+    [["ASKED", 2, 2000, true, [photo], false]]);
+  assert.deepEqual(order.returnable[0].items[0].amountsCents, [1000]);
+  assert.deepEqual(emails.map(({ kind, items, news, note }) => [kind, news, items.length, note]), [["seller-order-return", "ASKED", 1, "The glaze has a crack."]]);
+  assert.match(emails[0].items[0], /^2 × /);
+  assert.match(emails[0].to, /^maker-/);
+  // Asking changes nothing else.
+  assert.deepEqual([order.items[0].sellerFulfillmentStatus, await stockOf(cup), stripe.sent.length], ["DELIVERED", 6, 0]);
+
+  // The photo belongs to that return now, and the last piece brings the delivery back with it.
+  await assert.rejects(returns.ask(theirs, { ...wish, items: [{ itemId: item.id, quantity: 1 }], amountCents: 1600 }), { status: 400 });
+  await returns.ask(theirs, { ...wish, items: [{ itemId: item.id, quantity: 1 }], photoIds: [], amountCents: 1600 });
+  assert.deepEqual((await seen()).returnable, []);
+});
+
+test("a visitor asks for a return with the link from their email, for 30 days after it arrived", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const visitor = await addAsVisitor([product, 1]);
+  const session = await startVisitorCheckout(visitor);
+  await payAndNotify(session);
+  const { id, linkKey } = await visitorOrderFor(session);
+  const item = await db.orderItem.findFirstOrThrow({ where: { orderId: id } });
+  const wish = { storeId: product.storeId, items: [{ itemId: item.id, quantity: 1 }], reason: "CHANGED_MIND", photoIds: [], amountCents: 2000 };
+  await moveItem(product, item, "DELIVERED");
+  await db.orderItem.update({ where: { id: item.id }, data: { deliveredAt: new Date(Date.now() - 31 * 86_400_000) } });
+
+  await assert.rejects(returns.ask({ linkKey }, wish), { status: 409 });
+  await db.orderItem.update({ where: { id: item.id }, data: { deliveredAt: new Date(Date.now() - 30 * 86_400_000) } });
+  await assert.rejects(returns.ask({ linkKey: linkKey + "x" }, wish), { status: 404 });
+  await returns.ask({ linkKey }, wish);
+  assert.deepEqual((await new OrdersService(prisma).getVisitorOrder(linkKey)).returns.map(({ stallPays, status }) => [status, stallPays]), [["ASKED", false]]);
 });
 
 function createStripe() {

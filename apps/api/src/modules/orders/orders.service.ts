@@ -3,6 +3,8 @@ import { OrderStatus, PaymentStatus } from "@prisma/client";
 import { toDay } from "../delivery/delivery";
 import { PrismaService } from "../prisma/prisma.service";
 import { cancellableAt, RefundableOrder, refundableSelect, RefundRecord } from "../refunds/what-is-left";
+import { describeReturn } from "../returns/describe-return";
+import { returnableAt, ReturnRecord, returnsSelect } from "../returns/what-can-come-back";
 import { trackingPage } from "./couriers";
 import { hasLeftStall, StepDates, stepDatesSelect } from "./parcel-steps";
 
@@ -106,6 +108,7 @@ export const orderDetailSelect = {
   shippingAddress: true,
   deliveries: { select: { ...refundableSelect.deliveries.select, sendBy: true, arrivesFrom: true, arrivesTo: true } },
   refunds: refundableSelect.refunds,
+  returns: returnsSelect,
   placedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -189,6 +192,7 @@ export type OrderDetailRecord = Omit<OrderListRecord, "items"> & {
   taxBasisPoints: number | null;
   shippingAddress: unknown;
   refunds: (RefundRecord & RefundableOrder["refunds"][number])[];
+  returns: ReturnRecord[];
   deliveries: { storeId: string; priceCents: number; paidCents: number | null; sendBy: Date; arrivesFrom: Date; arrivesTo: Date }[];
   updatedAt: Date;
   items: Array<StepDates & {
@@ -235,6 +239,7 @@ function formatOrderListItem(order: OrderListRecord) {
 
 export function formatOrderDetail(order: OrderDetailRecord) {
   const { country } = (order.shippingAddress ?? {}) as { country?: unknown };
+  const isPaid = order.payment?.status === PaymentStatus.PAID;
 
   return {
     id: order.id,
@@ -258,7 +263,11 @@ export function formatOrderDetail(order: OrderDetailRecord) {
     /** Everything that goes back to the buyer, the oldest first. */
     refunds: order.refunds.map(({ lines: _lines, ...refund }) => refund),
     /** The stalls that haven't sent everything yet, and what the buyer gets back when they cancel there. */
-    cancellable: order.payment?.status === PaymentStatus.PAID ? listCancellable(order) : [],
+    cancellable: isPaid ? listCancellable(order) : [],
+    /** What the buyer gives back, or asked to. The oldest first. */
+    returns: order.returns.map((one) => describeReturn(one, order, country)),
+    /** What the buyer can still return to each stall, and what they get back for it. */
+    returnable: isPaid ? listReturnable(order) : [],
     items: order.items.map(({ paidCents: _paidCents, storeId: _storeId, ...item }) => ({
       ...item,
       trackingPage: hasLeftStall(item.sellerFulfillmentStatus) ? trackingPage(item.courier, item.trackingNumber, country) : null
@@ -268,8 +277,18 @@ export function formatOrderDetail(order: OrderDetailRecord) {
   };
 }
 
+const listStalls = (order: OrderDetailRecord) => [...new Set(order.items.map(({ storeId }) => storeId))];
+
+function listReturnable(order: OrderDetailRecord) {
+  return listStalls(order).flatMap((storeId) => {
+    const offer = returnableAt(order, storeId);
+
+    return offer ? { storeId, ...offer } : [];
+  });
+}
+
 function listCancellable(order: OrderDetailRecord) {
-  return [...new Set(order.items.map(({ storeId }) => storeId))].flatMap((storeId) => {
+  return listStalls(order).flatMap((storeId) => {
     const choice = cancellableAt(order, storeId);
 
     return choice ? { storeId, amountCents: choice.amountCents, itemIds: choice.items.map(({ itemId }) => itemId) } : [];

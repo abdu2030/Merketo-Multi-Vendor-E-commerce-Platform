@@ -8,6 +8,7 @@ import { VisitorOrdersController } from "./visitor-orders.controller";
 @Module({
   imports: [RefundsModule],
   controllers: [OrdersController, VisitorOrdersController],
-  providers: [OrdersService, VisitorOrderLinksService]
+  providers: [OrdersService, VisitorOrderLinksService],
+  exports: [OrdersService]
 })
 export class OrdersModule {}

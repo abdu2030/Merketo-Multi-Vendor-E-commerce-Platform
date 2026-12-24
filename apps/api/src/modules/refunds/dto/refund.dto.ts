@@ -2,7 +2,7 @@ import { Type } from "class-transformer";
 import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsInt, Matches, Min, ValidateNested } from "class-validator";
 import { OrderStatus } from "@prisma/client";
 import { IsCuid } from "../../../common/validation/cuid";
-import { IsText } from "../../../common/validation/is-text.decorator";
+import { IsText, WITHOUT_LINKS } from "../../../common/validation/is-text.decorator";
 
 const WHOLE_CENTS = "Enter an amount of money, such as 12.50.";
 
@@ -46,9 +46,8 @@ export class GiveBackDto {
   @Min(0)
   leftCents!: number;
 
-  // The buyer reads it in an email, where many mail apps turn a web address into a link.
   @IsText(5, 300, "Tell the buyer why, in 5 to 300 characters.")
-  @Matches(/^(?!.*(?:\/\/|[\\@]|\.\p{L}{2}))/su, { message: "Leave out web and email addresses." })
+  @Matches(WITHOUT_LINKS, { message: "Leave out web and email addresses." })
   reason!: string;
 }
 
