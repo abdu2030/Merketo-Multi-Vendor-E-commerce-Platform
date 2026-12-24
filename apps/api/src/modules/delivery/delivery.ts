@@ -20,6 +20,7 @@ export type DeliveryQuote = {
   arrivesTo: string | null;
 };
 
+const DAY_MS = 86_400_000;
 const unknown = { priceCents: 0, freeFromCents: null, sendBy: null, arrivesFrom: null, arrivesTo: null };
 
 export function quoteDelivery(
@@ -49,6 +50,16 @@ export function quoteDelivery(
     arrivesFrom: toDay(addWorkingDays(sendBy, minDays)),
     arrivesTo: toDay(addWorkingDays(sendBy, maxDays))
   };
+}
+
+/** The waiting times that shoppers can choose from, in days. */
+export const ARRIVAL_LIMITS = [3, 7, 14, 30];
+
+/** Whether everything from this stall is there within so many days. No, when the stall hasn't said how long it takes. */
+export function arrivesWithin(terms: DeliveryTerms, country: Country | null, days: number, today = new Date()) {
+  const { arrivesTo } = quoteDelivery(terms, country, 0, today);
+
+  return arrivesTo !== null && Date.parse(arrivesTo) - Date.parse(toDay(today)) <= days * DAY_MS;
 }
 
 /** A price for the country itself counts before one for its continent, and that one before "everywhere else". */

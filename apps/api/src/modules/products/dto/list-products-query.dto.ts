@@ -1,6 +1,8 @@
 import { Transform } from "class-transformer";
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
 import { IsCuid } from "../../../common/validation/cuid";
+import { ARRIVAL_LIMITS } from "../../delivery/delivery";
+import { DeliverToQueryDto } from "../../delivery/dto/deliver-to-query.dto";
 import { MOST_CHOICES } from "../product-filters";
 
 export const productSortOptions = [
@@ -16,7 +18,7 @@ const MOST_ON_A_PAGE = 60;
 
 export type ProductSort = (typeof productSortOptions)[number];
 
-export class ListProductsQueryDto {
+export class ListProductsQueryDto extends DeliverToQueryDto {
   @IsOptional()
   @IsString()
   @MaxLength(120)
@@ -71,7 +73,13 @@ export class ListProductsQueryDto {
   @MaxLength(80, { each: true })
   sizes?: string[];
 
-  /** Also list the stalls, colours and sizes there are to choose from. */
+  /** Only what gets to the country in `deliverTo` within so many days. */
+  @IsOptional()
+  @Transform(({ value }) => toOptionalNumber(value))
+  @IsIn(ARRIVAL_LIMITS)
+  arrivesWithin?: number;
+
+  /** Also list the stalls, colours, sizes and delivery times there are to choose from. */
   @IsOptional()
   @Transform(({ value }) => toOptionalBoolean(value))
   @IsBoolean()

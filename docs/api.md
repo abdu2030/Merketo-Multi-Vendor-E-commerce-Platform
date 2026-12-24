@@ -165,7 +165,7 @@ Errors use:
 | --- | --- | --- | --- |
 | GET | `/categories` | No | Public categories |
 | GET | `/categories/tree` | No | Public category tree |
-| GET | `/products` | No | Public product list |
+| GET | `/products` | No | Public product list. `?deliverTo=ET&arrivesWithin=7` keeps what gets to that country in 7 days (3, 7, 14 or 30) |
 | GET | `/products/:slug` | No | Public product detail. `?deliverTo=ET` adds the cost and dates of delivery to that country |
 | GET | `/products?colours=Blue&sizes=42&stalls=fern-clay` | No | Repeat a filter for more than one. `withChoices=true` also lists what there is to choose |
 | GET | `/search/suggestions?q=` | No | Products, stalls and categories for a half-typed search |
