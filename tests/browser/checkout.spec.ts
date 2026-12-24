@@ -98,12 +98,12 @@ test("someone can check out with only a keyboard, on a phone-sized screen", asyn
 
   await field(page, "email").focus();
   const typed: string[] = [];
-  for (const text of [visitor, "+1 555 0100", null, "Vera Visitor", null, "Counter Street 1", "Floor 2", "Addis Ababa", "1000", ""]) {
+  for (const text of [visitor, "+1 555 0100", null, "Vera Visitor", null, "Counter Street 1", "Floor 2", "Addis Ababa", "1000", "", "", ""]) {
     if (text) await page.keyboard.type(text);
     typed.push(await page.evaluate(() => document.activeElement?.getAttribute("name") ?? document.activeElement?.textContent ?? ""));
     await page.keyboard.press("Tab");
   }
-  expect(typed).toEqual(["email", "phone", "Sign in instead", "fullName", "country", "line1", "line2", "city", "postalCode", "state"]);
+  expect(typed).toEqual(["email", "phone", "Sign in instead", "fullName", "country", "line1", "line2", "city", "postalCode", "state", "discountCode", "Apply"]);
   await expect(payButton(page)).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Confirming your payment" })).toBeVisible();

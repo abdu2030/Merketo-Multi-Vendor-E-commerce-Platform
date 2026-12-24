@@ -8,7 +8,7 @@ import { ShopFrame } from "@/components/shop/shop-frame";
 import { Awning } from "@/components/ui/awning";
 import { ApiError } from "@/lib/api";
 import { recountCart } from "@/lib/cart";
-import { CheckoutStatus, getCheckoutStatus, keepTypedDetails } from "@/lib/checkout";
+import { CheckoutStatus, getCheckoutStatus, keepDiscountCode, keepTypedDetails } from "@/lib/checkout";
 
 const CHECK_EVERY_MS = 3000;
 const MAX_CHECKS = 20;
@@ -123,6 +123,7 @@ export function CheckoutSuccessClient() {
 
       if (next?.order) {
         keepTypedDetails(null);
+        keepDiscountCode("");
         void recountCart(accessToken);
       }
 
