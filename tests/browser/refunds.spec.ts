@@ -3,11 +3,13 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { Queue } from "bullmq";
+import { TOTP } from "otpauth";
 const { database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const emails = new Queue("emails", { connection: { host: "127.0.0.1", port: 16387 }, prefix: "marketobrowser" });
 const run = randomUUID();
 const password = randomUUID();
+const adminId = process.env.MARKETO_E2E_ADMIN_ID!;
 const seller = `refund-seller-${run}@example.invalid`;
 const buyer = `refund-buyer-${run}@example.invalid`;
 const visitor = `refund-visitor-${run}@example.invalid`;
@@ -27,21 +29,25 @@ test.beforeAll(async () => {
   const pots = await stall("Refund Pots", seller, ["Refund mug", "Refund bowl"]);
   const looms = await stall("Refund Looms", "other-" + seller, ["Refund rug"]);
   const { id: buyerId } = await db.user.create({ data: { email: buyer, fullName: "Bethel Buyer", passwordHash } });
+  await db.user.upsert({ where: { id: adminId }, update: { passwordHash, role: "ADMIN", adminTotpLastStep: null },
+    create: { id: adminId, email: adminId + "@example.invalid", fullName: "Fixture Administrator", passwordHash, role: "ADMIN" } });
 
-  const order = async (name: string, who: object, stores: (typeof pots)[]) => {
+  const order = async (name: string, who: object, stores: (typeof pots)[], payment = "cs_paid_") => {
     const items = stores.flatMap(({ id, products }) => products.map((product) => ({ productId: product.id, storeId: id, productTitle: product.title, unitPriceCents: 2000, quantity: 1, totalCents: 2000, paidCents: 1800, sellerFulfillmentStatus: "PAID" as const })));
     const totalCents = items.length * 1800 + stores.length * 600;
     const { id } = await db.order.create({ data: { orderNumber: name + "-" + run, ...who, status: "PAID", subtotalCents: items.length * 2000, discountCents: items.length * 200, shippingCents: stores.length * 600, totalCents,
       shippingAddress: { line1: "Test Street 1", city: "Addis Ababa", country: "ET" }, items: { create: items },
       deliveries: { create: stores.map(({ id: storeId }) => ({ storeId, priceCents: 600, paidCents: 600, sendBy: day(1), arrivesFrom: day(3), arrivesTo: day(5) })) },
-      payment: { create: { providerRef: "cs_paid_" + randomUUID(), amountCents: totalCents, currency: "USD", status: "PAID" } } } });
+      payment: { create: { providerRef: payment + randomUUID(), amountCents: totalCents, currency: "USD", status: "PAID" } } } });
     ids[name] = id;
   };
   await order("TWO", { buyerId }, [pots, looms]);
   await order("PART", { buyerId }, [pots]);
   await order("VISIT", { linkKey: "refund-" + run, contactName: "Vera Visitor", contactEmail: visitor }, [looms]);
+  await order("BANK", { buyerId }, [looms], "cs_paid_refused_");
 });
 test.afterAll(async () => {
+  await db.user.update({ where: { id: adminId }, data: { adminTotpLastStep: null } });
   await emails.close();
   await db.$disconnect();
 });
@@ -62,6 +68,10 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  if (email.startsWith(adminId)) {
+    await page.getByLabel("Authenticator code").fill(new TOTP({ secret: process.env.MARKETO_E2E_ADMIN_KEY! }).generate());
+    await page.getByRole("button", { name: "Sign in" }).click();
+  }
   await expect(page).toHaveURL(/\/dashboard$/);
 }
 
@@ -182,4 +192,46 @@ test("a seller gives back a part, and then cancels something", async ({ page }) 
   await expect(row("Refund mug").getByLabel("Status")).toHaveCount(0);
   await expectToFit(page);
   expect((await mailTo(buyer)).filter(({ orderId }) => orderId === ids.PART).map(({ amountCents, items, reason }) => [amountCents, items.length, reason]).sort()).toEqual([[1800, 1, "We ran out of them"], [250, 0, "A small crack in the glaze"]]);
+});
+
+test("an administrator finds an order, refunds it, and settles what the bank refused", async ({ page }) => {
+  await signIn(page, adminId + "@example.invalid");
+  await page.goto("/dashboard/admin");
+  await page.getByRole("link", { name: /^Orders/ }).click();
+  await page.getByRole("searchbox").fill("bank-" + run);
+  await page.getByRole("button", { name: "Find" }).click();
+  await expect(main(page).getByText("1 order", { exact: true })).toBeVisible();
+  await expectToFit(page);
+  await main(page).getByRole("link", { name: "BANK-" + run }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Paid, for Bethel Buyer");
+  await page.getByRole("button", { name: "Give money back for Refund Looms" }).click();
+  // The whole parcel, with its delivery.
+  await giveBack(page.getByRole("dialog"), "The stall has closed", "Give back $24.00");
+  await expect(main(page).getByText("The buyer gets $24.00 back.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Cancelled, for Bethel Buyer");
+  await expect(page.getByText("The bank refused it, so the buyer still waits for this money.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Give money back/ })).toHaveCount(0);
+  await expectToFit(page);
+
+  await page.goto("/dashboard/admin");
+  await page.getByRole("link", { name: "Review refunds to check" }).click();
+  await main(page).getByRole("link", { name: "BANK-" + run }).click();
+  await page.getByRole("button", { name: "Send it again" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Send it again" }).click();
+  await expect(main(page).getByText("We asked Stripe to send it again.")).toBeVisible();
+  await expect(page.getByRole("complementary").getByText("Sent.")).toBeVisible();
+
+  // Stripe keeps saying no to this one. We go on trying, unless the buyer got the money some other way.
+  await db.refund.create({ data: { orderId: ids.VISIT, storeId: (await db.orderItem.findFirstOrThrow({ where: { orderId: ids.VISIT } })).storeId, decidedBy: "ADMIN", reason: "Another example", amountCents: 100, attempts: 3, attemptedAt: day(-1) } });
+  await page.goto("/dashboard/admin/orders?refunds=stuck&search=" + run);
+  await main(page).getByRole("link", { name: "VISIT-" + run }).click();
+  await expect(page.getByText("Not sent yet. We try again every 10 minutes.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send it again" })).toHaveCount(0);
+  await page.getByRole("button", { name: "The buyer has it" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "The buyer has it" }).click();
+  await expect(main(page).getByText("Saved. The buyer has this money.")).toBeVisible();
+  await page.goto("/dashboard/admin/orders?refunds=stuck&search=" + run);
+  await expect(page.getByRole("heading", { name: "Every refund got through" })).toBeVisible();
+  await page.goto("/dashboard/admin/orders/unknown");
+  await expect(page.getByRole("heading", { name: "We couldn’t find that order" })).toBeVisible();
 });

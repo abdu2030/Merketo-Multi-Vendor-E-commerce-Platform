@@ -36,3 +36,11 @@ const send = (path: string, token: string, body: unknown) => apiRequest<void>(pa
 export function giveBackAsSeller(token: string, orderId: string, choice: GiveBackChoice) {
   return send(`/seller/orders/${orderId}/refunds`, token, choice);
 }
+
+export function giveBackAsAdmin(token: string, orderId: string, storeId: string, choice: GiveBackChoice) {
+  return send(`/admin/orders/${orderId}/refunds`, token, { storeId, ...choice });
+}
+
+export function settleRefund(token: string, orderId: string, refundId: string, how: "AGAIN" | "ANOTHER_WAY") {
+  return send(`/admin/orders/${orderId}/refunds/${refundId}/settle`, token, { how });
+}

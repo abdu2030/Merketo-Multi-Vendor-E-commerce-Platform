@@ -8,19 +8,27 @@ import { SummaryRow } from "@/components/ui/states";
 import { addressLines } from "@/lib/addresses";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { BuyerOrderDetail } from "@/lib/orders";
+import type { Refund } from "@/lib/refunds";
 
 /** One order, for whoever may see it. */
 export function OrderView({
   children,
+  heading,
   order,
   renderBelowItem,
-  renderParcelAction
+  renderParcelAction,
+  renderRefundAction,
+  viewer = "buyer"
 }: {
   /** What just happened, above the parcels. */
   children?: ReactNode;
+  /** Instead of telling the buyer how far it is. */
+  heading?: string;
   order: BuyerOrderDetail;
   renderBelowItem?: (item: OrderItem) => ReactNode;
   renderParcelAction?: (items: OrderItem[]) => ReactNode;
+  renderRefundAction?: (refund: Refund) => ReactNode;
+  viewer?: "admin" | "buyer";
 }) {
   const { currency, discountCents, shippingCents, subtotalCents, taxCents, totalCents } = order.totals;
   const parcels = groupByParcel(order.items);
@@ -29,7 +37,7 @@ export function OrderView({
 
   return (
     <>
-      <h1 className="text-4xl lg:text-5xl">{headingFor(order.status, parcels)}</h1>
+      <h1 className="text-4xl lg:text-5xl">{heading ?? headingFor(order.status, parcels)}</h1>
       <p className="mt-3 text-muted">
         Order {order.orderNumber}, placed {formatDate(order.placedAt)}
       </p>
@@ -99,7 +107,7 @@ export function OrderView({
               <span>{formatMoney(totalCents, currency)}</span>
             </p>
           </section>
-          <RefundList order={order} />
+          <RefundList order={order} renderAction={renderRefundAction} viewer={viewer} />
           <section>
             <h2 className="text-xl">Delivering to</h2>
             <address className="mt-2 not-italic">
