@@ -83,6 +83,13 @@ const bigPhoto = (page: Page) =>
     return canvas.toDataURL("image/png").split(",")[1];
   }).then((base64) => ({ name: "crack.png", mimeType: "image/png", buffer: Buffer.from(base64, "base64") }));
 
+test("a product says how long someone has to return it, and who pays for that", async ({ page }) => {
+  await page.goto("/products/return-mug-" + run);
+  await expect(main(page).getByText("30 days to return it")).toBeVisible();
+  await expect(main(page).getByText("You pay the postage, unless it’s damaged or not what you ordered.")).toBeVisible();
+  await expectToFit(page);
+});
+
 test("a buyer asks to return two of three things, with photos", async ({ page }) => {
   await signIn(page, buyer);
   await page.goto("/dashboard/orders/" + ids.OLD);

@@ -12,7 +12,7 @@ import { Awning, stallColor } from "@/components/ui/awning";
 import { Search } from "@/components/ui/icons";
 import { Photo } from "@/components/ui/photo";
 import { Empty } from "@/components/ui/states";
-import { RETURN_DAYS } from "@/lib/brand";
+import { RETURN_DAYS, WHO_PAYS_TO_RETURN } from "@/lib/brand";
 import { getCategories } from "@/lib/categories";
 import { getDeliverTo } from "@/lib/deliver-to-server";
 import { formatDate, formatDays, formatMoney, plural } from "@/lib/format";
@@ -208,6 +208,7 @@ function About({ country, stall: { delivery, deliveryNote, description, name, op
             <p className="mt-2 whitespace-pre-line break-words">
               You have {RETURN_DAYS} days to return what you bought.{returnsNote ? ` ${returnsNote}` : ""}
             </p>
+            <p className="mt-1 text-sm">{WHO_PAYS_TO_RETURN}</p>
           </div>
         </div>
       </div>

@@ -75,6 +75,14 @@ export function Truck(props: IconProps) {
   );
 }
 
+export function SendBack(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M9 14L4 9l5-5M4 9h10a5.500 5.500 0 0 1 0 11h-4" />
+    </Icon>
+  );
+}
+
 export function Card(props: IconProps) {
   return (
     <Icon {...props}>
