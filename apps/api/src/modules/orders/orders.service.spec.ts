@@ -33,11 +33,14 @@ describe("OrdersService", () => {
         findFirst: jest.fn().mockResolvedValue({
           ...buildBuyerOrder(),
           shippingAddress: { line1: "123 Market Street" },
-          deliveries: [{ storeId: "store_1", priceCents: 600, sendBy: new Date("2026-07-02"), arrivesFrom: new Date("2026-07-03"), arrivesTo: new Date("2026-07-07") }],
+          refunds: [{ id: "refund_1", storeId: "store_1", amountCents: 500, reason: "A scratch", lines: [{ orderItemId: "order_item_1", amountCents: 500 }] }],
+          deliveries: [{ storeId: "store_1", priceCents: 600, paidCents: 600, sendBy: new Date("2026-07-02"), arrivesFrom: new Date("2026-07-03"), arrivesTo: new Date("2026-07-07") }],
           updatedAt: new Date("2026-07-01T11:00:00.000Z"),
           items: [
             {
               id: "order_item_1",
+              storeId: "store_1",
+              paidCents: 2250,
               productId: "product_1",
               productTitle: "Seller Product",
               productImage: null,
@@ -70,6 +73,9 @@ describe("OrdersService", () => {
     expect(result).toMatchObject({
       id: "order_1",
       itemCount: 1,
+      refunds: [{ id: "refund_1", storeId: "store_1", amountCents: 500, reason: "A scratch" }],
+      // It is on its way already.
+      cancellable: [],
       shippingAddress: { line1: "123 Market Street" },
       deliveries: [{ storeId: "store_1", priceCents: 600, sendBy: "2026-07-02", arrivesFrom: "2026-07-03", arrivesTo: "2026-07-07" }],
       items: [{ courier: "DHL", sentAt: new Date("2026-07-02T09:00:00.000Z"), trackingPage: expect.stringContaining("tracking-id=123456&") }]

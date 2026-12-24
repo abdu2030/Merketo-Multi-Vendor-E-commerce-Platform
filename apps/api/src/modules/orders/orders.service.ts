@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { OrderStatus, PaymentStatus } from "@prisma/client";
 import { toDay } from "../delivery/delivery";
 import { PrismaService } from "../prisma/prisma.service";
+import { cancellableAt, RefundableOrder, refundableSelect, RefundRecord } from "../refunds/what-is-left";
 import { trackingPage } from "./couriers";
 import { hasLeftStall, StepDates, stepDatesSelect } from "./parcel-steps";
 
@@ -90,7 +92,7 @@ const orderListSelect = {
   }
 } as const;
 
-const orderDetailSelect = {
+export const orderDetailSelect = {
   id: true,
   orderNumber: true,
   status: true,
@@ -102,7 +104,8 @@ const orderDetailSelect = {
   taxBasisPoints: true,
   totalCents: true,
   shippingAddress: true,
-  deliveries: { select: { storeId: true, priceCents: true, sendBy: true, arrivesFrom: true, arrivesTo: true } },
+  deliveries: { select: { ...refundableSelect.deliveries.select, sendBy: true, arrivesFrom: true, arrivesTo: true } },
+  refunds: refundableSelect.refunds,
   placedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -112,15 +115,13 @@ const orderDetailSelect = {
   items: {
     orderBy: { createdAt: "asc" },
     select: {
-      id: true,
+      ...refundableSelect.items.select,
       productId: true,
       productTitle: true,
       optionLabel: true,
       productImage: true,
       unitPriceCents: true,
       quantity: true,
-      totalCents: true,
-      sellerFulfillmentStatus: true,
       courier: true,
       trackingNumber: true,
       ...stepDatesSelect,
@@ -183,11 +184,12 @@ type OrderListRecord = {
   } | null;
 };
 
-type OrderDetailRecord = Omit<OrderListRecord, "items"> & {
+export type OrderDetailRecord = Omit<OrderListRecord, "items"> & {
   discountCode: string | null;
   taxBasisPoints: number | null;
   shippingAddress: unknown;
-  deliveries: { storeId: string; priceCents: number; sendBy: Date; arrivesFrom: Date; arrivesTo: Date }[];
+  refunds: (RefundRecord & RefundableOrder["refunds"][number])[];
+  deliveries: { storeId: string; priceCents: number; paidCents: number | null; sendBy: Date; arrivesFrom: Date; arrivesTo: Date }[];
   updatedAt: Date;
   items: Array<StepDates & {
     id: string;
@@ -197,8 +199,10 @@ type OrderDetailRecord = Omit<OrderListRecord, "items"> & {
     productImage: string | null;
     unitPriceCents: number;
     quantity: number;
+    storeId: string;
     totalCents: number;
-    sellerFulfillmentStatus: string;
+    paidCents: number | null;
+    sellerFulfillmentStatus: OrderStatus;
     courier: string | null;
     trackingNumber: string | null;
     product: { id: string; slug: string; status: string };
@@ -229,7 +233,7 @@ function formatOrderListItem(order: OrderListRecord) {
   };
 }
 
-function formatOrderDetail(order: OrderDetailRecord) {
+export function formatOrderDetail(order: OrderDetailRecord) {
   const { country } = (order.shippingAddress ?? {}) as { country?: unknown };
 
   return {
@@ -241,8 +245,9 @@ function formatOrderDetail(order: OrderDetailRecord) {
     taxBasisPoints: order.taxBasisPoints,
     shippingAddress: order.shippingAddress,
     // Only from stalls that had set their delivery prices.
-    deliveries: order.deliveries.map(({ arrivesFrom, arrivesTo, sendBy, ...delivery }) => ({
-      ...delivery,
+    deliveries: order.deliveries.map(({ arrivesFrom, arrivesTo, priceCents, sendBy, storeId }) => ({
+      storeId,
+      priceCents,
       sendBy: toDay(sendBy),
       arrivesFrom: toDay(arrivesFrom),
       arrivesTo: toDay(arrivesTo)
@@ -250,13 +255,25 @@ function formatOrderDetail(order: OrderDetailRecord) {
     placedAt: order.placedAt,
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,
-    items: order.items.map((item) => ({
+    /** Everything that goes back to the buyer, the oldest first. */
+    refunds: order.refunds.map(({ lines: _lines, ...refund }) => refund),
+    /** The stalls that haven't sent everything yet, and what the buyer gets back when they cancel there. */
+    cancellable: order.payment?.status === PaymentStatus.PAID ? listCancellable(order) : [],
+    items: order.items.map(({ paidCents: _paidCents, storeId: _storeId, ...item }) => ({
       ...item,
       trackingPage: hasLeftStall(item.sellerFulfillmentStatus) ? trackingPage(item.courier, item.trackingNumber, country) : null
     })),
     itemCount: order.items.length,
     payment: order.payment
   };
+}
+
+function listCancellable(order: OrderDetailRecord) {
+  return [...new Set(order.items.map(({ storeId }) => storeId))].flatMap((storeId) => {
+    const choice = cancellableAt(order, storeId);
+
+    return choice ? { storeId, amountCents: choice.amountCents, itemIds: choice.items.map(({ itemId }) => itemId) } : [];
+  });
 }
 
 function formatTotals(order: {
