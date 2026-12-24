@@ -47,6 +47,15 @@ async function bootstrap() {
     })
   );
   app.use(createRequestLoggingMiddleware());
+  // Before the limit, so that a browser asking whether it may ask doesn't count, and can read why it was refused.
+  app.enableCors({
+    origin: createCorsOriginHandler(corsOrigins),
+    credentials: true,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "X-CSRF-Token", CART_KEY_HEADER, RESPONSE_REQUEST_ID_HEADER],
+    exposedHeaders: ["Retry-After"],
+    maxAge: 86_400
+  });
   app.use(
     createRateLimitMiddleware({
       shared: app.get(SharedRateCounter),
@@ -64,13 +73,6 @@ async function bootstrap() {
   );
   app.use(json({ limit: "10mb", verify: captureRawBody }));
   app.use(urlencoded({ extended: true, limit: "10mb" }));
-  app.enableCors({
-    origin: createCorsOriginHandler(corsOrigins),
-    credentials: true,
-    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "X-CSRF-Token", CART_KEY_HEADER, RESPONSE_REQUEST_ID_HEADER],
-    maxAge: 86_400
-  });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

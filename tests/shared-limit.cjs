@@ -43,13 +43,28 @@ test("two HTTP instances share a limit, expire together, and fail closed on Redi
   assert.equal((await fetch(urls[0])).status, 503);
 });
 
-test("the API counts what each visitor asks for", async (t) => {
-  const { ask } = await startApi(t, { RATE_LIMIT_MAX: "3" });
+test("the API counts what each visitor asks for, and nothing else", async (t) => {
+  const { ask, web } = await startApi(t, { RATE_LIMIT_MAX: "3" });
 
   await t.test("visitors behind the same machine have their own count", async () => {
     for (const status of [200, 200, 200, 429]) assert.equal((await ask("203.0.113.1")).status, status);
     assert.equal((await ask("203.0.113.2")).status, 200);
     assert.equal((await ask("198.51.100.9, 203.0.113.1")).status, 429, "a made-up address in front changes nothing");
+  });
+
+  await t.test("a browser asking whether it may ask doesn't count", async () => {
+    const preflight = { method: "OPTIONS", headers: { Origin: web, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization" } };
+    for (let i = 0; i < 5; i++) assert.equal((await ask("203.0.113.3", preflight)).status, 204);
+    assert.equal((await ask("203.0.113.3")).headers.get("x-ratelimit-remaining"), "2");
+  });
+
+  await t.test("a refused browser can read why, and how long to wait", async () => {
+    const refused = await ask("203.0.113.1", { headers: { Origin: web } });
+    assert.equal(refused.status, 429);
+    assert.equal(refused.headers.get("access-control-allow-origin"), web);
+    assert.match(refused.headers.get("access-control-expose-headers"), /Retry-After/);
+    assert.ok(Number(refused.headers.get("retry-after")) <= 60);
+    assert.equal((await refused.json()).message, "Too many requests from your connection. Wait a minute, then try again.");
   });
 });
 
@@ -66,5 +81,5 @@ async function startApi(t, settings) {
     if (n >= 100 || server.exitCode !== null) throw new Error("The API didn't start.");
     await new Promise(resolve => setTimeout(resolve, 200));
   }
-  return { ask };
+  return { ask, web };
 }
