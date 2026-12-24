@@ -6,6 +6,17 @@ import { IsText } from "../../../common/validation/is-text.decorator";
 
 const WHOLE_CENTS = "Enter an amount of money, such as 12.50.";
 
+export class CancelOrderDto {
+  /** Every stall sends its own parcel, so each is cancelled on its own. */
+  @IsCuid()
+  storeId!: string;
+
+  /** What the page said the buyer gets back. */
+  @IsInt({ message: WHOLE_CENTS })
+  @Min(0, { message: WHOLE_CENTS })
+  amountCents!: number;
+}
+
 export class RefundItemDto {
   @IsCuid()
   itemId!: string;

@@ -10,6 +10,7 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { CartCacheService } from "../cart/cart-cache.service";
 import { CheckoutService } from "../checkout/checkout.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
+import { OrdersController } from "../orders/orders.controller";
 import { SellerRefundsController } from "../refunds/refunds.controller";
 
 describe("Payment and webhook security", () => {
@@ -142,17 +143,21 @@ describe("Payment and webhook security", () => {
 
       return matches
         .map((match) => `${path.basename(file)}:${match[1]}:${match[2]}`)
-        .filter((route) => /refund|payout/i.test(route));
+        .filter((route) => /cancel|refund|payout/i.test(route));
     });
 
     expect(exposedMoneyMutations.sort()).toEqual([
-      'refunds.controller.ts:Post:":orderId/refunds"'
+      'orders.controller.ts:Post:":id/cancel"',
+      'refunds.controller.ts:Post:":orderId/refunds"',
+      // Whoever has the secret link from the email, and only for that order.
+      'visitor-orders.controller.ts:Post:":linkKey/cancel"'
     ]);
-    expect([SellerRefundsController].map((controller) => [
+    expect([OrdersController, SellerRefundsController].map((controller) => [
       Reflect.getMetadata(PATH_METADATA, controller),
       Reflect.getMetadata(GUARDS_METADATA, controller),
       Reflect.getMetadata(ROLES_KEY, controller)
     ])).toEqual([
+      ["orders", [JwtAuthGuard], undefined],
       ["seller/orders", [JwtAuthGuard, RolesGuard], [Role.SELLER]]
     ]);
   });
