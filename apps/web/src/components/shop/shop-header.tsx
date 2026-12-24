@@ -4,6 +4,7 @@ import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { DeliverTo, useDeliverTo } from "@/components/shop/deliver-to";
 import { SearchForm } from "@/components/shop/search-form";
 import { useCartCount } from "@/components/shop/use-cart-count";
 import { useCategories } from "@/components/shop/use-categories";
@@ -25,6 +26,7 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
   const { isLoading, isSessionUnknown, signOut, user } = useAuth();
   const pathname = usePathname();
   const cartCount = useCartCount();
+  const country = useDeliverTo();
   const categories = useCategories(initialCategories).filter((category) => !category.parentId);
   const [menuOpen, setMenuOpen] = useState(false);
   const account = isSessionUnknown
@@ -57,7 +59,14 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
     <header>
       <div className="on-dark hidden bg-ink text-sm text-paper lg:block">
         <div className="page flex items-center justify-between py-2">
-          <p>Prices in US dollars</p>
+          <div className="flex gap-7">
+            {country ? (
+              <p>
+                Deliver to <DeliverTo country={country} />
+              </p>
+            ) : null}
+            <p>Prices in US dollars</p>
+          </div>
           <div className="flex gap-7">
             <Link className="hover:underline" href="/dashboard/seller/apply">
               Open a stall
@@ -145,6 +154,11 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
             <MenuLink href={user?.role === "SELLER" ? "/dashboard/seller" : "/dashboard/seller/apply"}>
               {user?.role === "SELLER" ? "Your stall" : "Open a stall"}
             </MenuLink>
+            {country ? (
+              <li className="flex min-h-11 items-center gap-1.5">
+                Deliver to <DeliverTo className="h-11" country={country} />
+              </li>
+            ) : null}
             {user ? (
               <li>
                 <button className="flex h-11 w-full items-center" onClick={() => void signOut()} type="button">
