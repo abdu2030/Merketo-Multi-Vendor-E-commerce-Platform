@@ -1,6 +1,7 @@
 // Use the compiled production middleware with two independent HTTP servers and Redis clients.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const express = require("express");
 
@@ -41,3 +42,29 @@ test("two HTTP instances share a limit, expire together, and fail closed on Redi
   counter[0].onModuleDestroy();
   assert.equal((await fetch(urls[0])).status, 503);
 });
+
+test("the API counts what each visitor asks for", async (t) => {
+  const { ask } = await startApi(t, { RATE_LIMIT_MAX: "3" });
+
+  await t.test("visitors behind the same machine have their own count", async () => {
+    for (const status of [200, 200, 200, 429]) assert.equal((await ask("203.0.113.1")).status, status);
+    assert.equal((await ask("203.0.113.2")).status, 200);
+    assert.equal((await ask("198.51.100.9, 203.0.113.1")).status, 429, "a made-up address in front changes nothing");
+  });
+});
+
+/** The whole API as it runs on Render, where each request has come through a machine of Cloudflare. */
+async function startApi(t, settings) {
+  const { database, web } = require("./browser/fixture.cjs");
+  const api = "http://127.0.0.1:15133/api";
+  const server = spawn(process.execPath, ["apps/api/dist/main.js"], { stdio: "ignore", env: { ...process.env,
+    NODE_ENV: "test", BIND_HOST: "127.0.0.1", PORT: "15133", FRONTEND_URL: web, CORS_ORIGIN: web, DATABASE_URL: database, REDIS_URL: "redis://127.0.0.1:16387",
+    QUEUE_PREFIX: randomUUID(), JWT_ACCESS_SECRET: randomUUID(), JWT_REFRESH_SECRET: randomUUID(), GMAIL_USER: "", GMAIL_APP_PASSWORD: "", ...settings } });
+  t.after(() => server.kill());
+  const ask = (visitor, { headers, ...options } = {}) => fetch(api + "/health", { ...options, headers: { "X-Forwarded-For": visitor + ", 172.68.10.4", ...headers } });
+  for (let n = 0; !(await ask("192.0.2.1").catch(() => null))?.ok; n++) {
+    if (n >= 100 || server.exitCode !== null) throw new Error("The API didn't start.");
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  return { ask };
+}

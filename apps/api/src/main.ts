@@ -12,6 +12,7 @@ import { createRateLimitMiddleware } from "./common/middleware/rate-limit.middle
 import { createRequestLoggingMiddleware, RESPONSE_REQUEST_ID_HEADER } from "./common/middleware/request-logging.middleware";
 import { createValidationException } from "./common/validation/validation-errors";
 import { createCorsOriginHandler, parseCsvList } from "./config/cors.config";
+import { isProxy } from "./config/visitor-address";
 import { CART_KEY_HEADER } from "./modules/cart/cart-owner";
 
 import { SharedRateCounter } from "./common/middleware/shared-rate-counter";
@@ -27,7 +28,7 @@ async function bootstrap() {
   const express = app.getHttpAdapter().getInstance();
 
   express.disable("x-powered-by");
-  express.set("trust proxy", 1);
+  express.set("trust proxy", isProxy);
   app.setGlobalPrefix("api");
   app.use(
     helmet({
