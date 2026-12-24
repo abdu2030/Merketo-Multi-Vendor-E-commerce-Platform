@@ -51,6 +51,8 @@ type OrderEmailInput = {
   deliveryCents?: number;
   /** What a discount code took off. It is no longer in the total. */
   discount?: { cents: number; code: string };
+  /** Already in the total. Only for the buyer, because the marketplace keeps it. */
+  taxCents?: number;
   totalCents: number;
   currency: string;
   /** What happens next, such as "Fern & Clay: arrives 28 to 30 December". */
@@ -349,12 +351,13 @@ function buildText(
   ].join("\n");
 }
 
-/** "3 items and $6.00 for delivery, minus $5.00 with the code FERN10, $215.00" */
-function describeTotal({ currency, deliveryCents, discount, itemCount, totalCents }: OrderEmailInput) {
+/** "3 items and $6.00 for delivery, minus $5.00 with the code FERN10, plus $17.12 for tax, $232.12" */
+function describeTotal({ currency, deliveryCents, discount, itemCount, taxCents, totalCents }: OrderEmailInput) {
   const delivery = deliveryCents ? ` and ${formatMoney(deliveryCents, currency)} for delivery` : "";
   const less = discount ? `, minus ${formatMoney(discount.cents, currency)} with the code ${discount.code}` : "";
+  const tax = taxCents ? `, plus ${formatMoney(taxCents, currency)} for tax` : "";
 
-  return `${formatItemCount(itemCount)}${delivery}${less}, ${formatMoney(totalCents, currency)}`;
+  return `${formatItemCount(itemCount)}${delivery}${less}${tax}, ${formatMoney(totalCents, currency)}`;
 }
 
 function formatItemCount(itemCount: number) {

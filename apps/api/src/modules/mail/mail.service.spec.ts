@@ -50,6 +50,16 @@ describe("MailService SMTP security", () => {
     expect(await sent(refund)).toContain("https://marketo.example/dashboard");
   });
 
+  it("tells the buyer what the tax was", async () => {
+    const { service, sendMail } = createMailService();
+
+    sendMail.mockResolvedValue({ messageId: "sent" });
+    await service.sendQueuedEmail({ kind: "order-confirmation", to: "buyer@example.com", recipientName: "Buyer", orderId: "order_1", orderNumber: "ORD-1",
+      itemCount: 1, taxCents: 150, totalCents: 1400, currency: "USD" });
+
+    expect(sendMail.mock.lastCall[0].text).toContain("1 item, plus $1.50 for tax, $14.00");
+  });
+
   it("does not include SMTP provider errors or credentials in logs", async () => {
     const { service, sendMail, logger } = createMailService();
 

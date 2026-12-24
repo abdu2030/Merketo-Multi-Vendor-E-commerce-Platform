@@ -144,6 +144,7 @@ const adminOrderListSelect = {
   discountCents: true,
   discountCode: true,
   discountStoreId: true,
+  taxBasisPoints: true,
   totalCents: true,
   placedAt: true,
   createdAt: true,
@@ -228,6 +229,7 @@ type AdminOrderListRecord = {
   discountCents: number;
   discountCode: string | null;
   discountStoreId: string | null;
+  taxBasisPoints: number | null;
   totalCents: number;
   placedAt: Date;
   createdAt: Date;
@@ -282,6 +284,7 @@ function formatAdminOrderListItem(order: AdminOrderListRecord) {
     totals: formatTotals(order),
     /** The marketplace pays for it when there is no stall. */
     discount: order.discountCode ? { cents: order.discountCents, code: order.discountCode, storeId: order.discountStoreId } : null,
+    taxBasisPoints: order.taxBasisPoints,
     placedAt: order.placedAt,
     createdAt: order.createdAt,
     buyer: buyerOf(order),

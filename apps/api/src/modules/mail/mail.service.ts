@@ -111,6 +111,7 @@ export class MailService implements OnModuleDestroy {
           itemCount: job.itemCount,
           deliveryCents: job.deliveryCents,
           discount: job.discount,
+          taxCents: job.taxCents,
           totalCents: job.totalCents,
           currency: job.currency,
           days: job.days,

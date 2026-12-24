@@ -140,4 +140,10 @@ describe("email templates", () => {
       expect(email.text).toContain("\n1 item and $6.00 for delivery, minus $3.00 with the code FERN10, $33.00\n");
     }
   });
+
+  it("tells the buyer what the tax was", () => {
+    const order = { recipientName: "Buyer", orderNumber: "ORD-1", itemCount: 2, taxCents: 450, totalCents: 3450, currency: "usd", orderUrl: "https://marketo.example/order" };
+
+    expect(renderOrderConfirmationEmail(order).text).toContain("\n2 items, plus $4.50 for tax, $34.50\n");
+  });
 });
