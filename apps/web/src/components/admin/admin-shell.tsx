@@ -48,6 +48,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           { count: stats?.pendingApprovals.sellerApplications, href: "/dashboard/admin/seller-applications", label: "Stall applications" },
           { count: stats?.pendingApprovals.products, href: "/dashboard/admin/products", label: "Products to review" },
           { href: "/dashboard/admin/categories", label: "Categories" },
+          { href: "/dashboard/admin/discounts", label: "Discount codes" },
           { href: "/dashboard/admin/home", label: "Home page" }
         ]}
         title="Marketplace"

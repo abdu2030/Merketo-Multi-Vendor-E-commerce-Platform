@@ -134,6 +134,7 @@ test("every page a seller can open follows the design, and a new price keeps a p
   await look(page, "/dashboard/seller/orders", "Orders");
   await look(page, "/dashboard/seller/products", "Products");
   await look(page, "/dashboard/seller/settings", "Stall settings");
+  await look(page, "/dashboard/seller/discounts", "Discount codes");
   await page.goto("/dashboard/seller/products");
   await page.getByRole("button", { name: /^Edit Speckled Cobalt Tumbler/ }).click();
   await page.getByLabel("Price in US dollars").fill("31.50");
@@ -151,6 +152,8 @@ test("every page an administrator can open follows the design, and approving a p
   await look(page, "/dashboard/admin/seller-applications", /stall applications?$/);
   await look(page, "/dashboard/admin/products", /products? to review$/);
   await look(page, "/dashboard/admin/categories", "Categories");
+  await look(page, "/dashboard/admin/discounts", "Discount codes");
+  await expect(page.getByRole("button", { name: "Make a code" })).toBeVisible();
   await look(page, "/dashboard/admin/home", "Home page");
   await look(page, "/dashboard/admin/home/preview", "Everything here has a maker.");
   expect((await request.get(api + "/products/vase-" + run)).status()).toBe(404);
