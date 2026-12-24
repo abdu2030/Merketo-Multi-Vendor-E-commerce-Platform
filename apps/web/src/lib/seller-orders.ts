@@ -1,5 +1,6 @@
 import type { DeliveryAddress } from "./addresses";
 import { apiRequest } from "./api";
+import type { MoneyLeft, Refund } from "./refunds";
 
 export type SellerFulfillmentStatus = "PENDING" | "PAID" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED" | "REFUNDED";
 
@@ -35,6 +36,9 @@ export type SellerOrderItem = {
   };
   /** Paid once for everything your stall sends with this order. Null when you had no delivery prices yet. */
   delivery: { priceCents: number; sendBy: string } | null;
+  /** For everything your stall sells in this order. */
+  left: MoneyLeft;
+  refunds: Omit<Refund, "storeId">[];
   /** What your own code took off this order, once for everything in it. */
   discount: { cents: number; code: string } | null;
   buyer: {
