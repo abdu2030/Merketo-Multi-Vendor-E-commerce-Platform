@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "@/components/ui/link";
+import { RefundList } from "@/components/orders/refund-list";
 import { ParcelProgress } from "@/components/orders/parcel-progress";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
@@ -9,7 +10,18 @@ import { formatDate, formatMoney } from "@/lib/format";
 import type { BuyerOrderDetail } from "@/lib/orders";
 
 /** One order, for whoever may see it. */
-export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail; renderBelowItem?: (item: OrderItem) => ReactNode }) {
+export function OrderView({
+  children,
+  order,
+  renderBelowItem,
+  renderParcelAction
+}: {
+  /** What just happened, above the parcels. */
+  children?: ReactNode;
+  order: BuyerOrderDetail;
+  renderBelowItem?: (item: OrderItem) => ReactNode;
+  renderParcelAction?: (items: OrderItem[]) => ReactNode;
+}) {
   const { currency, discountCents, shippingCents, subtotalCents, taxCents, totalCents } = order.totals;
   const parcels = groupByParcel(order.items);
   const { label, phone } = order.shippingAddress ?? {};
@@ -21,6 +33,7 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
       <p className="mt-3 text-muted">
         Order {order.orderNumber}, placed {formatDate(order.placedAt)}
       </p>
+      {children}
 
       <div className="mt-7 grid gap-8 xl:grid-cols-[minmax(0,1fr)_300px] xl:items-start xl:gap-12">
         <div className="grid gap-5">
@@ -42,6 +55,7 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
                         Track parcel<span className="sr-only"> from {store.name}, opens in a new tab</span>
                       </a>
                     ) : null}
+                    {renderParcelAction?.(items)}
                   </div>
                   <ParcelProgress item={items[0]} paidAt={order.placedAt} promise={order.deliveries.find(({ storeId }) => storeId === store.id)} />
                   {items.map((item) => (
@@ -85,6 +99,7 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
               <span>{formatMoney(totalCents, currency)}</span>
             </p>
           </section>
+          <RefundList order={order} />
           <section>
             <h2 className="text-xl">Delivering to</h2>
             <address className="mt-2 not-italic">
@@ -103,7 +118,7 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
   );
 }
 
-type OrderItem = BuyerOrderDetail["items"][number];
+export type OrderItem = BuyerOrderDetail["items"][number];
 
 /** A stall can send its things separately, so a parcel is what shares a stall, a stage, a courier and a tracking number. */
 function groupByParcel(items: OrderItem[]) {
@@ -121,7 +136,8 @@ function headingFor(orderStatus: BuyerOrderDetail["status"], parcels: OrderItem[
   if (orderStatus === "CANCELLED") return "This order was cancelled";
   if (orderStatus === "REFUNDED") return "This order was refunded";
 
-  const statuses = parcels.map(([{ sellerFulfillmentStatus }]) => sellerFulfillmentStatus);
+  // What was cancelled or refunded says so itself. This is about the rest.
+  const statuses = parcels.map(([{ sellerFulfillmentStatus }]) => sellerFulfillmentStatus).filter((status) => status !== "CANCELLED" && status !== "REFUNDED");
   const delivered = statuses.filter((status) => status === "DELIVERED").length;
   const onTheWay = statuses.filter((status) => status === "SHIPPED").length;
 
