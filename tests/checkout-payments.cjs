@@ -13,6 +13,7 @@ const { SellerDeliveryService } = require("../apps/api/dist/modules/delivery/sel
 const { CheckoutService } = require("../apps/api/dist/modules/checkout/checkout.service");
 const { AdminOrdersService } = require("../apps/api/dist/modules/admin-orders/admin-orders.service");
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
+const { RefundSender } = require("../apps/api/dist/modules/refunds/refund-sender.service");
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { TaxRatesService } = require("../apps/api/dist/modules/tax/tax-rates.service");
@@ -36,6 +37,7 @@ const noCache = {
 let stripe;
 let emails;
 let checkout;
+let refundSender;
 let cart;
 let category;
 
@@ -48,8 +50,10 @@ beforeEach(async () => {
   stripe = createStripe();
   emails = [];
   const quietLog = { log: () => {} };
-  checkout = new CheckoutService(prisma, noCache, { enqueue: async (id, job) => emails.push({ id, ...job }) }, config, quietLog);
-  checkout.stripe = stripe;
+  const emailQueue = { enqueue: async (id, job) => emails.push({ id, ...job }) };
+  checkout = new CheckoutService(prisma, noCache, emailQueue, config, quietLog);
+  refundSender = new RefundSender(prisma, config, quietLog);
+  checkout.stripe = refundSender.stripe = stripe;
   cart = new CartService(prisma, noCache);
 });
 
@@ -1129,11 +1133,39 @@ test("of the people who change the tax at the same moment, one gets it and the o
   assert.deepEqual(await db.taxRate.findMany({ orderBy: { country: "asc" } }), winner.sort((a, b) => a.country.localeCompare(b.country)));
 });
 
+test("money that Stripe can't take yet stays owed, and is sent once", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const buyer = await createBuyer([[product, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [{ id }] = await ordersOf(buyer);
+  stripe.refundsDown = true;
+  await refundSender.send(await oweRefund(id, product));
+  assert.deepEqual((await refundsFor(id)).map(({ attempts, status }) => [status, attempts]), [["OWED", 1]]);
+
+  // Stripe took it, but its answer got lost, and a day later it has forgotten that we asked.
+  Object.assign(stripe, { refundsDown: false, answerLost: true });
+  await refundSender.sendOwed();
+  assert.equal(stripe.sent.length, 0);
+  await makeDue(id);
+  await refundSender.sendOwed();
+  assert.deepEqual([stripe.sent.length, (await refundsFor(id))[0].status], [1, "OWED"]);
+  assert.deepEqual([...stripe.byKey.keys()], ["refund-" + (await refundsFor(id))[0].id]);
+  stripe.byKey.clear();
+  stripe.answerLost = false;
+  await makeDue(id);
+  await Promise.all([refundSender.sendOwed(), refundSender.sendOwed()]);
+  const [sent] = await refundsFor(id);
+  assert.deepEqual([sent.status, sent.providerRef, stripe.sent.length], ["SENT", stripe.sent[0].id, 1]);
+});
+
 function createStripe() {
   const sessions = new Map();
   const refunded = [];
+  const sent = [];
+  const byKey = new Map();
+  const isGone = ({ status }) => status === "failed" || status === "canceled";
   const fake = {
-    sessions, refunded, refundsDown: false, surprise: 0, unreachable: new Set(),
+    sessions, refunded, sent, byKey, answerLost: false, refundsDown: false, refundStatus: "succeeded", surprise: 0, unreachable: new Set(),
     webhooks: signer.webhooks,
     coupons,
     pay(id) {
@@ -1165,12 +1197,24 @@ function createStripe() {
       }
     },
     refunds: {
-      async create({ payment_intent }) {
+      async create({ payment_intent, amount, metadata = {} }, { idempotencyKey } = {}) {
         assert.ok(payment_intent);
         if (fake.refundsDown) throw new Error("Stripe is unreachable.");
-        if (refunded.includes(payment_intent)) throw Object.assign(new Error("Already refunded"), { code: "charge_already_refunded" });
+        if (idempotencyKey && byKey.has(idempotencyKey)) return byKey.get(idempotencyKey);
+        const earlier = sent.filter((refund) => refund.payment_intent === payment_intent && !isGone(refund));
+        const left = earlier.reduce((rest, refund) => rest - refund.amount, sessions.get(payment_intent.slice(3)).amount_total);
+        if (!left) throw Object.assign(new Error("Already refunded"), { code: "charge_already_refunded" });
+        assert.ok(amount === undefined || (Number.isInteger(amount) && amount > 0));
+        if (amount > left) throw new Error("Refund amount is greater than unrefunded amount on charge.");
+        const refund = { id: "re_" + randomUUID(), payment_intent, amount: amount ?? left, metadata, status: fake.refundStatus };
         refunded.push(payment_intent);
-        return { id: "re_" + payment_intent, status: "succeeded" };
+        sent.push(refund);
+        if (idempotencyKey) byKey.set(idempotencyKey, refund);
+        if (fake.answerLost) throw new Error("The connection was lost.");
+        return refund;
+      },
+      async list({ payment_intent }) {
+        return { data: sent.filter((refund) => refund.payment_intent === payment_intent) };
       }
     }
   };
@@ -1232,6 +1276,7 @@ const saved = async (buyer, code, country) => (await cart.getDiscount({ userId: 
 async function startOldCheckout(buyer, amountCents) {
   const session = await stripe.checkout.sessions.create({ client_reference_id: buyer.cartId,
     metadata: { cartId: buyer.cartId, userId: buyer.id, addressId: buyer.addressId } });
+  stripe.sessions.get(session.id).amount_total = amountCents;
   await db.payment.create({ data: { buyerId: buyer.id, providerRef: session.id, amountCents, currency: "USD" } });
   return { sessionId: session.id };
 }
@@ -1241,8 +1286,10 @@ async function setCartQuantity(buyer, product, quantity) {
   await cart.updateItem({ userId: buyer.id }, item.id, { quantity });
 }
 
-function notify(type, sessionId, id = "evt_" + randomUUID()) {
-  const payload = JSON.stringify({ id, type, data: { object: { id: sessionId } } });
+const notify = (type, sessionId, id) => notifyAbout(type, { id: sessionId }, id);
+
+function notifyAbout(type, object, id = "evt_" + randomUUID()) {
+  const payload = JSON.stringify({ id, type, data: { object } });
   const signature = signer.webhooks.generateTestHeaderString({ payload, secret: webhookSecret });
   return checkout.handleStripeWebhook(signature, Buffer.from(payload));
 }
@@ -1251,6 +1298,12 @@ function payAndNotify(session) {
   stripe.pay(session.sessionId);
   return notify("checkout.session.completed", session.sessionId);
 }
+
+const refundsFor = (orderId) => db.refund.findMany({ where: { orderId }, include: { lines: true }, orderBy: { createdAt: "asc" } });
+/** A refund that is decided, but not sent yet. */
+const oweRefund = async (orderId, { storeId }) => (await db.refund.create({ data: { orderId, storeId, decidedBy: "BUYER", amountCents: 2000 } })).id;
+/** Enough time has gone by to try again. */
+const makeDue = (orderId) => db.refund.updateMany({ where: { orderId }, data: { attemptedAt: new Date(Date.now() - 3_600_000) } });
 
 const toUnitedStates = { place: "US", priceCents: 600, freeFromCents: null, minDays: 2, maxDays: 4 };
 
