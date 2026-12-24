@@ -211,6 +211,8 @@ model Store {
   /// How the seller sends orders and takes them back, in their own words.
   deliveryNote    String?
   returnsNote     String?
+  /// Working days until an order leaves the stall. Null until the seller sets delivery prices.
+  dispatchDays    Int?
   status          SellerStatus  @default(APPROVED)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -219,9 +221,29 @@ model Store {
   orderItems      OrderItem[]
   payouts         Payout[]
   followers       StoreFollow[]
+  deliveryRates   DeliveryRate[]
+  orderDeliveries OrderDelivery[]
 
   @@index([status])
   @@map("stores")
+}
+
+/// What a stall charges for sending one order to a place. A stall without any delivers everywhere for nothing.
+model DeliveryRate {
+  id            String @id @default(cuid())
+  storeId       String
+  /// A country's code, a continent, or "everywhere-else". The closest one counts.
+  place         String
+  priceCents    Int
+  /// Delivery is free for orders of at least this much. Null when it never is.
+  freeFromCents Int?
+  /// Working days on the way, after the order has left the stall.
+  minDays       Int
+  maxDays       Int
+  store         Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, place])
+  @@map("delivery_rates")
 }
 
 model StoreFollow {
@@ -440,10 +462,28 @@ model Order {
   buyer           User?       @relation(fields: [buyerId], references: [id], onDelete: Restrict)
   items           OrderItem[]
   payment         Payment?
+  deliveries      OrderDelivery[]
 
   @@index([buyerId])
   @@index([status])
   @@map("orders")
+}
+
+/// What the buyer was promised about one stall's part of an order. Later price changes don't touch it.
+model OrderDelivery {
+  id          String   @id @default(cuid())
+  orderId     String
+  storeId     String
+  priceCents  Int
+  sendBy      DateTime @db.Date
+  arrivesFrom DateTime @db.Date
+  arrivesTo   DateTime @db.Date
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  store       Store    @relation(fields: [storeId], references: [id])
+
+  @@unique([orderId, storeId])
+  @@index([storeId])
+  @@map("order_deliveries")
 }
 
 model OrderItem {
