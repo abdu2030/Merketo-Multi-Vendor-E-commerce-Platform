@@ -1,4 +1,5 @@
 import { apiRequest } from "./api";
+import type { DeliveryQuote } from "./delivery";
 
 export type PublicProductImage = {
   id: string;
@@ -55,6 +56,8 @@ export type PublicProductDetail = PublicProduct & {
   /** What a buyer chooses, such as ["Colour", "Size"]. Empty when there is nothing to choose. */
   optionNames: string[];
   variants: PublicProductVariant[];
+  /** For buying one of them on its own. */
+  delivery: DeliveryQuote;
 };
 
 export type ProductChoices = {
@@ -109,8 +112,8 @@ export async function getProductsByIds(ids: string[]) {
   return items.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
 }
 
-export function getPublicProduct(slug: string) {
-  return apiRequest<PublicProductDetail>(`/products/${encodeURIComponent(slug)}`);
+export function getPublicProduct(slug: string, deliverTo: string) {
+  return apiRequest<PublicProductDetail>(`/products/${encodeURIComponent(slug)}?deliverTo=${deliverTo}`);
 }
 
 function toQueryString(query: PublicProductQuery) {

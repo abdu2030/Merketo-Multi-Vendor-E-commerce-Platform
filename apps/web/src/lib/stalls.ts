@@ -1,4 +1,5 @@
 import { apiRequest, orNull } from "./api";
+import type { DeliveryQuote } from "./delivery";
 import type { HomeStall } from "./home-page";
 
 export type StallDetail = {
@@ -11,6 +12,9 @@ export type StallDetail = {
   photoUrl: string | null;
   deliveryNote: string | null;
   returnsNote: string | null;
+  /** Working days until an order leaves the stall. Null until the seller sets delivery prices. */
+  dispatchDays: number | null;
+  delivery: DeliveryQuote;
   openedAt: string;
   averageRating: number;
   reviewCount: number;
@@ -32,8 +36,8 @@ export type StallReview = {
 export type StallReviewPage = { items: StallReview[]; hasMore: boolean };
 
 /** Null when there is no such stall, or it isn't open. */
-export function getStall(slug: string) {
-  return orNull(apiRequest<StallDetail>(`/stalls/${encodeURIComponent(slug)}`));
+export function getStall(slug: string, deliverTo: string) {
+  return orNull(apiRequest<StallDetail>(`/stalls/${encodeURIComponent(slug)}?deliverTo=${deliverTo}`));
 }
 
 export function getStallReviews(slug: string, page = 1) {

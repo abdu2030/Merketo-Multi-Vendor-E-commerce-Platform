@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { DeliveryFacts } from "@/components/products/delivery-facts";
 import { OptionPicker, ProductChoice, ProductPhotos, ProductPrice } from "@/components/products/product-choice";
 import { ProductData } from "@/components/products/product-data";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
@@ -11,9 +12,10 @@ import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel"
 import { ProductRow } from "@/components/shop/product-row";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { StallName } from "@/components/ui/awning";
-import { Card, Star, Truck } from "@/components/ui/icons";
+import { Card, Star } from "@/components/ui/icons";
 import { orNull } from "@/lib/api";
 import { getCategories } from "@/lib/categories";
+import { getDeliverTo } from "@/lib/deliver-to-server";
 import { formatMoney, plural } from "@/lib/format";
 import { getPublicProduct, getPublicProducts, type PublicProduct } from "@/lib/public-products";
 import { describePage } from "@/lib/site";
@@ -26,7 +28,7 @@ const MORE_FROM_STALL = 4;
 
 type ProductPageProps = { params: Promise<{ slug: string }> };
 
-const findProduct = cache(async (slug: string) => (await orNull(getPublicProduct(slug))) ?? notFound());
+const findProduct = cache(async (slug: string) => (await orNull(getPublicProduct(slug, await getDeliverTo()))) ?? notFound());
 
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
   const { currency, description, hasSeveralPrices, image, priceCents, slug, store, title } = await findProduct((await params).slug);
@@ -37,7 +39,8 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
 
 export default async function ProductPage({ params }: ProductPageProps) {
   const product = await findProduct((await params).slug);
-  const [categories, sameStall] = await Promise.all([
+  const [country, categories, sameStall] = await Promise.all([
+    getDeliverTo(),
     getCategories().catch(() => []),
     getPublicProducts({ storeSlug: product.store.slug, inStock: true, limit: 24 }).catch(() => null)
   ]);
@@ -112,13 +115,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
             <ProductPurchaseActions />
 
             <div className="mt-5 grid gap-3 bg-linen px-5 py-[18px]">
-              <div className="flex gap-3">
-                <Truck size={24} />
-                <p>
-                  <strong className="font-semibold">Sent by {store.name}</strong>
-                  <span className="block text-sm text-muted">The stall packs your parcel. Follow it from your orders.</span>
-                </p>
-              </div>
+              <DeliveryFacts country={country} currency={currency} delivery={product.delivery} stall={store.name} />
               <div className="flex gap-3">
                 <Card size={24} />
                 <p>

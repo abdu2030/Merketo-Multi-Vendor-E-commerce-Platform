@@ -20,6 +20,15 @@ export function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
 }
 
+/** 28 to 30 December, from days such as "2026-12-28". */
+export function formatDays(from: string, to: string, month: "long" | "short" = "long") {
+  // Read in UTC, or people west of London would see the day before.
+  const show = (day: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month, timeZone: "UTC" }).format(new Date(day));
+  const isSameMonth = from.slice(0, 7) === to.slice(0, 7);
+
+  return from === to ? show(to) : `${isSameMonth ? Number(from.slice(8, 10)) : show(from)} to ${show(to)}`;
+}
+
 /** 22 Dec, 14:05 */
 export function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(
