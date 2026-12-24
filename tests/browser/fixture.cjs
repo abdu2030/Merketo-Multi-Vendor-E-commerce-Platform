@@ -4,4 +4,5 @@ const web = "http://127.0.0.1:15130";
 const database = "postgresql://postgres:local_day13_fixture@127.0.0.1:15438/marketotest?sslmode=disable";
 const webhookSecret = "whsec_local_browser_fixture";
 const accessSecret = "browser-local-access-only";
-module.exports = { api, web, database, webhookSecret, accessSecret };
+const webServerKey = "browser-local-web-server-key-only";
+module.exports = { api, web, database, webhookSecret, accessSecret, webServerKey };

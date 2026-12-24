@@ -73,6 +73,10 @@ export function validateEnv(config: EnvConfig) {
     throw new Error("RATE_LIMIT_MAX must be at least 1.");
   }
 
+  if (config.WEB_SERVER_KEY && config.WEB_SERVER_KEY.length < 32) {
+    throw new Error("WEB_SERVER_KEY must be at least 32 characters.");
+  }
+
   if (config.ADMIN_TOTP_SECRETS) {
     let factors: unknown;
     try { factors = JSON.parse(config.ADMIN_TOTP_SECRETS); } catch { factors = null; }

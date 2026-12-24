@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Familjen_Grotesk, Hanken_Grotesk } from "next/font/google";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { SavedProvider } from "@/components/saved/saved-provider";
+import "@/lib/visitor-server";
 import { BRAND } from "@/lib/brand";
 import { describePage, HOME_DESCRIPTION, HOME_TITLE, SITE_URL } from "@/lib/site";
 

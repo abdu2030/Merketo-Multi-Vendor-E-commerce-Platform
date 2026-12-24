@@ -12,7 +12,7 @@ import { createRateLimitMiddleware } from "./common/middleware/rate-limit.middle
 import { createRequestLoggingMiddleware, RESPONSE_REQUEST_ID_HEADER } from "./common/middleware/request-logging.middleware";
 import { createValidationException } from "./common/validation/validation-errors";
 import { createCorsOriginHandler, parseCsvList } from "./config/cors.config";
-import { isProxy } from "./config/visitor-address";
+import { createVisitorReader, isProxy } from "./config/visitor-address";
 import { CART_KEY_HEADER } from "./modules/cart/cart-owner";
 
 import { SharedRateCounter } from "./common/middleware/shared-rate-counter";
@@ -63,6 +63,7 @@ async function bootstrap() {
   });
   app.use(
     createRateLimitMiddleware({
+      keyGenerator: createVisitorReader(config.get<string>("WEB_SERVER_KEY")),
       shared: app.get(SharedRateCounter),
       windowMs: config.get<number>("RATE_LIMIT_WINDOW_MS") ?? 60_000,
       max: config.get<number>("RATE_LIMIT_MAX") ?? 120,

@@ -1,5 +1,5 @@
 const { randomUUID } = require("node:crypto");
-const { api, web, database, webhookSecret, accessSecret } = require("./fixture.cjs");
+const { api, web, database, webhookSecret, accessSecret, webServerKey } = require("./fixture.cjs");
 const Stripe = require("stripe");
 
 // Keep Stripe's real signature verifier. Only the external session service is simulated.
@@ -33,7 +33,7 @@ Object.assign(process.env, {
   RATE_LIMIT_MAX: "10000",
   NODE_ENV: "test", BIND_HOST: "127.0.0.1", PORT: new URL(api).port, FRONTEND_URL: web,
   CORS_ORIGIN: web, DATABASE_URL: database, REDIS_URL: "redis://127.0.0.1:16387",
-  QUEUE_PREFIX: "marketobrowser", JWT_ACCESS_SECRET: accessSecret, JWT_REFRESH_SECRET: "browser-local-refresh-only",
+  QUEUE_PREFIX: "marketobrowser", WEB_SERVER_KEY: webServerKey, JWT_ACCESS_SECRET: accessSecret, JWT_REFRESH_SECRET: "browser-local-refresh-only",
   STRIPE_SECRET_KEY: "sk_test_fixture", STRIPE_WEBHOOK_SECRET: webhookSecret,
   CLOUDINARY_CLOUD_NAME: "fixture", CLOUDINARY_API_KEY: "fixture", CLOUDINARY_API_SECRET: "fixture",
   GMAIL_USER: "", GMAIL_APP_PASSWORD: "", ADMIN_TOTP_SECRETS: JSON.stringify({ [process.env.MARKETO_E2E_ADMIN_ID]: process.env.MARKETO_E2E_ADMIN_KEY })

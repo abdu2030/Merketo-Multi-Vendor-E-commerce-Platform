@@ -4,8 +4,8 @@ import { PrismaClient } from "@prisma/client";
 const { api, database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
-// A word no other product has: ten letters from a to p.
-const word = [...run.replace(/-/g, "").slice(0, 10)].map((digit) => String.fromCharCode(97 + parseInt(digit, 16))).join("");
+// A word no other product has. Without vowels, it can't happen to hold the name of a stall or category below.
+const word = [...run.replace(/-/g, "").slice(0, 10)].map((digit) => "bcdfghjklmnpqrst"[parseInt(digit, 16)]).join("");
 const misspelt = word.slice(0, 4) + word.slice(5);
 const category = "search-" + run;
 const list = "/products?categorySlug=" + category;

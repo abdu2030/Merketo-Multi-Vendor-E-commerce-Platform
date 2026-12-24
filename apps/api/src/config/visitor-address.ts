@@ -1,4 +1,6 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { BlockList, isIP } from "node:net";
+import type { Request } from "express";
 
 /** Private networks, and Cloudflare's machines, which pass requests on to Render. https://www.cloudflare.com/ips/ */
 const PROXIES = `10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 ::1/128 fc00::/7 fe80::/10
@@ -20,6 +22,25 @@ for (const range of PROXIES.split(/\s+/)) {
  */
 export function isProxy(address: string, hop: number) {
   return hop === 0 || (isIP(address) !== 0 && proxies.check(address, family(address)));
+}
+
+/** Our web server asks for things too, for whoever opened one of its pages. Only it knows the key, so nobody else can say whom to count. */
+export function createVisitorReader(webServerKey?: string) {
+  const known = webServerKey ? digest(webServerKey) : null;
+
+  return (request: Request) => {
+    const address = request.get("X-Visitor-Address") ?? "";
+
+    if (known && isIP(address) && timingSafeEqual(digest(request.get("X-Web-Server-Key") ?? ""), known)) {
+      return address;
+    }
+
+    return request.ip || "unknown";
+  };
+}
+
+function digest(text: string) {
+  return createHash("sha256").update(text).digest();
 }
 
 function family(address: string) {
