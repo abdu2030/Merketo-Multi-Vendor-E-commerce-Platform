@@ -63,7 +63,7 @@ Principles applied:
 | POST | `/seller/uploads/store/logo` | Yes | SELLER | Store resolved by `user.id` | Own store media URL |
 | POST | `/seller/uploads/store/banner` | Yes | SELLER | Store resolved by `user.id` | Own store media URL |
 | POST | `/seller/uploads/products/:productId/images` | Yes | SELLER | Product owner check | Own product image URL |
-| GET | `/seller/orders` | Yes | SELLER | Store resolved by `user.id`; items scoped to store id | Own revenue/order item metrics only |
+| GET | `/seller/orders` | Yes | SELLER | Store resolved by `user.id`; items scoped to store id | Own revenue/order item metrics; the buyer's name, email, and until it arrives also the delivery address and phone for the courier |
 | GET | `/seller/orders/:itemId` | Yes | SELLER | `OrderItem.id + storeId`; 404 if not owned | Own seller order item; processor ref omitted |
 | PATCH | `/seller/orders/:itemId/fulfillment` | Yes | SELLER | `OrderItem.id + storeId`; 404 if not owned | Own fulfillment result |
 | GET | `/notifications` | Yes | Any authenticated user | `Notification.userId = user.id` | Own notifications |

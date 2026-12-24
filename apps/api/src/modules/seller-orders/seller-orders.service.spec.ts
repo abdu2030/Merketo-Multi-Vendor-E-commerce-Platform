@@ -45,9 +45,28 @@ describe("SellerOrdersService", () => {
         email: "buyer@example.com"
       },
       // Not what the other stall in the same order charges.
-      delivery: { priceCents: 600, sendBy: "2026-07-02" }
+      delivery: { priceCents: 600, sendBy: "2026-07-02" },
+      shippingAddress: { line1: "123 Market Street", city: "Addis Ababa", country: "Ethiopia", phone: "+1 555 0100" }
     });
     expect(JSON.stringify(result)).not.toContain("9900");
+    // What the buyer calls the address is theirs.
+    expect(JSON.stringify(result)).not.toContain("Mum’s house");
+  });
+
+  it.each([
+    [OrderStatus.PROCESSING, true],
+    [OrderStatus.SHIPPED, true],
+    [OrderStatus.DELIVERED, false],
+    [OrderStatus.CANCELLED, false],
+    [OrderStatus.REFUNDED, false]
+  ])("shows where a buyer lives only until the parcel has arrived: %s", async (sellerFulfillmentStatus, isShown) => {
+    const prisma = {
+      sellerProfile: { findUnique: jest.fn().mockResolvedValue({ status: SellerStatus.APPROVED, store: { id: "store_seller_1", name: "Seller One", slug: "seller-one", status: SellerStatus.APPROVED } }) },
+      orderItem: { findMany: jest.fn().mockResolvedValue([{ ...buildSellerOrderItem({ id: "order_item_1", storeId: "store_seller_1" }), sellerFulfillmentStatus }]) }
+    };
+    const answer = JSON.stringify(await new SellerOrdersService(prisma as never, { enqueue: jest.fn() } as unknown as EmailQueueService).getAll("seller_user_1", {}));
+
+    expect([answer.includes("123 Market Street"), answer.includes("+1 555 0100")]).toEqual([isShown, isShown]);
   });
 
   it("keeps seller fulfillment updates scoped to the seller store", async () => {
@@ -179,7 +198,7 @@ function buildSellerOrderItem({
         { storeId: "store_other", priceCents: 9900, sendBy: new Date("2026-07-09") },
         { storeId, priceCents: 600, sendBy: new Date("2026-07-02") }
       ],
-      shippingAddress: { line1: "123 Market Street" },
+      shippingAddress: { id: "address_1", label: "Mum’s house", line1: "123 Market Street", city: "Addis Ababa", country: "Ethiopia", phone: "+1 555 0100" },
       buyer: {
         id: "buyer_1",
         fullName: "Buyer One",

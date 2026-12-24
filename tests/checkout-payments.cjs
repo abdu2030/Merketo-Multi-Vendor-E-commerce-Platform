@@ -500,6 +500,7 @@ test("a visitor pays with only an email, and the link in it opens the order", as
   const sent = await sellerOrders.updateFulfillment(sellerId, order.items[0].id, { status: "SHIPPED", trackingNumber: "T-1" });
   const { items: [sold] } = await sellerOrders.getAll(sellerId, {});
   const managed = await new AdminOrdersService(prisma, {}).getOne(id);
+  assert.deepEqual([sold.shippingAddress.line1, sold.shippingAddress.phone], [contact.line1, contact.phone]);
   for (const seen of [sent, sold, managed]) {
     assert.deepEqual([seen.buyer.fullName, seen.buyer.email], [contact.fullName, contact.email]);
     assert.ok(!JSON.stringify(seen).includes(linkKey));
