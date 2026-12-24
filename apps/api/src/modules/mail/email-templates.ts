@@ -1,3 +1,5 @@
+import type { RefundNews } from "./mail.types";
+
 export type EmailTemplate = {
   subject: string;
   text: string;
@@ -312,6 +314,66 @@ export function renderShippingUpdateEmail(input: ShippingUpdateEmailInput): Emai
       actionUrl: input.orderUrl,
       links,
       reason: input.forVisitor ? BOUGHT_SOMETHING : undefined
+    })
+  };
+}
+
+export function renderOrderRefundEmail(input: RefundNews & { recipientName: string; orderUrl: string; forVisitor?: boolean }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const { by, items, orderNumber, storeName } = input;
+  const who = { BUYER: "You", SELLER: storeName, ADMIN: "We" }[by];
+  const what = items.length
+    ? `${who} cancelled this${by === "SELLER" ? "" : ` from ${storeName}`}, so it won’t be sent:`
+    : by === "SELLER"
+      ? `${storeName} is giving you money back.`
+      : `We’re giving you money back for what you bought from ${storeName}.`;
+  const subject = by === "BUYER" ? `You cancelled something in order ${orderNumber}` : items.length ? `Something in order ${orderNumber} was cancelled` : `Your refund for order ${orderNumber}`;
+  const body = [
+    what,
+    ...items,
+    ...(input.reason ? [`Reason: ${input.reason}`] : []),
+    ...(input.amountCents ? [`You get ${formatMoney(input.amountCents, input.currency)} back, the same way you paid. Banks usually take 5 to 10 working days to show it.`] : [])
+  ];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "View order", input.orderUrl),
+    html: emailLayout({
+      preheader: what,
+      heading: items.length ? "Your order has changed" : "You’re getting money back",
+      greeting: `Hi ${name},`,
+      body,
+      actionLabel: "View order",
+      actionUrl: input.orderUrl,
+      reason: input.forVisitor ? BOUGHT_SOMETHING : undefined
+    })
+  };
+}
+
+export function renderSellerOrderRefundEmail(input: RefundNews & { recipientName: string; orderUrl: string }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const { items, orderNumber } = input;
+  const who = input.by === "BUYER" ? "The buyer" : "Velabro";
+  const money = formatMoney(input.amountCents, input.currency);
+  const what = items.length ? `${who} cancelled this, so please don’t send it:` : `${who} gave the buyer ${money} back for what they bought from ${input.storeName}.`;
+  const subject = items.length ? `Don’t send this from order ${orderNumber}` : `Money back for order ${orderNumber}`;
+  const body = [
+    what,
+    ...items,
+    ...(input.reason ? [`Reason: ${input.reason}`] : []),
+    ...(items.length && input.amountCents ? [`The buyer gets ${money} back.`] : [])
+  ];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "See your orders", input.orderUrl),
+    html: emailLayout({
+      preheader: what,
+      heading: items.length ? "Please don’t send this" : "The buyer got money back",
+      greeting: `Hi ${name},`,
+      body,
+      actionLabel: "See your orders",
+      actionUrl: input.orderUrl
     })
   };
 }

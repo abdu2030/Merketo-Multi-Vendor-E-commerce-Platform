@@ -12,8 +12,10 @@ const { addWorkingDays } = require("../apps/api/dist/modules/delivery/delivery")
 const { SellerDeliveryService } = require("../apps/api/dist/modules/delivery/seller-delivery.service");
 const { CheckoutService } = require("../apps/api/dist/modules/checkout/checkout.service");
 const { AdminOrdersService } = require("../apps/api/dist/modules/admin-orders/admin-orders.service");
+const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { RefundSender } = require("../apps/api/dist/modules/refunds/refund-sender.service");
+const { RefundsService } = require("../apps/api/dist/modules/refunds/refunds.service");
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { TaxRatesService } = require("../apps/api/dist/modules/tax/tax-rates.service");
@@ -38,6 +40,7 @@ let stripe;
 let emails;
 let checkout;
 let refundSender;
+let refunds;
 let cart;
 let category;
 
@@ -53,6 +56,7 @@ beforeEach(async () => {
   const emailQueue = { enqueue: async (id, job) => emails.push({ id, ...job }) };
   checkout = new CheckoutService(prisma, noCache, emailQueue, config, quietLog);
   refundSender = new RefundSender(prisma, config, quietLog);
+  refunds = new RefundsService(prisma, new AuditLogsService(prisma, quietLog), emailQueue, refundSender);
   checkout.stripe = refundSender.stripe = stripe;
   cart = new CartService(prisma, noCache);
 });
@@ -1133,6 +1137,46 @@ test("of the people who change the tax at the same moment, one gets it and the o
   assert.deepEqual(await db.taxRate.findMany({ orderBy: { country: "asc" } }), winner.sort((a, b) => a.country.localeCompare(b.country)));
 });
 
+test("a seller gives back a part and then the rest, and never more than was paid", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const other = await createProduct({ priceCents: 9000, stock: 5 });
+  await setDelivery(product, [toUnitedStates]);
+  const buyer = await createBuyer([[product, 1], [other, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [order] = await ordersOf(buyer);
+  const itemId = orderItem(order, product).id;
+  const part = (amountCents, more) => giveBack(product, order.id, { items: [{ itemId, amountCents, status: "PAID" }], leftCents: 2600, ...more });
+
+  await assert.rejects(part(2001), { status: 409 });
+  await assert.rejects(part(500, { deliveryCents: 601 }), { status: 409 });
+  await assert.rejects(part(500, { leftCents: 2000 }), { status: 409 });
+  await assert.rejects(part(0), { status: 400 });
+  await assert.rejects(giveBack(product, order.id, { leftCents: 2600 }), { status: 400 });
+  await assert.rejects(giveBack(product, order.id, { items: [{ itemId, amountCents: 900, status: "PAID" }, { itemId, amountCents: 900, status: "PAID" }], leftCents: 2600 }), { status: 400 });
+  await assert.rejects(giveBack(product, order.id, { items: [{ itemId: orderItem(order, other).id, amountCents: 100 }], leftCents: 2600 }), { status: 404 });
+  await assert.rejects(giveBack(await createProduct({ stock: 1 }), order.id, { leftCents: 0 }), { status: 404 });
+  // They can't cancel all of it and keep the money for the delivery.
+  await assert.rejects(part(2000, { deliveryCents: 599 }), { status: 400, message: /delivery money/ });
+  await assert.rejects(refunds.giveBackAsSeller(buyer.id, order.id, { items: [], deliveryCents: 1, leftCents: 2600, reason: "Please" }), { status: 403 });
+  assert.equal(stripe.sent.length, 0);
+
+  // Pressing twice, or deciding at the same moment, gives it once.
+  const presses = await Promise.allSettled([part(500), part(500), part(500)]);
+  assert.deepEqual(presses.map(({ status }) => status).sort(), ["fulfilled", "rejected", "rejected"]);
+  assert.deepEqual(stripe.sent.map(({ amount }) => amount), [500]);
+  assert.equal(orderItem((await ordersOf(buyer))[0], product).sellerFulfillmentStatus, "PAID");
+
+  // It was sent by now, so it stays with the buyer and doesn't go back on sale.
+  await moveItem(product, orderItem(order, product), "SHIPPED");
+  const rest = (status) => giveBack(product, order.id, { items: [{ itemId, amountCents: 1500, status }], deliveryCents: 600, leftCents: 2100, reason: "It broke on the way" });
+  // Their page still promised that it would be cancelled.
+  await assert.rejects(rest("PAID"), { status: 409 });
+  await rest("SHIPPED");
+  const [after] = await ordersOf(buyer);
+  assert.deepEqual([orderItem(after, product).sellerFulfillmentStatus, after.status, await stockOf(product)], ["REFUNDED", "PAID", 4]);
+  await assert.rejects(giveBack(product, order.id, { items: [{ itemId, amountCents: 1, status: "REFUNDED" }], leftCents: 0 }), { status: 409 });
+});
+
 test("money that Stripe can't take yet stays owed, and is sent once", async () => {
   const product = await createProduct({ priceCents: 2000, stock: 5 });
   const buyer = await createBuyer([[product, 1]]);
@@ -1337,7 +1381,15 @@ function payAndNotify(session) {
   return notify("checkout.session.completed", session.sessionId);
 }
 
+const sellerOf = async ({ storeId }) =>
+  (await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } })).sellerProfile.userId;
+/** The seller of this product gives money back. */
+const giveBack = async (product, orderId, choice) =>
+  refunds.giveBackAsSeller(await sellerOf(product), orderId, { items: [], deliveryCents: 0, reason: "We ran out", ...choice });
+const orderItem = (order, product) => order.items.find(({ productId }) => productId === product.id);
 const refundsFor = (orderId) => db.refund.findMany({ where: { orderId }, include: { lines: true }, orderBy: { createdAt: "asc" } });
+const moveItem = async (product, item, status) =>
+  new SellerOrdersService(prisma, { enqueue: async () => {} }).updateFulfillment(await sellerOf(product), item.id, { status, trackingNumber: "T-1" });
 /** A refund that is decided, but not sent yet. */
 const oweRefund = async (orderId, { storeId }) => (await db.refund.create({ data: { orderId, storeId, decidedBy: "BUYER", amountCents: 2000 } })).id;
 /** The bank sends back the last refund. */

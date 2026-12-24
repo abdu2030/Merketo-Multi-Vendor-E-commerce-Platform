@@ -1,11 +1,16 @@
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { PaymentStatus } from "@prisma/client";
+import { GUARDS_METADATA, PATH_METADATA } from "@nestjs/common/constants";
+import { PaymentStatus, Role } from "@prisma/client";
 import { readdirSync, readFileSync, statSync } from "fs";
 import path from "path";
+import { ROLES_KEY } from "../../common/decorators/roles.decorator";
+import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
+import { RolesGuard } from "../../common/guards/roles.guard";
 import { CartCacheService } from "../cart/cart-cache.service";
 import { CheckoutService } from "../checkout/checkout.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
+import { SellerRefundsController } from "../refunds/refunds.controller";
 
 describe("Payment and webhook security", () => {
   it("rejects invalid Stripe webhook signatures before recording events", async () => {
@@ -128,7 +133,7 @@ describe("Payment and webhook security", () => {
     expect(checkoutDto).not.toMatch(/paymentStatus|orderStatus|status|paid/i);
   });
 
-  it("does not expose refund or payout mutation endpoints", () => {
+  it("names every endpoint that gives money back and who may use it, and has none for payouts", () => {
     const controllerFiles = getSourceFiles(path.resolve(process.cwd(), "src/modules"))
       .filter((file) => file.endsWith(".controller.ts"));
     const exposedMoneyMutations = controllerFiles.flatMap((file) => {
@@ -140,7 +145,16 @@ describe("Payment and webhook security", () => {
         .filter((route) => /refund|payout/i.test(route));
     });
 
-    expect(exposedMoneyMutations).toEqual([]);
+    expect(exposedMoneyMutations.sort()).toEqual([
+      'refunds.controller.ts:Post:":orderId/refunds"'
+    ]);
+    expect([SellerRefundsController].map((controller) => [
+      Reflect.getMetadata(PATH_METADATA, controller),
+      Reflect.getMetadata(GUARDS_METADATA, controller),
+      Reflect.getMetadata(ROLES_KEY, controller)
+    ])).toEqual([
+      ["seller/orders", [JwtAuthGuard, RolesGuard], [Role.SELLER]]
+    ]);
   });
 });
 
