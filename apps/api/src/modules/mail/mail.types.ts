@@ -5,6 +5,19 @@ type EmailRecipient = {
   recipientName: string;
 };
 
+/** Money that goes back to a buyer, from one stall's part of an order. */
+export type RefundNews = {
+  orderId: string;
+  orderNumber: string;
+  storeName: string;
+  by: "BUYER" | "SELLER" | "ADMIN";
+  /** What won't be sent any more. */
+  items: string[];
+  amountCents: number;
+  currency: string;
+  reason?: string;
+};
+
 export type QueuedEmailJob = EmailRecipient & (
   | {
       kind: "welcome";
@@ -76,6 +89,13 @@ export type QueuedEmailJob = EmailRecipient & (
       /** The courier's own page about this parcel. */
       trackingPage?: string;
     }
+  | (RefundNews & {
+      kind: "order-refund";
+      linkKey?: string;
+    })
+  | (RefundNews & {
+      kind: "seller-order-refund";
+    })
   | {
       kind: "order-links";
       /** The newest first. */
