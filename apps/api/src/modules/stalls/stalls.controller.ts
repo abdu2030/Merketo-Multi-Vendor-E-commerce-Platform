@@ -1,4 +1,5 @@
 import { Controller, Get, Param, Query } from "@nestjs/common";
+import { DeliverToQueryDto } from "../delivery/dto/deliver-to-query.dto";
 import { PageQueryDto } from "./dto/page-query.dto";
 import { StallsService } from "./stalls.service";
 
@@ -12,8 +13,8 @@ export class StallsController {
   }
 
   @Get(":slug")
-  getOne(@Param("slug") slug: string) {
-    return this.stallsService.getOne(slug);
+  getOne(@Param("slug") slug: string, @Query() { deliverTo }: DeliverToQueryDto) {
+    return this.stallsService.getOne(slug, deliverTo);
   }
 
   @Get(":slug/reviews")

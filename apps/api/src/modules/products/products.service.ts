@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
+import { deliveryTermsSelect, quoteDelivery } from "../delivery/delivery";
+import { findCountry } from "../delivery/places";
 import { PrismaService } from "../prisma/prisma.service";
 import { ListProductsQueryDto, ProductSort } from "./dto/list-products-query.dto";
 import { listChoices } from "./product-filters";
@@ -83,8 +85,9 @@ export class ProductsService {
     return foundInstead ? { ...foundInstead, correctedSearch } : nothing;
   }
 
-  async getOneBySlug(slug: string) {
-    const product = await this.prisma.product.findFirst({
+  /** With a country, it also says what delivery there costs and when it arrives. */
+  async getOneBySlug(slug: string, deliverTo?: string) {
+    const found = await this.prisma.product.findFirst({
       where: {
         ...buildPublicVisibilityWhere(),
         slug
@@ -92,11 +95,16 @@ export class ProductsService {
       select: publicProductDetailSelect
     });
 
-    if (!product) {
+    if (!found) {
       throw new NotFoundException("Product was not found.");
     }
 
-    return formatPublicProductDetail(product);
+    const { store: { deliveryRates, dispatchDays, ...store }, ...product } = found;
+
+    return {
+      ...formatPublicProductDetail({ ...product, store }),
+      delivery: deliverTo ? quoteDelivery({ deliveryRates, dispatchDays }, findCountry(deliverTo), product.priceCents) : null
+    };
   }
 
   /** In the same order as the ids, without the ones that aren't on sale. */
@@ -361,6 +369,7 @@ const publicProductSelect = {
 
 const publicProductDetailSelect = {
   ...publicProductSelect,
+  store: { select: { ...publicProductSelect.store.select, ...deliveryTermsSelect } },
   optionNames: true,
   images: {
     orderBy: { sortOrder: "asc" },
@@ -384,7 +393,7 @@ const publicProductDetailSelect = {
 } as const;
 
 type PublicProduct = Prisma.ProductGetPayload<{ select: typeof publicProductSelect }>;
-type PublicProductDetail = Prisma.ProductGetPayload<{ select: typeof publicProductDetailSelect }>;
+type PublicProductDetail = Omit<Prisma.ProductGetPayload<{ select: typeof publicProductDetailSelect }>, "store"> & Pick<PublicProduct, "store">;
 
 type Spellings = { colours?: string[]; sizes?: string[] };
 

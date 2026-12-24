@@ -1,5 +1,7 @@
+import { ValidationPipe } from "@nestjs/common";
 import { readFileSync } from "fs";
 import path from "path";
+import { DeliverToQueryDto } from "./dto/deliver-to-query.dto";
 import { allCountries, deliveryPlaces, findCountry } from "./places";
 
 describe("countries", () => {
@@ -30,5 +32,17 @@ describe("countries", () => {
     for (const country of allCountries) {
       expect([findCountry(country.code), findCountry(country.name)]).toEqual([country, country]);
     }
+  });
+});
+
+describe("a country in a request", () => {
+  it("becomes the code we look prices up by, and anything else is refused", async () => {
+    const check = (query: object) =>
+      new ValidationPipe({ whitelist: true, transform: true }).transform(query, { type: "query", metatype: DeliverToQueryDto });
+
+    await expect(check({ deliverTo: "ethiopia" })).resolves.toEqual({ deliverTo: "ET" });
+    await expect(check({})).resolves.toEqual({});
+    await expect(check({ deliverTo: "Atlantis" })).rejects.toThrow();
+    await expect(check({ deliverTo: ["ET", "US"] })).rejects.toThrow();
   });
 });

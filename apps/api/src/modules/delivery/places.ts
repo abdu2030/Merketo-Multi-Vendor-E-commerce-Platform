@@ -9,7 +9,6 @@ export const allCountries: Country[] = Object.entries(countries).flatMap(([conti
   Object.entries(names).map(([code, name]) => ({ code, name, continent: continent as Continent }))
 );
 
-export const countryNames = allCountries.map(({ name }) => name);
 export const deliveryPlaces = [...allCountries.map(({ code }) => code), ...Object.keys(continents), EVERYWHERE_ELSE];
 
 // People typed their own country until there was a list to choose from, and those addresses are still in use.

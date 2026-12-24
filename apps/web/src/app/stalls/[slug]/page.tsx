@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { StallReviews } from "@/components/reviews/stall-reviews";
 import { FollowButton } from "@/components/shop/follow-button";
+import { DeliverTo } from "@/components/shop/deliver-to";
 import { PageLinks } from "@/components/shop/page-links";
 import { ProductGrid } from "@/components/shop/product-card";
 import { ShopFrame } from "@/components/shop/shop-frame";
@@ -13,7 +14,9 @@ import { Photo } from "@/components/ui/photo";
 import { Empty } from "@/components/ui/states";
 import { RETURN_DAYS } from "@/lib/brand";
 import { getCategories } from "@/lib/categories";
-import { formatDate, plural } from "@/lib/format";
+import { getDeliverTo } from "@/lib/deliver-to-server";
+import { formatDate, formatDays, formatMoney, plural } from "@/lib/format";
+import { placeName } from "@/lib/places";
 import { getPublicProducts } from "@/lib/public-products";
 import { describePage } from "@/lib/site";
 import { getStall, getStallReviews, StallDetail } from "@/lib/stalls";
@@ -28,7 +31,7 @@ type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Params> 
 const PIECES_ON_A_PAGE = 12;
 
 // The title and the page ask for the same stall, so ask the API once.
-const findStall = cache(async (slug: string) => (await getStall(slug)) ?? notFound());
+const findStall = cache(async (slug: string) => (await getStall(slug, await getDeliverTo())) ?? notFound());
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { description, name, photoUrl, slug } = await findStall((await params).slug);
@@ -43,7 +46,8 @@ export default async function StallPage({ params, searchParams }: Props) {
   const search = read(query.q).trim();
   const categorySlug = search ? "" : read(query.category);
   const page = Math.max(1, Math.floor(Number(read(query.page))) || 1);
-  const [stall, products, reviews, categories] = await Promise.all([
+  const [country, stall, products, reviews, categories] = await Promise.all([
+    getDeliverTo(),
     findStall(slug),
     getPublicProducts({
       storeSlug: slug,
@@ -133,13 +137,13 @@ export default async function StallPage({ params, searchParams }: Props) {
         <section className="mt-14 border-t border-line pt-10 lg:mt-[72px]" id="reviews">
           <StallReviews averageRating={stall.averageRating} first={reviews} key={slug} reviewCount={stall.reviewCount} slug={slug} />
         </section>
-        <About stall={stall} />
+        <About country={country} stall={stall} />
       </div>
     </ShopFrame>
   );
 }
 
-function StallHeader({ stall: { averageRating, description, id, name, photoUrl, reviewCount } }: { stall: StallDetail }) {
+function StallHeader({ stall: { averageRating, description, dispatchDays, id, name, photoUrl, reviewCount } }: { stall: StallDetail }) {
   return (
     <header className={`grid gap-8 pt-7 lg:gap-14 lg:pt-5 ${photoUrl ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,640px)]" : ""}`}>
       <div className="lg:pt-8">
@@ -148,6 +152,7 @@ function StallHeader({ stall: { averageRating, description, id, name, photoUrl, 
         <FollowButton key={id} stallId={id} />
         <dl className="mt-8 flex flex-wrap gap-x-12 gap-y-5">
           {reviewCount ? <Fact label={reviewCount === 1 ? "from 1 review" : `from ${plural(reviewCount, "review")}`} value={averageRating.toFixed(1)} /> : null}
+          {dispatchDays ? <Fact label="to send your order" value={dispatchDays === 1 ? "1 working day" : `Up to ${dispatchDays} days`} /> : null}
           <Fact label="to return" value={`${RETURN_DAYS} days`} />
         </dl>
       </div>
@@ -179,7 +184,7 @@ function Tab({ children, href, isCurrent }: { children: string; href: string; is
   );
 }
 
-function About({ stall: { deliveryNote, description, name, openedAt, returnsNote, story } }: { stall: StallDetail }) {
+function About({ country, stall: { delivery, deliveryNote, description, name, openedAt, returnsNote, story } }: { country: string; stall: StallDetail }) {
   return (
     <section className="mt-14 grid gap-6 border-t border-line pt-10 lg:mt-[72px] lg:grid-cols-[300px_1fr] lg:gap-14" id="about">
       <div>
@@ -192,7 +197,10 @@ function About({ stall: { deliveryNote, description, name, openedAt, returnsNote
           <div>
             <h3 className="text-xl">Delivery</h3>
             <p className="mt-2 whitespace-pre-line break-words">
-              {deliveryNote ?? "The stall packs and sends your parcel. Follow it from your orders."}
+              {[describeDelivery(delivery, country), deliveryNote].filter(Boolean).join(" ")}
+            </p>
+            <p className="mt-1 text-sm">
+              Deliver to <DeliverTo className="py-1.5" country={country} />
             </p>
           </div>
           <div>
@@ -205,6 +213,21 @@ function About({ stall: { deliveryNote, description, name, openedAt, returnsNote
       </div>
     </section>
   );
+}
+
+function describeDelivery({ arrivesFrom, arrivesTo, delivers, freeFromCents, priceCents }: StallDetail["delivery"], country: string) {
+  if (!delivers) {
+    return `This stall doesn’t deliver to ${placeName(country)}.`;
+  }
+
+  if (!arrivesFrom || !arrivesTo) {
+    return "Delivery is free. The stall packs and sends your parcel.";
+  }
+
+  const price = priceCents ? `Delivery to ${placeName(country)} costs ${formatMoney(priceCents, "USD")}` : `Delivery to ${placeName(country)} is free`;
+  const free = priceCents && freeFromCents ? `, and nothing when you spend ${formatMoney(freeFromCents, "USD")}` : "";
+
+  return `${price}${free}. Order today and it arrives ${formatDays(arrivesFrom, arrivesTo)}.`;
 }
 
 function read(value: string | string[] | undefined) {
