@@ -1,4 +1,4 @@
-import { test, expect, Page } from "@playwright/test";
+import { test, expect, Locator, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
@@ -38,6 +38,7 @@ test.beforeAll(async () => {
     ids[name] = id;
   };
   await order("TWO", { buyerId }, [pots, looms]);
+  await order("PART", { buyerId }, [pots]);
   await order("VISIT", { linkKey: "refund-" + run, contactName: "Vera Visitor", contactEmail: visitor }, [looms]);
 });
 test.afterAll(async () => {
@@ -110,4 +111,75 @@ test("a visitor cancels from the link in their email", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "This order was cancelled" })).toBeVisible();
   await expect(page.getByText("Cancelled. You get $24.00 back.")).toBeVisible();
   expect((await mailTo(visitor)).map(({ kind, linkKey }) => [kind, linkKey])).toEqual([["order-refund", "refund-" + run]]);
+});
+
+async function giveBack(dialog: Locator, reason: string, action: string) {
+  await dialog.getByLabel("Reason").fill(reason);
+  await dialog.getByRole("button", { name: action }).click();
+}
+
+test("a seller gives back a part, and then cancels something", async ({ page }) => {
+  await signIn(page, seller);
+  await page.goto("/dashboard/seller/orders");
+  const row = (title: string) => main(page).getByRole("listitem").filter({ hasText: "PART-" + run }).filter({ hasText: title });
+  // Nobody can cancel something without giving the money back.
+  await expect(row("Refund mug").getByLabel("Status").getByRole("option")).toHaveText(["Paid, not started", "Being packed", "Sent", "Delivered"]);
+  await row("Refund mug").getByRole("button", { name: "Cancel or give money back for Refund mug" }).click();
+  const dialog = page.getByRole("dialog", { name: "Give money back for PART-" + run });
+  const amount = dialog.getByLabel("Dollars back for Refund mug");
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(1);
+  await expect(amount).toHaveValue("18.00");
+  await expect(amount).toHaveAccessibleDescription("It’s cancelled and goes back on sale, so don’t send it.");
+  await amount.fill("18.01");
+  await dialog.getByRole("button", { name: /^Give back/ }).click();
+  await expect(amount).toBeFocused();
+  await expect(amount).toHaveAccessibleDescription("The most you can give back is $18.00.");
+  await amount.fill("2.50");
+  await expect(amount).toHaveAccessibleDescription("It stays in the order.");
+  await dialog.getByRole("button", { name: "Give back $2.50" }).click();
+  await expect(dialog.getByLabel("Reason")).toBeFocused();
+  await giveBack(dialog, "See www.example.com", "Give back $2.50");
+  await expect(dialog.getByLabel("Reason")).toHaveAccessibleDescription("Leave out web and email addresses.");
+  await expect(dialog.getByLabel("Reason")).toBeFocused();
+  await expectToFit(page);
+  await giveBack(dialog, "A small crack in the glaze", "Give back $2.50");
+  await expect(main(page).getByText(`The buyer of PART-${run} gets $2.50 back.`)).toBeVisible();
+  await expect(row("Refund mug").getByText(/^You gave \$2\.50 back for this order on .*: A small crack in the glaze$/)).toBeVisible();
+  await expect(row("Refund mug").getByLabel("Status")).toHaveValue("PAID");
+
+  await row("Refund mug").getByRole("button", { name: /^Cancel or give/ }).click();
+  await expect(amount).toHaveValue("15.50");
+  // Without anything left to send, the buyer gets the delivery back as well.
+  const delivery = dialog.getByRole("checkbox", { name: "Delivery" });
+  await dialog.getByRole("checkbox", { name: "Refund bowl" }).check();
+  await expect(delivery).toBeChecked();
+  await delivery.uncheck();
+  await giveBack(dialog, "We ran out of them", "Give back $33.50");
+  await expect(dialog.getByRole("alert")).toHaveText("Nothing of this order will be sent now, so give the delivery money back too.");
+  await delivery.check();
+  await dialog.getByRole("checkbox", { name: "Refund mug" }).uncheck();
+  await expect(delivery).not.toBeChecked();
+
+  // The answer gets lost on the way back, so they press again. The buyer still gets it once.
+  await page.route("**/refunds", async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await dialog.getByRole("button", { name: "Give back $18.00" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByRole("button", { name: "Give back $18.00" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(main(page).getByRole("alert")).toHaveText("This order has just changed. Look at it again before you decide.");
+  await expect(row("Refund bowl").getByText("Cancelled", { exact: true })).toBeVisible();
+  await expect(row("Refund bowl").getByLabel("Status")).toHaveCount(0);
+  expect(await db.refund.count({ where: { orderId: ids.PART } })).toBe(2);
+
+  // The buyer cancels the mug while this page is open. Saving says so, and shows it.
+  await db.orderItem.updateMany({ where: { orderId: ids.PART, productTitle: "Refund mug" }, data: { sellerFulfillmentStatus: "CANCELLED" } });
+  await row("Refund mug").getByLabel("Status").selectOption("PROCESSING");
+  await row("Refund mug").getByRole("button", { name: "Save" }).click();
+  await expect(main(page).getByRole("alert")).toHaveText("This was cancelled or refunded, so please don’t send it.");
+  await expect(row("Refund mug").getByLabel("Status")).toHaveCount(0);
+  await expectToFit(page);
+  expect((await mailTo(buyer)).filter(({ orderId }) => orderId === ids.PART).map(({ amountCents, items, reason }) => [amountCents, items.length, reason]).sort()).toEqual([[1800, 1, "We ran out of them"], [250, 0, "A small crack in the glaze"]]);
 });

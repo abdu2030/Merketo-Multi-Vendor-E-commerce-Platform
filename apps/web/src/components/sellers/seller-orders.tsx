@@ -4,13 +4,16 @@ import Link from "@/components/ui/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { DueDay } from "@/components/sellers/due-day";
+import { GiveBackDialog } from "@/components/orders/give-back-dialog";
 import { needsSending, useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { StatusText } from "@/components/ui/status";
 import { addressLines, type DeliveryAddress } from "@/lib/addresses";
+import { ApiError } from "@/lib/api";
 import { formatDate, formatMoney, messageFrom } from "@/lib/format";
+import { giveBackAsSeller, type GiveBackChoice } from "@/lib/refunds";
 import {
   getSellerOrders,
   SellerFulfillmentStatus,
@@ -33,9 +36,10 @@ const editableStatusOptions: Array<{ label: string; value: SellerFulfillmentStat
   { label: "Paid, not started", value: "PAID" },
   { label: "Being packed", value: "PROCESSING" },
   { label: "Sent", value: "SHIPPED" },
-  { label: "Delivered", value: "DELIVERED" },
-  { label: "Cancelled", value: "CANCELLED" }
+  { label: "Delivered", value: "DELIVERED" }
 ];
+
+const isClosed = ({ sellerFulfillmentStatus: status }: SellerOrderItem) => status === "CANCELLED" || status === "REFUNDED";
 
 /** The choice in the list of couriers that asks for a name. */
 const ANOTHER = "another";
@@ -60,6 +64,8 @@ function savedDraft({ courier, sellerFulfillmentStatus: status, trackingNumber }
   };
 }
 
+/** The buyer, the seller or an administrator was first. */
+const hasChanged = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 409;
 const hasLeftStall = (status: SellerFulfillmentStatus) => status === "SHIPPED" || status === "DELIVERED";
 
 /** What to save. Something that is still at the stall has no courier yet. */
@@ -76,6 +82,8 @@ export function SellerOrders() {
   const [orders, setOrders] = useState<SellerOrdersResponse | null>(null);
   const [drafts, setDrafts] = useState<Record<string, FulfillmentDraft>>({});
   const [pendingItemId, setPendingItemId] = useState<string | null>(null);
+  const [refundingId, setRefundingId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -88,13 +96,13 @@ export function SellerOrders() {
 
     async function load(token: string) {
       setIsLoading(true);
-      setError("");
+      setLoadError("");
 
       try {
         const next = await getSellerOrders(token, status || undefined);
         if (isCurrent) setOrders(next);
       } catch (caughtError) {
-        if (isCurrent) setError(messageFrom(caughtError, "We couldn’t load your orders. Please try again."));
+        if (isCurrent) setLoadError(messageFrom(caughtError, "We couldn’t load your orders. Please try again."));
       } finally {
         if (isCurrent) setIsLoading(false);
       }
@@ -108,6 +116,11 @@ export function SellerOrders() {
       isCurrent = false;
     };
   }, [accessToken, reloads, status]);
+
+  function showNewest() {
+    void refresh();
+    reload();
+  }
 
   async function saveFulfillment(item: SellerOrderItem, draft: FulfillmentDraft) {
     if (!accessToken || pendingItemId) {
@@ -128,17 +141,47 @@ export function SellerOrders() {
         return latest === draft ? others : current;
       });
       setSuccess(`Saved. The buyer can see the change to ${item.productTitle}.`);
-      void refresh();
-      reload();
+      showNewest();
     } catch (caughtError) {
       setError(messageFrom(caughtError, "We couldn’t save that. Please try again."));
+      if (hasChanged(caughtError)) showNewest();
     } finally {
       setPendingItemId(null);
     }
   }
 
+  async function giveBack(item: SellerOrderItem, choice: GiveBackChoice) {
+    if (!accessToken) {
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+
+    try {
+      await giveBackAsSeller(accessToken, item.order.id, choice);
+    } catch (caughtError) {
+      if (!hasChanged(caughtError)) {
+        throw caughtError;
+      }
+
+      setRefundingId(null);
+      setError(caughtError.message);
+      showNewest();
+      return;
+    }
+
+    const cents = choice.items.reduce((total, { amountCents }) => total + amountCents, choice.deliveryCents);
+
+    setRefundingId(null);
+    showNewest();
+    setSuccess(cents ? `The buyer of ${item.order.orderNumber} gets ${formatMoney(cents, item.payment?.currency ?? "USD")} back.` : `Cancelled in ${item.order.orderNumber}.`);
+  }
+
   // The list on this page knows about the last save first. The other one also has what the tab above leaves out.
   const everything = new Map([...(allOrders?.items ?? []), ...(orders?.items ?? [])].map((item) => [item.id, item]));
+  const refunding = refundingId ? everything.get(refundingId) : undefined;
+  const findOrder = ({ order }: SellerOrderItem) => [...everything.values()].filter((other) => other.order.id === order.id);
   const findSentWith = ({ id, order }: SellerOrderItem) =>
     [...everything.values()].find((other) => other.order.id === order.id && other.id !== id && other.sellerFulfillmentStatus === "SHIPPED");
 
@@ -152,7 +195,10 @@ export function SellerOrders() {
             aria-pressed={status === option.value}
             className="h-12 flex-none border-b-[3px] border-transparent pt-[3px] font-medium aria-pressed:border-green focus-visible:-outline-offset-2"
             key={option.label}
-            onClick={() => setStatus(option.value)}
+            onClick={() => {
+              setError("");
+              setStatus(option.value);
+            }}
             type="button"
           >
             {option.label}
@@ -160,9 +206,9 @@ export function SellerOrders() {
         ))}
       </div>
 
-      {error ? (
+      {loadError || error ? (
         <Notice className="mt-6">
-          {error}{" "}
+          {loadError || error}{" "}
           {orders ? null : (
             <button className="link" onClick={reload} type="button">
               Try again
@@ -187,6 +233,7 @@ export function SellerOrders() {
               item={item}
               key={item.id}
               onDraftChange={(draft) => setDrafts((current) => ({ ...current, [item.id]: draft }))}
+              onRefund={() => setRefundingId(item.id)}
               onSave={(draft) => void saveFulfillment(item, draft)}
               sentAlready={findSentWith(item)}
             />
@@ -199,6 +246,23 @@ export function SellerOrders() {
           </Empty>
         </div>
       ) : null}
+
+      {refunding ? (
+        <GiveBackDialog
+          currency={refunding.payment?.currency ?? "USD"}
+          left={refunding.left}
+          onClose={() => setRefundingId(null)}
+          onGiveBack={(choice) => giveBack(refunding, choice)}
+          startWith={refunding.id}
+          things={findOrder(refunding).map(({ id, optionLabel, productTitle, quantity, sellerFulfillmentStatus }) => ({
+            id,
+            name: quantity > 1 ? `${productTitle} × ${quantity}` : productTitle,
+            optionLabel,
+            status: sellerFulfillmentStatus
+          }))}
+          title={`Give money back for ${refunding.order.orderNumber}`}
+        />
+      ) : null}
     </>
   );
 }
@@ -209,6 +273,7 @@ function OrderRow({
   isPending,
   item,
   onDraftChange,
+  onRefund,
   onSave,
   sentAlready
 }: {
@@ -217,6 +282,7 @@ function OrderRow({
   isPending: boolean;
   item: SellerOrderItem;
   onDraftChange: (draft: FulfillmentDraft) => void;
+  onRefund: () => void;
   onSave: (draft: FulfillmentDraft) => void;
   /** Something else from the same order that is on its way, most likely in the same parcel. */
   sentAlready?: SellerOrderItem;
@@ -299,71 +365,85 @@ function OrderRow({
               Your code {item.discount.code} took {formatMoney(item.discount.cents, item.payment?.currency ?? "USD")} off this order
             </p>
           ) : null}
+          {item.refunds.map(({ amountCents, createdAt, decidedBy, id, reason }) => (
+            <p className="break-words text-sm text-muted" key={id}>
+              {{ ADMIN: "Velabro gave", BUYER: "The buyer cancelled and got", SELLER: "You gave" }[decidedBy]} {formatMoney(amountCents, item.payment?.currency ?? "USD")} back for this order on {formatDate(createdAt)}
+              {reason ? `: ${reason}` : ""}
+            </p>
+          ))}
           {needsSending(item) ? <DueDay className="text-sm font-semibold" item={item} /> : null}
           <p className="mt-1.5">
             <StatusText label={describeStep(item)} status={item.sellerFulfillmentStatus} />
           </p>
+          {item.left.totalCents || needsSending(item) ? (
+            <button className="link mt-1 py-1 text-sm" onClick={onRefund} type="button">
+              {needsSending(item) ? "Cancel or give money back" : "Give money back"}
+              <span className="sr-only"> for {item.productTitle}</span>
+            </button>
+          ) : null}
         </div>
       </div>
       {item.shippingAddress ? <SendTo address={item.shippingAddress} name={item.buyer.fullName} /> : null}
-      <form
-        className="grid max-w-[440px] grid-cols-2 items-start gap-3 self-start xl:col-start-3"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          save();
-        }}
-        ref={form}
-      >
-        <Field label="Status">
-          <select className="field h-11" onChange={(event) => chooseStatus(event.target.value as SellerFulfillmentStatus)} value={draft.status}>
-            {editableStatusOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {hasLeftStall(draft.status) ? (
-          <>
-            <Field label="Courier" {...explain("courier")}>
-              <select {...describe("courier")} className="field h-11" onChange={(event) => chooseCourier(event.target.value)} value={draft.courier}>
-                <option value="">Choose one</option>
-                {couriers.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-                <option value={ANOTHER}>Another courier</option>
-              </select>
-            </Field>
-            {draft.courier === ANOTHER ? (
-              <Field className="col-span-2" hint="Buyers see this name and the number, without a link to follow the parcel." label="Name of the courier" {...explain("otherCourier")}>
+      {isClosed(item) ? null : (
+        <form
+          className="grid max-w-[440px] grid-cols-2 items-start gap-3 self-start xl:col-start-3"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+          ref={form}
+        >
+          <Field label="Status">
+            <select className="field h-11" onChange={(event) => chooseStatus(event.target.value as SellerFulfillmentStatus)} value={draft.status}>
+              {editableStatusOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {hasLeftStall(draft.status) ? (
+            <>
+              <Field label="Courier" {...explain("courier")}>
+                <select {...describe("courier")} className="field h-11" onChange={(event) => chooseCourier(event.target.value)} value={draft.courier}>
+                  <option value="">Choose one</option>
+                  {couriers.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                  <option value={ANOTHER}>Another courier</option>
+                </select>
+              </Field>
+              {draft.courier === ANOTHER ? (
+                <Field className="col-span-2" hint="Buyers see this name and the number, without a link to follow the parcel." label="Name of the courier" {...explain("otherCourier")}>
+                  <input
+                    {...describe("otherCourier")}
+                    className="field h-11"
+                    maxLength={60}
+                    onChange={(event) => onDraftChange({ ...draft, otherCourier: event.target.value })}
+                    value={draft.otherCourier}
+                  />
+                </Field>
+              ) : null}
+              <Field label="Tracking number" {...explain("trackingNumber")}>
                 <input
-                  {...describe("otherCourier")}
+                  {...describe("trackingNumber")}
                   className="field h-11"
-                  maxLength={60}
-                  onChange={(event) => onDraftChange({ ...draft, otherCourier: event.target.value })}
-                  value={draft.otherCourier}
+                  maxLength={80}
+                  onChange={(event) => onDraftChange({ ...draft, trackingNumber: event.target.value })}
+                  value={draft.trackingNumber}
                 />
               </Field>
-            ) : null}
-            <Field label="Tracking number" {...explain("trackingNumber")}>
-              <input
-                {...describe("trackingNumber")}
-                className="field h-11"
-                maxLength={80}
-                onChange={(event) => onDraftChange({ ...draft, trackingNumber: event.target.value })}
-                value={draft.trackingNumber}
-              />
-            </Field>
-          </>
-        ) : null}
-        {/* As far down as the labels above the other fields. */}
-        <button className="btn mt-[26px] h-11 px-4" disabled={!hasChanges || isPending} type="submit">
-          {isPending ? "Saving" : "Save"}
-        </button>
-      </form>
+            </>
+          ) : null}
+          {/* As far down as the labels above the other fields. */}
+          <button className="btn mt-[26px] h-11 px-4" disabled={!hasChanges || isPending} type="submit">
+            {isPending ? "Saving" : "Save"}
+          </button>
+        </form>
+      )}
     </li>
   );
 }
