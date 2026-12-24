@@ -55,6 +55,11 @@ export class SendBackDto {
   trackingNumber?: string;
 }
 
+export class AskForHelpDto {
+  @IsText(5, 600, "Tell us what happened, in 5 to 600 characters.")
+  note!: string;
+}
+
 export class AnswerReturnDto {
   @IsIn(["SEND_BACK", "REFUSE"])
   how!: "SEND_BACK" | "REFUSE";

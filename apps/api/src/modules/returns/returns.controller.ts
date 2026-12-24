@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, UseGuards } from "@nestjs/common";
-import { Role } from "@prisma/client";
+import { RefundDecider, Role } from "@prisma/client";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
@@ -7,7 +7,7 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { OrdersService } from "../orders/orders.service";
-import { AnswerReturnDto, AskForReturnDto, ReturnPhotoDto, SendBackDto } from "./dto/return.dto";
+import { AnswerReturnDto, AskForHelpDto, AskForReturnDto, ReturnPhotoDto, SendBackDto } from "./dto/return.dto";
 import { ReturnsService } from "./returns.service";
 
 @Controller("orders/:orderId/returns")
@@ -50,6 +50,19 @@ export class BuyerReturnsController {
 
     return this.orders.getBuyerOrder(buyerId, id);
   }
+
+  @Post(":returnId/help")
+  @HttpCode(200)
+  async askForHelp(
+    @CurrentUser() { id: buyerId }: AuthenticatedUser,
+    @Param("orderId", ParseCuidPipe) id: string,
+    @Param("returnId", ParseCuidPipe) returnId: string,
+    @Body() { note }: AskForHelpDto
+  ) {
+    await this.returns.askForHelp({ id, buyerId }, returnId, note);
+
+    return this.orders.getBuyerOrder(buyerId, id);
+  }
 }
 
 /** For someone who bought without an account. The key comes from the link in their email. */
@@ -87,6 +100,14 @@ export class VisitorReturnsController {
 
     return this.orders.getVisitorOrder(linkKey);
   }
+
+  @Post(":returnId/help")
+  @HttpCode(200)
+  async askForHelp(@Param("linkKey") linkKey: string, @Param("returnId", ParseCuidPipe) returnId: string, @Body() { note }: AskForHelpDto) {
+    await this.returns.askForHelp({ linkKey }, returnId, note);
+
+    return this.orders.getVisitorOrder(linkKey);
+  }
 }
 
 @Controller("seller/returns")
@@ -104,5 +125,18 @@ export class SellerReturnsController {
   @HttpCode(204)
   answer(@CurrentUser() user: AuthenticatedUser, @Param("returnId", ParseCuidPipe) returnId: string, @Body() dto: AnswerReturnDto) {
     return this.returns.answerAsSeller(user.id, returnId, dto);
+  }
+}
+
+@Controller("admin/returns")
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.ADMIN)
+export class AdminReturnsController {
+  constructor(private readonly returns: ReturnsService) {}
+
+  @Post(":returnId/answer")
+  @HttpCode(204)
+  answer(@CurrentUser() user: AuthenticatedUser, @Param("returnId", ParseCuidPipe) returnId: string, @Body() dto: AnswerReturnDto) {
+    return this.returns.answer(RefundDecider.ADMIN, { actorUserId: user.id }, returnId, dto);
   }
 }

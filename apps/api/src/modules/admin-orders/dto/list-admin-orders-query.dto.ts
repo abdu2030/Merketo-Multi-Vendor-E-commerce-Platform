@@ -13,6 +13,11 @@ export class ListAdminOrdersQueryDto {
   @IsIn(["stuck"])
   refunds?: "stuck";
 
+  /** Only orders with a return that waits for the marketplace. */
+  @IsOptional()
+  @IsIn(["waiting"])
+  returns?: "waiting";
+
   /** Part of an order number, a name or an email address. */
   @IsOptionalText(100, "Search with 100 characters or fewer.")
   search?: string;

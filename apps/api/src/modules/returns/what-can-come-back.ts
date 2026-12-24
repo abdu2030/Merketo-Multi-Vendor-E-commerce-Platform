@@ -156,7 +156,7 @@ export const sendUntil = (acceptedAt: Date) => new Date(acceptedAt.getTime() + S
 export type Answer = "GIVE_BACK" | "SEND_BACK" | "REFUSE";
 
 /** What a seller or an administrator can answer to a return now. After the marketplace has decided, the seller can't undo it. */
-export function answersFor(by: "SELLER" | "ADMIN", { answeredBy, helpAskedAt, status }: Pick<ReturnRecord, "answeredBy" | "helpAskedAt" | "status">): Answer[] {
+export function answersFor(by: "SELLER" | "ADMIN", { answeredAt, answeredBy, helpAskedAt, status }: Pick<ReturnRecord, "answeredAt" | "answeredBy" | "helpAskedAt" | "status">, now = new Date()): Answer[] {
   const isAdmin = by === RefundDecider.ADMIN;
   const saidSeller = answeredBy === RefundDecider.SELLER;
 
@@ -164,6 +164,7 @@ export function answersFor(by: "SELLER" | "ADMIN", { answeredBy, helpAskedAt, st
     case ReturnStatus.ASKED:
       return ["SEND_BACK", "GIVE_BACK", "REFUSE"];
     case ReturnStatus.ACCEPTED:
+      return isAdmin || saidSeller || (answeredAt && toDay(sendUntil(answeredAt)) < toDay(now)) ? ["GIVE_BACK", "REFUSE"] : ["GIVE_BACK"];
     case ReturnStatus.SENT:
       return ["GIVE_BACK", "REFUSE"];
     case ReturnStatus.REFUSED:
@@ -175,6 +176,14 @@ export function answersFor(by: "SELLER" | "ADMIN", { answeredBy, helpAskedAt, st
       return [];
   }
 }
+
+/** The last time that a stall told a buyer where to send something, so that nobody has to type it again. */
+export const lastAddressOf = (storeId: string) =>
+  ({
+    where: { storeId, answeredBy: RefundDecider.SELLER, answer: { not: null }, status: { in: [ReturnStatus.ACCEPTED, ReturnStatus.SENT, ReturnStatus.REFUNDED] } },
+    orderBy: { answeredAt: "desc" },
+    select: { answer: true }
+  }) as const satisfies Prisma.OrderReturnFindFirstArgs;
 
 /** Returns that the marketplace has to look at: the buyer asked it to, or the stall keeps them waiting. */
 export function needsMarketplace(now = new Date()) {

@@ -12,7 +12,7 @@ import { leftWithStall, refundableSelect } from "../refunds/what-is-left";
 import { describeReturn, whyWords } from "./describe-return";
 import { keepDelivery } from "./end-returns";
 import { AnswerReturnDto, AskForReturnDto, SendBackDto } from "./dto/return.dto";
-import { answersFor, isStallsFault, isWaiting, priceReturn, returnableAt, ReturnRecord, returnsSelect, whatIsMissing } from "./what-can-come-back";
+import { answersFor, canAskForHelp, isStallsFault, isWaiting, lastAddressOf, priceReturn, returnableAt, ReturnRecord, returnsSelect, whatIsMissing } from "./what-can-come-back";
 
 /** An order of someone with an account, or of whoever has the link from its emails. */
 export type Theirs = { id: string; buyerId: string } | { linkKey: string };
@@ -100,7 +100,7 @@ export class ReturnsService {
     );
 
     if (changed.one.status === ReturnStatus.ACCEPTED) {
-      await this.tellStall("SENT", changed, [courier, trackingNumber && `tracking number ${trackingNumber}`].filter(Boolean).join(", "));
+      await this.tellStall("SENT", changed, { parcel: [courier, trackingNumber && `tracking number ${trackingNumber}`].filter(Boolean).join(", ") || undefined });
     }
   }
 
@@ -111,6 +111,13 @@ export class ReturnsService {
     );
 
     await this.tellStall("WITHDRAWN", changed);
+  }
+
+  /** The stall said no, or gave back less than it promised, and the buyer doesn't agree. */
+  async askForHelp(theirs: Theirs, returnId: string, note: string) {
+    await this.changeTheirs(theirs, returnId, "ORDER_RETURN_HELP_ASKED", (one, order) =>
+      canAskForHelp(one, leftWithStall(order, one.storeId)) ? { helpNote: note, helpAskedAt: new Date() } : null
+    );
   }
 
   /** Everything that waits for someone, the oldest first, and then the last ones that ended. */
@@ -125,11 +132,12 @@ export class ReturnsService {
     ]);
 
     return {
-      returns: [...waiting, ...ended].map(({ order, ...one }) => ({
-        ...describeReturn(one, order, (order.shippingAddress as { country?: unknown } | null)?.country),
-        orderId: order.id,
-        answers: answersFor(RefundDecider.SELLER, one)
-      })),
+      returns: [...waiting, ...ended].map(({ order, ...one }) => {
+        // What the buyer told the marketplace isn't for the stall.
+        const { helpNote: _private, ...seen } = describeReturn(one, order, (order.shippingAddress as { country?: unknown } | null)?.country);
+
+        return { ...seen, orderId: order.id, answers: answersFor(RefundDecider.SELLER, one) };
+      }),
       /** Where the seller told the last buyer to send something, so they don't have to type it again. */
       sendBackTo: last?.answer ?? null
     };
@@ -158,7 +166,13 @@ export class ReturnsService {
         : { ...answer, status: one.status === ReturnStatus.REFUNDED ? ReturnStatus.REFUNDED : ReturnStatus.REFUSED };
     });
 
-    await this.tellBuyer(by, how === "SEND_BACK" ? "ACCEPTED" : "REFUSED", changed, text);
+    const news = how === "SEND_BACK" ? "ACCEPTED" : changed.one.status === ReturnStatus.REFUNDED ? "NO_MORE" : "REFUSED";
+
+    await this.tellBuyer(by, news, changed, text);
+
+    if (by === RefundDecider.ADMIN) {
+      await this.tellStall(news, changed, { answer: text });
+    }
   }
 
   private async changeTheirs(theirs: Theirs, returnId: string, action: string, decide: Decide) {
@@ -195,7 +209,11 @@ export class ReturnsService {
     });
   }
 
-  private async tellStall(news: "ASKED" | "SENT" | "WITHDRAWN", { one, order }: { one: Pick<ReturnRecord, "id" | "items" | "note" | "reason" | "storeId">; order: Order }, parcel?: string) {
+  private async tellStall(
+    news: "ASKED" | "SENT" | "WITHDRAWN" | "ACCEPTED" | "REFUSED" | "NO_MORE",
+    { one, order }: { one: Pick<ReturnRecord, "id" | "items" | "note" | "reason" | "storeId">; order: Order },
+    more: { answer?: string; parcel?: string } = {}
+  ) {
     const { items, store } = describeThings(order, one);
 
     // The queue drops a name it has already seen, and a buyer can send something twice when the marketplace says so.
@@ -210,11 +228,12 @@ export class ReturnsService {
       items,
       why: whyWords[one.reason],
       note: one.note ?? undefined,
-      parcel: parcel || undefined
+      stallPays: isStallsFault(one.reason),
+      ...more
     });
   }
 
-  private async tellBuyer(by: "SELLER" | "ADMIN", news: "ACCEPTED" | "REFUSED", { one, order }: { one: ReturnRecord; order: Order }, answer: string) {
+  private async tellBuyer(by: "SELLER" | "ADMIN", news: "ACCEPTED" | "REFUSED" | "NO_MORE", { one, order }: { one: ReturnRecord; order: Order }, answer: string) {
     const { items, store } = describeThings(order, one);
     const buyer = buyerOf(order);
 
@@ -259,14 +278,6 @@ export class ReturnsService {
     return found.id;
   }
 }
-
-/** The last time that a stall told a buyer where to send something. */
-const lastAddressOf = (storeId: string) =>
-  ({
-    where: { storeId, answeredBy: RefundDecider.SELLER, answer: { not: null }, status: { in: [ReturnStatus.ACCEPTED, ReturnStatus.SENT, ReturnStatus.REFUNDED] } },
-    orderBy: { answeredAt: "desc" },
-    select: { answer: true }
-  }) as const satisfies Prisma.OrderReturnFindFirstArgs;
 
 function describeThings(order: Order, { items }: Pick<ReturnRecord, "items">) {
   const things = items.map(({ orderItemId, quantity }) => ({ item: order.items.find(({ id }) => id === orderItemId)!, quantity }));

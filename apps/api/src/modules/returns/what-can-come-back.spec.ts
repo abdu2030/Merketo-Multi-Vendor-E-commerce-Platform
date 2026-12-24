@@ -77,9 +77,15 @@ describe("what a buyer can return", () => {
 
 it("lets the marketplace have the last word", () => {
   const answers = (status: ReturnStatus, answeredBy: "SELLER" | "ADMIN" | null = null, helpAskedAt: Date | null = null) =>
-    (["SELLER", "ADMIN"] as const).map((by) => answersFor(by, { answeredBy, helpAskedAt, status }).join());
+    (["SELLER", "ADMIN"] as const).map((by) => answersFor(by, { answeredAt, answeredBy, helpAskedAt, status }, now).join());
+  let answeredAt = day("2026-12-10");
 
   expect(answers("ASKED")).toEqual(["SEND_BACK,GIVE_BACK,REFUSE", "SEND_BACK,GIVE_BACK,REFUSE"]);
+  expect(answers("ACCEPTED", "SELLER")).toEqual(["GIVE_BACK,REFUSE", "GIVE_BACK,REFUSE"]);
+  expect(answers("ACCEPTED", "ADMIN")).toEqual(["GIVE_BACK", "GIVE_BACK,REFUSE"]);
+  // The buyer had 14 days to send it.
+  answeredAt = day("2026-12-09");
+  expect(answers("ACCEPTED", "ADMIN")).toEqual(["GIVE_BACK,REFUSE", "GIVE_BACK,REFUSE"]);
   expect(answers("SENT", "ADMIN")).toEqual(["GIVE_BACK,REFUSE", "GIVE_BACK,REFUSE"]);
   expect(answers("REFUSED", "SELLER", now)).toEqual(["SEND_BACK,GIVE_BACK", "SEND_BACK,GIVE_BACK,REFUSE"]);
   expect(answers("REFUSED", "ADMIN", now)).toEqual(["", "SEND_BACK,GIVE_BACK"]);

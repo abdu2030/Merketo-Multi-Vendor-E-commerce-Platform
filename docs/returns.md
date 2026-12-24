@@ -36,6 +36,16 @@ These rules follow the promise of 30 days in the build plan. Check them against 
 
 Everyone who changes a return waits for the others who change the same order, so nobody decides on something that just changed.
 
+## When they don't agree
+
+An administrator looks at a return when:
+
+- The stall said no, or gave back less than the page had promised, and the buyer asks for help. They can ask once.
+- The stall didn't answer within 3 days (`ANSWER_DAYS`).
+- It has been on its way back for 10 days, and the buyer has no money yet.
+
+While they look at it, the stall can still give what is missing. An administrator can give the same answers as the stall, and a stall can't undo what an administrator decided. Only when the buyer doesn't send it within those 14 days, the stall can say no after all. Both the buyer and the stall get an email about it.
+
 ## The money
 
 The stall gives the money back in the same way as always ([refunds.md](refunds.md)), and says which return it is for (`endsReturn`). The refund, the return and the stock change together, or not at all.
