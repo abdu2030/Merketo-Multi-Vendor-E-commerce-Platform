@@ -31,6 +31,7 @@ import { SellerUploadsModule } from "./modules/seller-uploads/seller-uploads.mod
 import { SitemapModule } from "./modules/sitemap/sitemap.module";
 import { StallsModule } from "./modules/stalls/stalls.module";
 import { StockAlertsModule } from "./modules/stock-alerts/stock-alerts.module";
+import { TaxModule } from "./modules/tax/tax.module";
 import { UsersModule } from "./modules/users/users.module";
 
 const nodeEnv = process.env.NODE_ENV?.trim() || "development";
@@ -71,6 +72,7 @@ const nodeEnv = process.env.NODE_ENV?.trim() || "development";
     StockAlertsModule,
     SitemapModule,
     SellerUploadsModule,
+    TaxModule,
     UsersModule
   ],
   controllers: [AppController]
