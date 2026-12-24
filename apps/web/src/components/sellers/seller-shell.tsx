@@ -6,6 +6,7 @@ import { WorkShell } from "@/components/work/work-shell";
 import { stallColor } from "@/components/ui/awning";
 import { messageFrom } from "@/lib/format";
 import { getSellerDashboard, SellerDashboardOverview } from "@/lib/seller-dashboard";
+import { getSellerReturns, OrderReturn, SellerReturns } from "@/lib/returns";
 import { getSellerOrders, SellerOrderItem, SellerOrdersResponse } from "@/lib/seller-orders";
 
 type SellerState = {
@@ -14,16 +15,18 @@ type SellerState = {
   orders: SellerOrdersResponse | null;
   overview: SellerDashboardOverview | null;
   refresh: () => Promise<void>;
+  returns: SellerReturns | null;
   toSend: SellerOrderItem[];
 };
 
 const SellerContext = createContext<SellerState | null>(null);
 
-/** Loads the stall and its orders once, for the menu and every page inside it. */
+/** Loads the stall, its orders and its returns once, for the menu and every page inside it. */
 export function SellerShell({ children }: { children: ReactNode }) {
   const { accessToken } = useAuth();
   const [overview, setOverview] = useState<SellerDashboardOverview | null>(null);
   const [orders, setOrders] = useState<SellerOrdersResponse | null>(null);
+  const [returns, setReturns] = useState<SellerReturns | null>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
 
@@ -36,9 +39,10 @@ export function SellerShell({ children }: { children: ReactNode }) {
     setError("");
 
     try {
-      const [nextOverview, nextOrders] = await Promise.all([getSellerDashboard(accessToken), getSellerOrders(accessToken)]);
+      const [nextOverview, nextOrders, nextReturns] = await Promise.all([getSellerDashboard(accessToken), getSellerOrders(accessToken), getSellerReturns(accessToken)]);
       setOverview(nextOverview);
       setOrders(nextOrders);
+      setReturns(nextReturns);
     } catch (caught) {
       setError(messageFrom(caught, "We couldn’t load your stall. Please try again."));
     } finally {
@@ -54,13 +58,14 @@ export function SellerShell({ children }: { children: ReactNode }) {
   const toSend = orders?.items.filter(needsSending).sort((a, b) => dueDay(a).localeCompare(dueDay(b))) ?? [];
 
   return (
-    <SellerContext.Provider value={{ error, isLoading, orders, overview, refresh, toSend }}>
+    <SellerContext.Provider value={{ error, isLoading, orders, overview, refresh, returns, toSend }}>
       <WorkShell
         awning={store ? stallColor(store.slug) : "green"}
         label="Your stall"
         links={[
           { href: "/dashboard/seller", label: "Today" },
           { count: toSend.length, href: "/dashboard/seller/orders", label: "Orders" },
+          { count: returns?.returns.filter(needsAnswer).length, href: "/dashboard/seller/returns", label: "Returns" },
           { href: "/dashboard/seller/products", label: "Products" },
           { href: "/dashboard/seller/delivery", label: "Delivery" },
           { href: "/dashboard/seller/discounts", label: "Discount codes" },
@@ -89,6 +94,9 @@ export function useSeller() {
 function dueDay({ delivery, order }: SellerOrderItem) {
   return delivery?.sendBy ?? order.placedAt.slice(0, 10);
 }
+
+/** The buyer waits for an answer, or for the money. */
+export const needsAnswer = ({ status }: OrderReturn) => status === "ASKED" || status === "SENT";
 
 export function needsSending(item: SellerOrderItem) {
   return item.sellerFulfillmentStatus === "PAID" || item.sellerFulfillmentStatus === "PROCESSING";

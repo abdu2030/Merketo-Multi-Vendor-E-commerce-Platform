@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { DueDay } from "@/components/sellers/due-day";
 import { SalesByDay } from "@/components/sellers/sales-by-day";
-import { useSeller } from "@/components/sellers/seller-shell";
+import { needsAnswer, useSeller } from "@/components/sellers/seller-shell";
 import { Photo } from "@/components/ui/photo";
 import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
 import { formatCount, formatDate, formatMoney, plural } from "@/lib/format";
@@ -16,7 +16,7 @@ const MOST_ROWS = 5;
 
 export function SellerToday() {
   const { accessToken } = useAuth();
-  const { error, isLoading, orders, overview, refresh, toSend } = useSeller();
+  const { error, isLoading, orders, overview, refresh, returns, toSend } = useSeller();
   const [products, setProducts] = useState<SellerProduct[]>([]);
 
   useEffect(() => {
@@ -50,6 +50,7 @@ export function SellerToday() {
   const notCounted = [sold.some(({ discount }) => discount) && "discounts", sold.some(({ refunds }) => refunds.length) && "refunds"].filter(Boolean).join(" and ");
   const itemsSold = sold.reduce((sum, item) => sum + item.quantity, 0);
   const onSale = products.filter(({ status }) => status === "APPROVED");
+  const waitingReturns = returns?.returns.filter(needsAnswer).length ?? 0;
   const inReview = products.filter(({ status }) => status === "PENDING_REVIEW").length;
   const runningLow = onSale.filter(({ stockQuantity }) => stockQuantity <= LOW_STOCK).sort((a, b) => a.stockQuantity - b.stockQuantity);
 
@@ -71,6 +72,15 @@ export function SellerToday() {
             Set delivery prices
           </Link>
         </Notice>
+      ) : null}
+
+      {waitingReturns ? (
+        <p className="mt-6 border-l-[3px] border-marigold bg-linen px-4 py-3">
+          {waitingReturns === 1 ? "1 return is waiting for you." : `${waitingReturns} returns are waiting for you.`}{" "}
+          <Link className="link" href="/dashboard/seller/returns">
+            See your returns
+          </Link>
+        </p>
       ) : null}
 
       {toSend.length ? (
