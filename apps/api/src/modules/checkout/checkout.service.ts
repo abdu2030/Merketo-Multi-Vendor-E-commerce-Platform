@@ -29,6 +29,7 @@ import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, nameWithOption, withChosenVariant } from "../products/product-options";
 import { takeStock } from "../products/product-stock";
+import { recordRefusedRefund } from "../refunds/refund-sender.service";
 import { findTaxRate, workOutTax } from "../tax/tax";
 import { AddressFieldsDto } from "../users/dto/address-fields.dto";
 import {
@@ -526,6 +527,9 @@ export class CheckoutService {
           PaymentStatus.EXPIRED,
           event.id
         );
+      case "refund.failed":
+      case "refund.updated":
+        return recordRefusedRefund(this.prisma, event.data.object as Stripe.Refund);
       default:
         return { action: "ignored" };
     }
