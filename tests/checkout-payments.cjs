@@ -15,6 +15,7 @@ const { AdminOrdersService } = require("../apps/api/dist/modules/admin-orders/ad
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { TaxRatesService } = require("../apps/api/dist/modules/tax/tax-rates.service");
 const { coupons, database, totalOf, webhookSecret } = require("./browser/fixture.cjs");
 
 const values = {
@@ -42,7 +43,8 @@ before(async () => {
   category = await db.category.create({ data: { name: "Checkout fixture", slug: randomUUID() } });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  await db.taxRate.deleteMany();
   stripe = createStripe();
   emails = [];
   const quietLog = { log: () => {} };
@@ -51,7 +53,10 @@ beforeEach(() => {
   cart = new CartService(prisma, noCache);
 });
 
-after(() => Promise.all([db.$disconnect(), prisma.$disconnect()]));
+after(async () => {
+  await db.taxRate.deleteMany();
+  await Promise.all([db.$disconnect(), prisma.$disconnect()]);
+});
 
 test("the order matches what was paid for when the cart changes during payment", async () => {
   const shoe = await createProduct({ priceCents: 11800, stock: 5 });
@@ -991,6 +996,17 @@ test("nobody gets a payment page that asks for another amount than we worked out
   assert.equal((await startCheckout(buyer)).amountCents, 2000);
 });
 
+test("of the people who change the tax at the same moment, one gets it and the others are told", async () => {
+  const lists = ["DE FR", "ET KE", "US CA", "JP KR", "BR AR"].map((pair) => pair.split(" ").map((country) => ({ country, basisPoints: 1000, onDelivery: true })));
+  const { id } = await createAdmin();
+  const taxRates = new TaxRatesService(prisma);
+
+  const results = await Promise.allSettled(lists.map((rates) => taxRates.replace(id, { from: [], rates })));
+  const [winner, ...others] = lists.filter((_, index) => results[index].status === "fulfilled");
+  assert.deepEqual([results.filter(({ reason }) => reason?.status === 409).length, others.length], [4, 0]);
+  assert.deepEqual(await db.taxRate.findMany({ orderBy: { country: "asc" } }), winner.sort((a, b) => a.country.localeCompare(b.country)));
+});
+
 function createStripe() {
   const sessions = new Map();
   const refunded = [];
@@ -1121,6 +1137,9 @@ async function setDelivery({ storeId }, rates) {
   const { sellerProfile } = await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } });
   await new SellerDeliveryService(prisma).replace(sellerProfile.userId, { dispatchDays: 1, rates });
 }
+
+const createAdmin = () =>
+  db.user.create({ data: { email: "admin-" + randomUUID() + "@example.invalid", fullName: "Admin", passwordHash: "unused", role: "ADMIN" } });
 
 const makeOverdue = (session) =>
   db.$executeRaw`UPDATE "payments" SET "holdExpiresAt" = now() - interval '1 hour' WHERE "providerRef" = ${session.sessionId}`;
