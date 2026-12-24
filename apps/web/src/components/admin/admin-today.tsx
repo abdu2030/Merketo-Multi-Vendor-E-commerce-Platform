@@ -29,8 +29,8 @@ export function AdminToday() {
     );
   }
 
-  const { orders, pendingApprovals, products, revenue, sellers, stuckRefunds, users } = stats;
-  const waiting = pendingApprovals.total + stuckRefunds;
+  const { orders, pendingApprovals, products, revenue, sellers, stuckRefunds, users, waitingReturns } = stats;
+  const waiting = pendingApprovals.total + stuckRefunds + waitingReturns;
   const otherCurrencies = revenue.byCurrency.filter(({ currency }) => currency !== revenue.currency);
 
   return (
@@ -68,6 +68,13 @@ export function AdminToday() {
           nothing="Every refund got through."
           title="Refunds to check"
           waiting="Buyers who still wait for their money, because their bank or Stripe said no."
+        />
+        <Task
+          count={waitingReturns}
+          href="/dashboard/admin/orders?returns=waiting"
+          nothing="No return needs you."
+          title="Returns to check"
+          waiting="The buyer asked for help, or their stall keeps them waiting."
         />
       </ul>
 

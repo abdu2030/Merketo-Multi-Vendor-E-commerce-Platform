@@ -45,7 +45,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         label="Marketplace"
         links={[
           { href: "/dashboard/admin", label: "Today" },
-          { count: stats?.stuckRefunds, href: "/dashboard/admin/orders", label: "Orders" },
+          { count: stats ? stats.stuckRefunds + stats.waitingReturns : undefined, href: "/dashboard/admin/orders", label: "Orders" },
           { count: stats?.pendingApprovals.sellerApplications, href: "/dashboard/admin/seller-applications", label: "Stall applications" },
           { count: stats?.pendingApprovals.products, href: "/dashboard/admin/products", label: "Products to review" },
           { href: "/dashboard/admin/categories", label: "Categories" },

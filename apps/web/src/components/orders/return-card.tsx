@@ -9,6 +9,7 @@ export type ReturnedThing = { id: string; productTitle: string; optionLabel: str
 export function ReturnCard({
   about,
   children,
+  isUrgent = false,
   one,
   things,
   title
@@ -16,12 +17,14 @@ export function ReturnCard({
   /** Which order it is from, when the page doesn't say so already. */
   about?: string;
   children?: ReactNode;
+  /** Someone waits for whoever looks at this page. */
+  isUrgent?: boolean;
   one: OrderReturn;
   things: ReturnedThing[];
   title: string;
 }) {
   return (
-    <article className="border border-line px-3.5 py-5 sm:px-6">
+    <article className={`border border-line px-3.5 py-5 sm:px-6 ${isUrgent ? "border-l-[3px] border-l-marigold" : ""}`}>
       <h3 className="break-words font-sans text-base font-semibold tracking-normal">{title}</h3>
       <ul className="mt-2">
         {one.items.map(({ itemId, quantity }) => {

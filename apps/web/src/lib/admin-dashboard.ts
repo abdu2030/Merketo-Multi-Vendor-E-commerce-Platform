@@ -51,6 +51,8 @@ export type AdminDashboardStats = {
   };
   /** Refunds that didn't get through, so that someone has to look at them. */
   stuckRefunds: number;
+  /** Returns that the buyer asked us to look at, or that a stall leaves waiting. */
+  waitingReturns: number;
   pendingApprovals: {
     sellerApplications: number;
     products: number;

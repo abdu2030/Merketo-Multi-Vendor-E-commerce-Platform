@@ -6,6 +6,7 @@ import { DecisionDialog } from "@/components/admin/decision-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
 import { GiveBackDialog } from "@/components/orders/give-back-dialog";
 import { OrderView } from "@/components/orders/order-view";
+import { StaffReturn } from "@/components/orders/staff-return";
 import Link from "@/components/ui/link";
 import { Empty, Loading, Notice } from "@/components/ui/states";
 import { statusLabel } from "@/components/ui/status";
@@ -13,6 +14,7 @@ import { AdminOrder as Order, getAdminOrder } from "@/lib/admin-orders";
 import { ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { giveBackAsAdmin, GiveBackChoice, Refund, settleRefund } from "@/lib/refunds";
+import { answerReturn, isOpen } from "@/lib/returns";
 
 const ways = {
   AGAIN: { action: "Send it again", text: "We ask Stripe to send it once more. That helps when the bank had a problem that is over by now." },
@@ -104,6 +106,16 @@ export function AdminOrder({ orderId }: { orderId: string }) {
   }
 
   const part = order.parts.find(({ store }) => store.id === givingBackTo);
+  const thingsFrom = (storeId: string) =>
+    order.items
+      .filter(({ store }) => store.id === storeId)
+      .map(({ id, optionLabel, productTitle, quantity, sellerFulfillmentStatus }) => ({
+        id,
+        name: quantity > 1 ? `${productTitle} × ${quantity}` : productTitle,
+        optionLabel,
+        productTitle,
+        status: sellerFulfillmentStatus
+      }));
 
   return (
     <>
@@ -146,6 +158,32 @@ export function AdminOrder({ orderId }: { orderId: string }) {
             {news.text}
           </Notice>
         ) : null}
+        {order.returns.length ? (
+          <section aria-labelledby="returns" className="mt-7">
+            <h2 className="text-2xl" id="returns">
+              Returns
+            </h2>
+            <div className="mt-3 grid gap-5">
+              {order.returns.map((one) => {
+                const { left, store } = order.parts.find((each) => each.store.id === one.storeId)!;
+
+                return (
+                  <StaffReturn
+                    currency={order.totals.currency}
+                    key={one.id}
+                    left={left}
+                    onAnswer={(answer) => change(answerReturn("admin", accessToken!, one.id, answer), `Saved. We told the buyer and ${store.name}.`)}
+                    onGiveBack={(choice) => giveBack(store.id, choice)}
+                    one={one}
+                    sendBackTo={one.sendBackTo}
+                    stall={store.name}
+                    things={thingsFrom(store.id)}
+                  />
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
       </OrderView>
 
       {part ? (
@@ -154,14 +192,8 @@ export function AdminOrder({ orderId }: { orderId: string }) {
           left={part.left}
           onClose={() => setGivingBackTo(null)}
           onGiveBack={(choice) => giveBack(part.store.id, choice)}
-          things={order.items
-            .filter(({ store }) => store.id === part.store.id)
-            .map(({ id, optionLabel, productTitle, quantity, sellerFulfillmentStatus }) => ({
-              id,
-              name: quantity > 1 ? `${productTitle} × ${quantity}` : productTitle,
-              optionLabel,
-              status: sellerFulfillmentStatus
-            }))}
+          returnsHref={order.returns.some((one) => one.storeId === part.store.id && isOpen(one)) ? "#returns" : undefined}
+          things={thingsFrom(part.store.id)}
           title={`Give money back for ${part.store.name}`}
         />
       ) : null}

@@ -1,6 +1,7 @@
 import { apiRequest } from "./api";
 import type { BuyerOrderDetail, OrderStatus, OrderTotals } from "./orders";
 import type { MoneyLeft } from "./refunds";
+import type { StaffReturn } from "./returns";
 
 /** The id is null for someone who bought without an account. */
 type Buyer = { id: string | null; fullName: string; email: string };
@@ -15,7 +16,17 @@ export type AdminOrderSummary = {
   buyer: Buyer;
 };
 
-export type AdminOrder = BuyerOrderDetail & {
+export type AdminReturn = StaffReturn & {
+  /** The buyer asked for help, or the stall keeps them waiting. */
+  needsUs: boolean;
+  /** What the buyer told us, and not the stall. */
+  helpNote: string | null;
+  /** Where this stall told its last buyer to send something. */
+  sendBackTo: string | null;
+};
+
+export type AdminOrder = Omit<BuyerOrderDetail, "returns"> & {
+  returns: AdminReturn[];
   buyer: Buyer;
   /** Each stall's part of the order. */
   parts: { store: { id: string; name: string; slug: string }; left: MoneyLeft }[];
@@ -23,7 +34,7 @@ export type AdminOrder = BuyerOrderDetail & {
   stuckRefundIds: string[];
 };
 
-export type AdminOrderFilters = { page?: string; refunds?: string; search?: string; status?: string };
+export type AdminOrderFilters = { page?: string; refunds?: string; returns?: string; search?: string; status?: string };
 
 /** The part of an address that remembers what someone chose. */
 export function toQuery(filters: AdminOrderFilters) {

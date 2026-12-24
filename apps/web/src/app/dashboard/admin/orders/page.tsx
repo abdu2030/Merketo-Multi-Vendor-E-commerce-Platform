@@ -10,5 +10,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
   // An address can hold the same name twice.
   const read = (name: string) => [query[name]].flat()[0] || undefined;
 
-  return <AdminOrders page={read("page")} refunds={read("refunds")} search={read("search")} status={read("status")} />;
+  return <AdminOrders page={read("page")} refunds={read("refunds")} returns={read("returns")} search={read("search")} status={read("status")} />;
 }
