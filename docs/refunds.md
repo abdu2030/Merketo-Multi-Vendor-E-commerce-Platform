@@ -13,7 +13,7 @@ A refund changes the money, the stock and the order together, in one step in the
 `paidCents` on each item and delivery holds what the buyer really paid: after a discount, and with tax. Together they are the total of the order, to the cent. Nobody can give back more than that, or more than the payment.
 
 - All the money for something that wasn't sent: it is **cancelled**, and goes back on sale.
-- All the money for something that was sent: it is **refunded**, and stays with the buyer. The stock doesn't change.
+- All the money for something that was sent: it is **refunded**, and stays with the buyer. The stock doesn't change, unless it came back with a [return](returns.md) and the stall says that it can be sold again.
 - A part of the money: the thing stays in the order.
 - When nothing of a stall's part was sent and all of it is cancelled, the money for the delivery goes back too.
 

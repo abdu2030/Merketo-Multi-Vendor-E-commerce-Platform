@@ -246,7 +246,7 @@ Opening this URL in a browser returns 404 because browser requests use GET. Stri
 | PATCH | `/seller/orders/:itemId/fulfillment` | Seller | Update fulfillment/tracking. Something that was cancelled or refunded can't be moved |
 | GET | `/seller/returns` | Seller | What waits for someone, the oldest first, and then the last 50 that ended |
 | POST | `/seller/returns/:returnId/answer` | Seller | `SEND_BACK` with an address, or `REFUSE` with a reason. Answers 409 when the return isn't at the given `status` any more |
-| POST | `/seller/orders/:orderId/refunds` | Seller | Give back all or part of what the buyer paid this stall. Answers 409 when `leftCents` isn't what is left to give back, or an item isn't at the given `status` any more. See [refunds.md](refunds.md) |
+| POST | `/seller/orders/:orderId/refunds` | Seller | Give back all or part of what the buyer paid this stall. Answers 409 when `leftCents` isn't what is left to give back, or an item isn't at the given `status` any more. With `endsReturn`, it also ends that return. See [refunds.md](refunds.md) |
 
 ## Reviews
 

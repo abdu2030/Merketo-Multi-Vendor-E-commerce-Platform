@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsInt, Matches, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsOptional, Matches, Min, ValidateNested } from "class-validator";
 import { OrderStatus } from "@prisma/client";
 import { IsCuid } from "../../../common/validation/cuid";
 import { IsText, WITHOUT_LINKS } from "../../../common/validation/is-text.decorator";
@@ -30,6 +30,15 @@ export class RefundItemDto {
   amountCents!: number;
 }
 
+export class EndedReturnDto {
+  @IsCuid()
+  returnId!: string;
+
+  /** It is back at the stall, and good enough to sell again. */
+  @IsBoolean()
+  restock!: boolean;
+}
+
 export class GiveBackDto {
   @IsArray()
   @ArrayMaxSize(200)
@@ -49,6 +58,12 @@ export class GiveBackDto {
   @IsText(5, 300, "Tell the buyer why, in 5 to 300 characters.")
   @Matches(WITHOUT_LINKS, { message: "Leave out web and email addresses." })
   reason!: string;
+
+  /** The return that this money is for. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EndedReturnDto)
+  endsReturn?: EndedReturnDto;
 }
 
 export class AdminGiveBackDto extends GiveBackDto {

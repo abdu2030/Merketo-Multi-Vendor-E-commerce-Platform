@@ -10,13 +10,12 @@ import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { leftWithStall, refundableSelect } from "../refunds/what-is-left";
 import { describeReturn, whyWords } from "./describe-return";
+import { keepDelivery } from "./end-returns";
 import { AnswerReturnDto, AskForReturnDto, SendBackDto } from "./dto/return.dto";
 import { answersFor, isStallsFault, isWaiting, priceReturn, returnableAt, ReturnRecord, returnsSelect, whatIsMissing } from "./what-can-come-back";
 
 /** An order of someone with an account, or of whoever has the link from its emails. */
 export type Theirs = { id: string; buyerId: string } | { linkKey: string };
-
-const open = Object.values(ReturnStatus).filter(isWaiting);
 
 const CHANGED = "This order has just changed. Look at it again before you decide.";
 const CHANGED_RETURN = "This return has just changed. Look at it again before you decide.";
@@ -118,6 +117,7 @@ export class ReturnsService {
   async listForSeller(userId: string) {
     const storeId = await this.findStore(userId);
     const select = { ...returnsSelect.select, order: { select: { ...refundableSelect, id: true, shippingAddress: true } } } as const;
+    const open = Object.values(ReturnStatus).filter(isWaiting);
     const [waiting, ended, last] = await Promise.all([
       this.prisma.orderReturn.findMany({ where: { storeId, status: { in: open } }, orderBy: { createdAt: "asc" }, select }),
       this.prisma.orderReturn.findMany({ where: { storeId, status: { notIn: open } }, orderBy: { updatedAt: "desc" }, take: MOST_ENDED, select }),
@@ -185,9 +185,8 @@ export class ReturnsService {
 
       await tx.orderReturn.update({ where: { id: returnId }, data });
 
-      // The first delivery comes back only when the buyer keeps nothing, so another return can't promise it any more.
       if (data.status === ReturnStatus.WITHDRAWN) {
-        await tx.orderReturn.updateMany({ where: { orderId, storeId: one.storeId, id: { not: returnId }, status: { in: open } }, data: { deliveryCents: 0 } });
+        await keepDelivery(tx, order, one);
       }
 
       await this.auditLogs.create({ actorUserId, action, entity: "Order", entityId: orderId, metadata: { orderNumber: order.orderNumber, storeId: one.storeId, returnId, from: one.status } }, tx);

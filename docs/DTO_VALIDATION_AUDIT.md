@@ -44,7 +44,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /orders/:orderId/returns/:returnId/sent`, and the same for visitors | `SendBackDto` | A courier's name and a number, both without a web address |
 | `POST /seller/returns/:returnId/answer` | `AnswerReturnDto` + `ParseCuidPipe` | One of two answers, and a text without links |
 | `POST /orders/:id/cancel`, `POST /visitor-orders/:linkKey/cancel` | `CancelOrderDto` | The amount is only compared, never paid out |
-| `POST /seller/orders/:orderId/refunds` | `GiveBackDto` + `ParseCuidPipe` | Whole cents, checked against what is left; a reason without links |
+| `POST /seller/orders/:orderId/refunds` | `GiveBackDto` + `ParseCuidPipe` | Whole cents, checked against what is left; a reason without links; a return of the same order and stall, or none |
 | `PATCH /notifications/read-all` | No body | Owner-scoped notification update |
 | `PATCH /notifications/:id/read` | `ParseCuidPipe` route param | Owner-scoped notification update |
 | `POST /admin/categories` | `CreateCategoryDto` | Explicit category create fields and admin audit actor |
