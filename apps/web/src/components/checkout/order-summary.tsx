@@ -45,7 +45,7 @@ export function OrderSummary({
       ))}
       <div className="mt-5 hidden lg:block">
         <DiscountField discount={discount} isLocked={isPaying} />
-        <TotalRows cart={cart} discount={discount.applied} quote={quote} />
+        <TotalRows cart={cart} discount={discount} quote={quote} />
       </div>
     </aside>
   );

@@ -18,6 +18,8 @@ export type CartDelivery = {
   country: string;
   stalls: (DeliveryQuote & { storeId: string; storeName: string })[];
   totalCents: number;
+  /** Without any discount. Null when orders to this country aren't taxed. */
+  tax: { basisPoints: number; cents: number } | null;
 };
 
 /**
