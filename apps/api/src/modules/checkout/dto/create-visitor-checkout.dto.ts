@@ -1,6 +1,7 @@
-import { Transform } from "class-transformer";
-import { IsEmail, IsString, MaxLength, MinLength } from "class-validator";
+import { Transform, Type } from "class-transformer";
+import { IsEmail, IsOptional, IsString, MaxLength, MinLength, ValidateNested } from "class-validator";
 import { AddressFieldsDto } from "../../users/dto/address-fields.dto";
+import { ExpectedPaymentDto } from "./expected-payment.dto";
 
 /** Everything we need from someone who pays without an account. */
 export class CreateVisitorCheckoutDto extends AddressFieldsDto {
@@ -14,4 +15,9 @@ export class CreateVisitorCheckoutDto extends AddressFieldsDto {
   @MinLength(2)
   @MaxLength(80)
   fullName!: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ExpectedPaymentDto)
+  expected?: ExpectedPaymentDto;
 }

@@ -8,6 +8,8 @@ const Stripe = require("stripe");
 
 const { CartService } = require("../apps/api/dist/modules/cart/cart.service");
 const { VisitorCartCleaner } = require("../apps/api/dist/modules/cart/visitor-cart-cleaner.service");
+const { addWorkingDays } = require("../apps/api/dist/modules/delivery/delivery");
+const { SellerDeliveryService } = require("../apps/api/dist/modules/delivery/seller-delivery.service");
 const { CheckoutService } = require("../apps/api/dist/modules/checkout/checkout.service");
 const { AdminOrdersService } = require("../apps/api/dist/modules/admin-orders/admin-orders.service");
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
@@ -693,6 +695,127 @@ test("a visitor's cart is kept for 60 days after its last change, and an account
   assert.notEqual(visitorKey, forgotten.visitorKey);
 });
 
+test("each stall charges once for delivery, and the order keeps what the buyer agreed to", async () => {
+  const mug = await createProduct({ priceCents: 2000, stock: 9 });
+  const vase = await createProduct({ priceCents: 4000, stock: 9 });
+  const free = await createProduct({ priceCents: 500, stock: 9 });
+  await setDelivery(mug, [{ ...toUnitedStates, freeFromCents: 5000 }, { ...toUnitedStates, place: "africa", priceCents: 100 }]);
+  await setDelivery(vase, [{ ...toUnitedStates, place: "everywhere-else", priceCents: 850 }]);
+  const buyer = await createBuyer([[mug, 2], [vase, 1], [free, 1]]);
+
+  const quote = await cart.getDelivery({ userId: buyer.id }, "United States");
+  assert.deepEqual(quote.stalls.map(({ priceCents, storeId }) => [storeId, priceCents]), [[mug.storeId, 600], [vase.storeId, 850], [free.storeId, 0]]);
+  assert.deepEqual([quote.country, quote.totalCents], ["United States", 1450]);
+
+  const session = await startCheckout(buyer);
+  assert.equal(session.amountCents, 8500 + 1450);
+  const { line_items } = stripe.sessions.get(session.sessionId);
+  assert.equal(line_items.reduce((total, { price_data, quantity }) => total + price_data.unit_amount * quantity, 0), session.amountCents);
+  assert.deepEqual(line_items.slice(3).map(({ price_data: { product_data, unit_amount } }) => [product_data.name, unit_amount]),
+    [["Delivery from Store", 600], ["Delivery from Store", 850]]);
+
+  // What a seller changes now is for the next buyer.
+  await setDelivery(mug, [{ ...toUnitedStates, priceCents: 9900 }]);
+  await payAndNotify(session);
+
+  const [order] = await ordersOf(buyer);
+  assert.deepEqual([order.subtotalCents, order.shippingCents, order.totalCents], [8500, 1450, 9950]);
+  const deliveries = await db.orderDelivery.findMany({ where: { orderId: order.id }, orderBy: { priceCents: "asc" } });
+  const { arrivesFrom, arrivesTo, sendBy } = quote.stalls[0];
+  assert.deepEqual(deliveries.map((delivery) => [delivery.storeId, delivery.priceCents]), [[mug.storeId, 600], [vase.storeId, 850]]);
+  assert.deepEqual([deliveries[0].sendBy, deliveries[0].arrivesFrom, deliveries[0].arrivesTo].map((day) => day.toISOString().slice(0, 10)), [sendBy, arrivesFrom, arrivesTo]);
+
+  const [toBuyer] = emails.filter(({ kind }) => kind === "order-confirmation");
+  assert.deepEqual([toBuyer.deliveryCents, toBuyer.totalCents, toBuyer.days.length], [1450, 9950, 2]);
+  assert.deepEqual(emails.filter(({ kind }) => kind === "seller-new-order").map(({ deliveryCents, totalCents }) => [deliveryCents, totalCents]).sort((a, b) => b[1] - a[1]),
+    [[850, 4850], [600, 4600], [0, 500]]);
+});
+
+test("delivery is free from the amount the seller chose, for a visitor too", async () => {
+  const mug = await createProduct({ priceCents: 2500, stock: 9 });
+  await setDelivery(mug, [{ ...toUnitedStates, freeFromCents: 5000 }]);
+
+  assert.equal((await startVisitorCheckout(await addAsVisitor([mug, 1]))).amountCents, 3100);
+  const visitor = await addAsVisitor([mug, 2]);
+  assert.equal((await cart.getDelivery(visitor, "US")).totalCents, 0);
+  const session = await startVisitorCheckout(visitor);
+  assert.equal(session.amountCents, 5000);
+  assert.equal(stripe.sessions.get(session.sessionId).line_items.length, 1);
+  await payAndNotify(session);
+  assert.equal((await visitorOrderFor(session)).shippingCents, 0);
+});
+
+test("nobody can pay for something that a stall doesn't deliver to their country", async () => {
+  const mug = await createProduct({ stock: 3 });
+  await setDelivery(mug, [{ ...toUnitedStates, place: "ET" }]);
+  const buyer = await createBuyer([[mug, 1]]);
+
+  assert.equal((await cart.getDelivery({ userId: buyer.id }, "US")).stalls[0].delivers, false);
+  await assert.rejects(startCheckout(buyer), { status: 409, message: /Store doesn’t deliver to United States/ });
+  assert.equal(await stockOf(mug), 3);
+  assert.equal(stripe.sessions.size, 0);
+
+  // Addresses saved before there was a list of countries can hold anything.
+  await db.address.update({ where: { id: buyer.addressId }, data: { country: "Somewhere" } });
+  await assert.rejects(startCheckout(buyer), { status: 409 });
+  await db.address.update({ where: { id: buyer.addressId }, data: { country: "Ethiopia" } });
+  assert.equal((await startCheckout(buyer)).amountCents, 1250 + 600);
+});
+
+test("a payment that was open before its stall charged for delivery still becomes an order", async () => {
+  const mug = await createProduct({ stock: 3 });
+  const buyer = await createBuyer([[mug, 1]]);
+  const session = await startCheckout(buyer);
+  const { checkoutSnapshot: { deliveries, ...older }, id } = await paymentOf(session);
+  assert.deepEqual(deliveries, []);
+  await db.payment.update({ where: { id }, data: { checkoutSnapshot: older } });
+  await setDelivery(mug, [toUnitedStates]);
+
+  await payAndNotify(session);
+  const [order] = await ordersOf(buyer);
+  assert.deepEqual([order.shippingCents, order.totalCents], [0, 1250]);
+});
+
+test("nobody pays another total, or gets another date, than their page shows", async () => {
+  const mug = await createProduct({ priceCents: 2000, stock: 9 });
+  await setDelivery(mug, [toUnitedStates]);
+  const buyer = await createBuyer([[mug, 1]]);
+  const { stalls: [{ arrivesTo }] } = await cart.getDelivery({ userId: buyer.id }, "US");
+  const pay = (totalCents, ...arrivals) => checkout.createCheckoutSession(buyer.id, buyer.addressId, { totalCents, arrivals });
+
+  await assert.rejects(pay(2000, arrivesTo), { status: 409, message: /has just changed/ });
+  await assert.rejects(pay(2600, "2020-01-01"), { status: 409 });
+  await assert.rejects(pay(2600), { status: 409 });
+  assert.equal(stripe.sessions.size, 0);
+  assert.equal(await stockOf(mug), 9);
+  assert.equal((await pay(2600, arrivesTo)).amountCents, 2600);
+});
+
+test("a payment that takes days moves the delivery dates along, and not the price", async () => {
+  const mug = await createProduct({ stock: 3 });
+  await setDelivery(mug, [toUnitedStates]);
+  const buyer = await createBuyer([[mug, 1]]);
+  const session = await startCheckout(buyer);
+  const { checkoutSnapshot: { deliveries: [agreed] }, id } = await paymentOf(session);
+  await db.payment.update({ where: { id }, data: { createdAt: new Date(Date.now() - 14 * 86_400_000) } });
+
+  await payAndNotify(session);
+  const [order] = await ordersOf(buyer);
+  const delivery = await db.orderDelivery.findFirstOrThrow({ where: { orderId: order.id } });
+  assert.equal(delivery.priceCents, 600);
+  // Two weeks are ten working days.
+  assert.deepEqual([delivery.sendBy, delivery.arrivesFrom, delivery.arrivesTo], [agreed.sendBy, agreed.arrivesFrom, agreed.arrivesTo].map((day) => addWorkingDays(new Date(day), 10)));
+});
+
+test("two saves of delivery prices at once leave one whole list", async () => {
+  const mug = await createProduct({ stock: 1 });
+  const lists = ["ET", "US"].map((place) => ["europe", "africa", place].map((each) => ({ ...toUnitedStates, place: each })));
+
+  await Promise.all(lists.map((rates) => setDelivery(mug, rates)));
+  const saved = (await db.deliveryRate.findMany({ where: { storeId: mug.storeId } })).map(({ place }) => place).sort();
+  assert.ok(lists.some((rates) => rates.map(({ place }) => place).sort().join() === saved.join()), saved.join());
+});
+
 function createStripe() {
   const sessions = new Map();
   const refunded = [];
@@ -709,7 +832,7 @@ function createStripe() {
       sessions: {
         async create(params) {
           const id = "cs_test_" + randomUUID();
-          sessions.set(id, { id, status: "open", payment_status: "unpaid", payment_intent: null,
+          sessions.set(id, { id, status: "open", payment_status: "unpaid", payment_intent: null, line_items: params.line_items,
             client_reference_id: params.client_reference_id, metadata: params.metadata, url: "https://stripe.example.test/" + id });
           return { ...sessions.get(id) };
         },
@@ -801,6 +924,14 @@ function notify(type, sessionId, id = "evt_" + randomUUID()) {
 function payAndNotify(session) {
   stripe.pay(session.sessionId);
   return notify("checkout.session.completed", session.sessionId);
+}
+
+const toUnitedStates = { place: "US", priceCents: 600, freeFromCents: null, minDays: 2, maxDays: 4 };
+
+/** Saves them the way the stall's seller does. */
+async function setDelivery({ storeId }, rates) {
+  const { sellerProfile } = await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } });
+  await new SellerDeliveryService(prisma).replace(sellerProfile.userId, { dispatchDays: 1, rates });
 }
 
 const makeOverdue = (session) =>

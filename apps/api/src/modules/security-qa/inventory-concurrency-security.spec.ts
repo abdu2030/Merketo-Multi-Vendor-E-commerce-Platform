@@ -189,7 +189,8 @@ function createCheckoutTx(state: {
         currency: "USD",
         checkoutSnapshot: null,
         holdStatus: null,
-        refundReason: null
+        refundReason: null,
+        createdAt: new Date()
       })),
       findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "payment", checkoutSnapshot: null }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -270,7 +271,9 @@ function buildOrderEmailRecord() {
   return {
     id: "order_1",
     orderNumber: "ORD-STOCK",
+    shippingCents: 0,
     totalCents: 1000,
+    deliveries: [],
     buyer: { fullName: "Buyer One", email: "buyer@example.com" },
     items: [
       {

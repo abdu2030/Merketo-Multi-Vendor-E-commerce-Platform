@@ -97,10 +97,32 @@ export function addWorkingDays(from: Date, days: number) {
   return day;
 }
 
+/** How many working days started since then. `addWorkingDays` the other way around. */
+export function countWorkingDays(from: Date, to: Date) {
+  let count = 0;
+
+  while (addWorkingDays(from, count + 1) <= to) {
+    count += 1;
+  }
+
+  return count;
+}
+
 function isWeekend(day: Date) {
   return day.getUTCDay() === 0 || day.getUTCDay() === 6;
 }
 
 export function toDay(date: Date) {
   return date.toISOString().slice(0, 10);
+}
+
+/** "28 to 30 December" */
+export function describeDays(from: Date, to: Date) {
+  const show = (day: Date) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(day);
+
+  if (from.getTime() === to.getTime()) {
+    return show(to);
+  }
+
+  return `${from.getUTCMonth() === to.getUTCMonth() ? from.getUTCDate() : show(from)} to ${show(to)}`;
 }

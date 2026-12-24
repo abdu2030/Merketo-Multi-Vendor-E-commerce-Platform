@@ -1,4 +1,4 @@
-import { addWorkingDays, DeliveryTerms, quoteDelivery, quoteEachStall, toDay } from "./delivery";
+import { addWorkingDays, countWorkingDays, DeliveryTerms, quoteDelivery, quoteEachStall, toDay } from "./delivery";
 import { findCountry } from "./places";
 
 const thursday = new Date("2026-12-24T21:30:00Z");
@@ -35,6 +35,12 @@ describe("delivery prices", () => {
 
     expect(quoteDelivery(stall, ethiopia, 4999, thursday)).toMatchObject({ priceCents: 300, freeFromCents: 5000 });
     expect(quoteDelivery(stall, ethiopia, 5000, thursday)).toMatchObject({ priceCents: 0, freeFromCents: 5000 });
+  });
+
+  it("counts the working days between two moments", () => {
+    const later = (text: string) => countWorkingDays(thursday, new Date(text));
+
+    expect([later("2026-12-24T23:59:00Z"), later("2026-12-25T00:01:00Z"), later("2026-12-27T12:00:00Z"), later("2026-12-28T00:00:00Z")]).toEqual([0, 1, 1, 2]);
   });
 
   it("counts working days only", () => {
