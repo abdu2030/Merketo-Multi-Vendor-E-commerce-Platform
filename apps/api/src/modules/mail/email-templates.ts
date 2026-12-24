@@ -381,6 +381,7 @@ export function renderSellerOrderRefundEmail(input: RefundNews & { recipientName
 
 export function renderSellerOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "seller-order-return" }> & { returnsUrl: string }): EmailTemplate {
   const name = input.recipientName.trim() || "there";
+  const decided = { subject: `We decided about a return: order ${input.orderNumber}`, heading: "We decided about a return" };
   const { heading, next, subject, what } = {
     ASKED: {
       subject: `Return for order ${input.orderNumber}`,
@@ -399,7 +400,18 @@ export function renderSellerOrderReturnEmail(input: Extract<QueuedEmailJob, { ki
       heading: "The buyer is keeping it",
       what: "The buyer doesn’t want to return this any more:",
       next: ["You don’t have to do anything."]
-    }
+    },
+    ACCEPTED: {
+      ...decided,
+      what: "We looked at this return, and decided that the buyer can send this back to you:",
+      next: [
+        `Where they send it: ${input.answer}`,
+        input.stallPays ? "You pay the postage." : "The buyer pays the postage.",
+        "When you have it, give the buyer their money back."
+      ]
+    },
+    REFUSED: { ...decided, what: "We looked at this return, and decided that you don’t have to take this back:", next: [`What we told the buyer: ${input.answer}`] },
+    NO_MORE: { ...decided, what: "We looked at this return, and decided that you gave enough back for this:", next: [`What we told the buyer: ${input.answer}`] }
   }[input.news];
   const body = [what, ...input.items, ...next];
   const action = input.news === "ASKED" ? "Answer the buyer" : "See your returns";
@@ -423,9 +435,12 @@ export function renderOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "o
   const { answer, by, orderNumber, storeName } = input;
   const accepted = input.news === "ACCEPTED";
   const subject = accepted ? `Send it back: order ${orderNumber}` : `Your return for order ${orderNumber}`;
-  const what = accepted
-    ? by === "SELLER" ? `${storeName} takes this back:` : `We decided that you can send this back to ${storeName}:`
-    : by === "SELLER" ? `${storeName} doesn’t take this back:` : "We looked at your return, and you can’t give this back:";
+  const fromStall = by === "SELLER";
+  const what = {
+    ACCEPTED: fromStall ? `${storeName} takes this back:` : `We decided that you can send this back to ${storeName}:`,
+    REFUSED: fromStall ? `${storeName} doesn’t take this back:` : "We looked at your return, and you can’t give this back:",
+    NO_MORE: "We looked at your return, and you don’t get more money back for this:"
+  }[input.news];
   const body = [
     what,
     ...input.items,
@@ -435,7 +450,7 @@ export function renderOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "o
           input.stallPays ? `${storeName} pays the postage.` : "You pay the postage.",
           `Send it within ${SEND_DAYS} days, and then say so on your order, so that they expect it. You get ${formatMoney(input.amountCents, input.currency)} back when the stall has it.`
         ]
-      : [`Reason: ${answer}`, ...(by === "SELLER" ? ["If you don’t agree, you can ask us to look at it. The button for that is on your order."] : [])])
+      : [`Reason: ${answer}`, ...(fromStall ? ["If you don’t agree, you can ask us to look at it. The button for that is on your order."] : [])])
   ];
 
   return {
@@ -443,7 +458,7 @@ export function renderOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "o
     text: buildText(name, subject, body, "View order", input.orderUrl),
     html: emailLayout({
       preheader: what,
-      heading: accepted ? "You can send it back" : "You can’t return this",
+      heading: { ACCEPTED: "You can send it back", REFUSED: "You can’t return this", NO_MORE: "We looked at your return" }[input.news],
       greeting: `Hi ${name},`,
       body,
       actionLabel: "View order",

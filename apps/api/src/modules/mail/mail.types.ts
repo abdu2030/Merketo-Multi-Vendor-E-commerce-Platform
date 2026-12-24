@@ -106,18 +106,23 @@ export type QueuedEmailJob = EmailRecipient & (
     })
   | (ReturnNews & {
       kind: "seller-order-return";
-      news: "ASKED" | "SENT" | "WITHDRAWN";
+      /** The last three are what the marketplace decided. */
+      news: "ASKED" | "SENT" | "WITHDRAWN" | "ACCEPTED" | "REFUSED" | "NO_MORE";
       /** Why, in our words, and then in the buyer's. */
       why: string;
       note?: string;
       /** The courier and the tracking number, when the buyer gave them. */
       parcel?: string;
+      /** What the marketplace told the buyer, and who pays the postage. */
+      answer?: string;
+      stallPays?: boolean;
     })
   | (ReturnNews & {
       kind: "order-return";
       linkKey?: string;
       by: "SELLER" | "ADMIN";
-      news: "ACCEPTED" | "REFUSED";
+      /** NO_MORE: they got something back already, and that is all. */
+      news: "ACCEPTED" | "REFUSED" | "NO_MORE";
       /** Where to send it, or why not. */
       answer: string;
       stallPays: boolean;
