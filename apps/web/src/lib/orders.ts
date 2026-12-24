@@ -106,6 +106,14 @@ export function getVisitorOrder(linkKey: string) {
   return apiRequest<BuyerOrderDetail>(`/visitor-orders/${encodeURIComponent(linkKey)}`);
 }
 
+/** Emails someone without an account the links to their orders. The answer doesn't tell whether there are any. */
+export function sendOrderLinks(email: string) {
+  return apiRequest<{ accepted: boolean }>("/visitor-orders/links", {
+    method: "POST",
+    body: JSON.stringify({ email })
+  });
+}
+
 export function getBuyerOrder(accessToken: string, orderId: string) {
   return apiRequest<BuyerOrderDetail>(`/orders/${orderId}`, {
     token: accessToken,

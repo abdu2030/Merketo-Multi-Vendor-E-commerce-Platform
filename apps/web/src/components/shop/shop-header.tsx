@@ -71,7 +71,7 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
             <Link className="hover:underline" href="/dashboard/seller/apply">
               Open a stall
             </Link>
-            <Link className="hover:underline" href="/dashboard/orders">
+            <Link className="hover:underline" href={user ? "/dashboard/orders" : "/track"}>
               Track an order
             </Link>
           </div>
@@ -150,7 +150,7 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
           <ul className="mt-3 border-t border-line pt-3">
             <MenuLink href={account.href}>{account.label}</MenuLink>
             <MenuLink href="/saved">Saved</MenuLink>
-            {user ? <MenuLink href="/dashboard/orders">Orders</MenuLink> : null}
+            {user ? <MenuLink href="/dashboard/orders">Orders</MenuLink> : <MenuLink href="/track">Track an order</MenuLink>}
             <MenuLink href={user?.role === "SELLER" ? "/dashboard/seller" : "/dashboard/seller/apply"}>
               {user?.role === "SELLER" ? "Your stall" : "Open a stall"}
             </MenuLink>

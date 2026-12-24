@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { FormEvent, useState } from "react";
+import { FormEvent, ReactNode, useState } from "react";
 import { AccountCard, AccountError, AccountText } from "@/components/auth/account-card";
 import { Field } from "@/components/ui/field";
 import { ApiError } from "@/lib/api";
@@ -10,6 +10,11 @@ import { messageFrom } from "@/lib/format";
 /** Asks for an email address, then sends that address a link. */
 export function EmailLinkCard({
   buttonLabel,
+  foot = (
+    <Link className="link" href="/login">
+      Back to sign in
+    </Link>
+  ),
   notice,
   send,
   sentText,
@@ -17,8 +22,11 @@ export function EmailLinkCard({
   title,
 }: {
   buttonLabel: string;
+  /** Below the form, for someone who wanted something else. */
+  foot?: ReactNode;
   notice?: string;
   send: (email: string) => Promise<unknown>;
+  /** Follows “If you@example.com”. It must not tell whether we know the address. */
   sentText: string;
   text: string;
   title: string;
@@ -56,7 +64,8 @@ export function EmailLinkCard({
     return (
       <AccountCard title="Check your email">
         <AccountText>
-          If <strong className="break-words font-semibold">{sentTo}</strong> has an account{sentText}
+          If <strong className="break-words font-semibold">{sentTo}</strong>
+          {sentText}
         </AccountText>
         <AccountText>
           Nothing after a few minutes? Look in your spam folder, or{" "}
@@ -99,11 +108,7 @@ export function EmailLinkCard({
           {isSending ? "Sending..." : buttonLabel}
         </button>
       </form>
-      <p className="mt-6">
-        <Link className="link" href="/login">
-          Back to sign in
-        </Link>
-      </p>
+      <p className="mt-6">{foot}</p>
     </AccountCard>
   );
 }

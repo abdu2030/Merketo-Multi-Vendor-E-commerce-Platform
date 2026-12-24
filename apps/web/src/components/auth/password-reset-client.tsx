@@ -61,7 +61,7 @@ export function PasswordResetClient({ token }: { token: string }) {
         buttonLabel="Send reset link"
         notice={linkFailed ? "This link has expired or was already used." : undefined}
         send={requestPasswordReset}
-        sentText=", we’ve sent a link to choose a new password. It works once, for a short time."
+        sentText=" has an account, we’ve sent a link to choose a new password. It works once, for a short time."
         text="Enter your account email and we’ll send you a link to choose a new password."
         title="Reset your password"
       />
