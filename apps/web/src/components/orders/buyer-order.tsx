@@ -2,8 +2,8 @@
 
 import { ReactNode, useState } from "react";
 import { OrderItem, OrderView } from "@/components/orders/order-view";
+import { BuyerReturns } from "@/components/orders/buyer-returns";
 import { HOW_LONG_BANKS_TAKE } from "@/components/orders/refund-list";
-import { ReturnCard } from "@/components/orders/return-card";
 import { ReturnDialog } from "@/components/orders/return-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/states";
@@ -89,22 +89,7 @@ export function BuyerOrder({
             {news.text}
           </Notice>
         ) : null}
-        {order.returns.length ? (
-          <section aria-labelledby="returns" className="mt-7">
-            <h2 className="text-2xl" id="returns">
-              Returns
-            </h2>
-            <div className="mt-3 grid gap-5">
-              {order.returns.map((one) => (
-                <ReturnCard key={one.id} one={one} things={order.items} title={`We asked ${nameOf(one.storeId)} about your return`}>
-                  {one.answerBy ? (
-                    <p className="mt-3">They have until {formatDays(one.answerBy, one.answerBy)} to answer. After that, we look at it ourselves.</p>
-                  ) : null}
-                </ReturnCard>
-              ))}
-            </div>
-          </section>
-        ) : null}
+        <BuyerReturns access={access} onChange={change} order={order} />
       </OrderView>
       {cancelling ? <CancelDialog offer={cancelling} onCancel={cancel} onClose={() => setCancelling(null)} order={order} /> : null}
       {returning && offerToReturn ? (

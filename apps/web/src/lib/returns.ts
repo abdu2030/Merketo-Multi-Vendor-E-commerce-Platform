@@ -78,5 +78,8 @@ export function priceReturn(offer: Returnable, chosen: ReturnWish["items"], reas
   return { deliveryCents, amountCents: chosen.reduce((total, one) => total + price(one), deliveryCents) };
 }
 
+/** The buyer waits for an answer, for a parcel or for the money. */
+export const isOpen = ({ status }: OrderReturn) => status === "ASKED" || status === "ACCEPTED" || status === "SENT";
+
 export const askForReturn = (access: OrderAccess, wish: ReturnWish) => changeOrder(access, "returns", wish);
 export const addReturnPhoto = (access: OrderAccess, file: string) => changeOrder<ReturnPhoto>(access, "returns/photos", { file });

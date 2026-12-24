@@ -4,7 +4,7 @@ import { FormEvent, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
-import { messageFrom } from "@/lib/format";
+import { problemsFrom } from "@/lib/format";
 
 const SHORTEST_REASON = 5;
 
@@ -14,6 +14,7 @@ export function DecisionDialog({
   needsReason,
   onClose,
   onDecide,
+  reasonLabel = "Reason",
   text,
   title
 }: {
@@ -21,6 +22,7 @@ export function DecisionDialog({
   needsReason: boolean;
   onClose: () => void;
   onDecide: (reason?: string) => Promise<void>;
+  reasonLabel?: string;
   text: string;
   title: string;
 }) {
@@ -32,7 +34,7 @@ export function DecisionDialog({
     event.preventDefault();
 
     if (needsReason && reason.trim().length < SHORTEST_REASON) {
-      setError("Write a reason of at least 5 characters.");
+      setError("Write at least 5 characters.");
       return;
     }
 
@@ -42,7 +44,7 @@ export function DecisionDialog({
     try {
       await onDecide(reason.trim() || undefined);
     } catch (caught) {
-      setError(messageFrom(caught, "We couldn’t save your decision. Please try again."));
+      setError(problemsFrom(caught, "We couldn’t save your decision. Please try again."));
       setIsSaving(false);
     }
   }
@@ -52,7 +54,7 @@ export function DecisionDialog({
       <form className="mt-3 grid gap-5" onSubmit={handleSubmit}>
         <p>{text}</p>
         {needsReason ? (
-          <Field label="Reason">
+          <Field label={reasonLabel}>
             <textarea className="field" onChange={(event) => setReason(event.target.value)} rows={4} value={reason} />
           </Field>
         ) : null}
