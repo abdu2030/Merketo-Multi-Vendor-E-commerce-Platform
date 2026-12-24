@@ -49,6 +49,8 @@ export type AdminDashboardStats = {
       paymentCount: number;
     }>;
   };
+  /** Refunds that didn't get through, so that someone has to look at them. */
+  stuckRefunds: number;
   pendingApprovals: {
     sellerApplications: number;
     products: number;
