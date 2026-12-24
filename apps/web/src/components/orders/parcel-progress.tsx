@@ -3,7 +3,18 @@ import type { OrderStatus } from "@/lib/orders";
 
 const steps: OrderStatus[] = ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"];
 
-export function ParcelProgress({ paidAt, status, trackingNumber }: { paidAt: string; status: OrderStatus; trackingNumber: string | null }) {
+export function ParcelProgress({
+  expected,
+  paidAt,
+  status,
+  trackingNumber
+}: {
+  /** The days the stall promised, such as "28 to 30 December". */
+  expected: string | null;
+  paidAt: string;
+  status: OrderStatus;
+  trackingNumber: string | null;
+}) {
   const current = steps.indexOf(status);
 
   if (current < 0) {
@@ -30,6 +41,7 @@ export function ParcelProgress({ paidAt, status, trackingNumber }: { paidAt: str
             <div className={isDone ? "" : "text-muted"}>
               <p className={index === current ? "font-semibold" : ""}>{labels[index]}</p>
               {isDone && details[index] ? <p className="break-all text-sm text-muted">{details[index]}</p> : null}
+              {isLast && !isDone && expected ? <p className="text-sm">Expected {expected}</p> : null}
             </div>
           </li>
         );
