@@ -1,15 +1,16 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { OrderStatus } from "@prisma/client";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { OrderStatus, Prisma } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
+import { isClosed, lockOrder } from "../orders/order-status";
+import { formatOrderDetail, orderDetailSelect, OrderDetailRecord } from "../orders/orders.service";
 import { moveParcel, stepDatesSelect } from "../orders/parcel-steps";
 import { PrismaService } from "../prisma/prisma.service";
-import { returnStock } from "../products/product-stock";
+import { describeLeft, stuckRefund } from "../refunds/what-is-left";
+import { ListAdminOrdersQueryDto } from "./dto/list-admin-orders-query.dto";
 import { UpdateAdminOrderStatusDto } from "./dto/update-admin-order-status.dto";
 
-type AdminOrderFilters = {
-  status?: OrderStatus;
-};
+const ORDERS_ON_A_PAGE = 30;
 
 @Injectable()
 export class AdminOrdersService {
@@ -18,31 +19,42 @@ export class AdminOrdersService {
     private readonly auditLogs: AuditLogsService
   ) {}
 
-  async getAll(filters: AdminOrderFilters) {
-    const status = normalizeOptionalStatus(filters.status);
-    const orders = await this.prisma.order.findMany({
-      where: status ? { status } : undefined,
-      orderBy: { placedAt: "desc" },
-      select: adminOrderListSelect
-    });
+  async getAll({ page = 1, refunds, search, status }: ListAdminOrdersQueryDto) {
+    const text = { contains: search, mode: "insensitive" as const };
+    const where: Prisma.OrderWhereInput = {
+      status,
+      refunds: refunds ? { some: stuckRefund } : undefined,
+      OR: search ? [{ orderNumber: text }, { contactEmail: text }, { contactName: text }, { buyer: { OR: [{ email: text }, { fullName: text }] } }] : undefined
+    };
+    const [orders, total] = await Promise.all([
+      this.prisma.order.findMany({
+        where,
+        orderBy: [{ placedAt: "desc" }, { id: "asc" }],
+        skip: (page - 1) * ORDERS_ON_A_PAGE,
+        take: ORDERS_ON_A_PAGE,
+        select: adminOrderListSelect
+      }),
+      this.prisma.order.count({ where })
+    ]);
 
     return {
       orders: orders.map(formatAdminOrderListItem),
-      total: orders.length
+      total,
+      pages: Math.max(1, Math.ceil(total / ORDERS_ON_A_PAGE))
     };
   }
 
   async getOne(orderId: string) {
-    const order = await this.prisma.order.findUnique({
-      where: { id: orderId },
-      select: adminOrderDetailSelect
-    });
+    const [order, stuck] = await Promise.all([
+      this.prisma.order.findUnique({ where: { id: orderId }, select: adminOrderDetailSelect }),
+      this.prisma.refund.findMany({ where: { orderId, ...stuckRefund }, select: { id: true } })
+    ]);
 
     if (!order) {
       throw new NotFoundException("Order was not found.");
     }
 
-    return formatAdminOrderDetail(order);
+    return { ...formatAdminOrderDetail(order), stuckRefundIds: stuck.map(({ id }) => id) };
   }
 
   async updateStatus(orderId: string, adminUserId: string, dto: UpdateAdminOrderStatusDto) {
@@ -52,63 +64,40 @@ export class AdminOrdersService {
       throw new BadRequestException("Order status is required.");
     }
 
-    const order = await this.prisma.order.findUnique({
-      where: { id: orderId },
-      select: {
-        id: true,
-        orderNumber: true,
-        buyerId: true,
-        status: true,
-        items: {
-          select: {
-            id: true,
-            productId: true,
-            variantId: true,
-            quantity: true,
-            sellerFulfillmentStatus: true,
-            ...stepDatesSelect
-          }
-        }
-      }
-    });
-
-    if (!order) {
-      throw new NotFoundException("Order was not found.");
+    if (isClosed(nextStatus)) {
+      throw new BadRequestException("To cancel or refund an order, give the buyer their money back.");
     }
 
     const reason = dto.reason?.trim() || null;
 
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
-      if (nextStatus === OrderStatus.CANCELLED) {
-        for (const item of order.items) {
-          const cancellation = await tx.orderItem.updateMany({
-            where: {
-              id: item.id,
-              sellerFulfillmentStatus: { not: OrderStatus.CANCELLED }
-            },
-            data: { sellerFulfillmentStatus: OrderStatus.CANCELLED }
-          });
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        select: {
+          orderNumber: true,
+          buyerId: true,
+          status: true,
+          items: { select: { id: true, sellerFulfillmentStatus: true, ...stepDatesSelect } }
+        }
+      });
 
-          if (cancellation.count === 1) {
-            await returnStock(tx, [item]);
-            await tx.inventoryLog.create({
-              data: {
-                productId: item.productId,
-                variantId: item.variantId,
-                change: item.quantity,
-                reason: "ORDER_CANCELLED",
-                actorUserId: adminUserId
-              }
-            });
-          }
-        }
-      } else {
-        for (const item of order.items) {
-          await tx.orderItem.update({
-            where: { id: item.id },
-            data: { ...moveParcel(item.sellerFulfillmentStatus, nextStatus, item), sellerFulfillmentStatus: nextStatus }
-          });
-        }
+      if (!order) {
+        throw new NotFoundException("Order was not found.");
+      }
+
+      // What was cancelled is back on sale, and its money went back.
+      const open = order.items.filter((item) => !isClosed(item.sellerFulfillmentStatus));
+
+      if (!open.length) {
+        throw new ConflictException("Everything in this order was cancelled or refunded.");
+      }
+
+      for (const item of open) {
+        await tx.orderItem.update({
+          where: { id: item.id },
+          data: { ...moveParcel(item.sellerFulfillmentStatus, nextStatus, item), sellerFulfillmentStatus: nextStatus }
+        });
       }
 
       const updatedOrder = await tx.order.update({
@@ -178,47 +167,11 @@ const adminOrderListSelect = {
 
 const adminOrderDetailSelect = {
   ...adminOrderListSelect,
-  shippingAddress: true,
-  updatedAt: true,
-  items: {
-    orderBy: { createdAt: "asc" },
-    select: {
-      id: true,
-      productId: true,
-      productTitle: true,
-      optionLabel: true,
-      productImage: true,
-      unitPriceCents: true,
-      quantity: true,
-      totalCents: true,
-      sellerFulfillmentStatus: true,
-      trackingNumber: true,
-      product: {
-        select: {
-          id: true,
-          slug: true,
-          status: true
-        }
-      },
-      store: {
-        select: {
-          id: true,
-          name: true,
-          slug: true
-        }
-      }
-    }
-  },
+  ...orderDetailSelect,
   payment: {
     select: {
-      id: true,
-      provider: true,
-      providerRef: true,
-      amountCents: true,
-      currency: true,
-      status: true,
-      createdAt: true,
-      updatedAt: true
+      ...orderDetailSelect.payment.select,
+      providerRef: true
     }
   }
 } as const;
@@ -251,33 +204,8 @@ type AdminOrderListRecord = {
   } | null;
 };
 
-type AdminOrderDetailRecord = AdminOrderListRecord & {
-  shippingAddress: unknown;
-  updatedAt: Date;
-  items: Array<{
-    id: string;
-    productId: string;
-    productTitle: string;
-    optionLabel: string | null;
-    productImage: string | null;
-    unitPriceCents: number;
-    quantity: number;
-    totalCents: number;
-    sellerFulfillmentStatus: OrderStatus;
-    trackingNumber: string | null;
-    product: { id: string; slug: string; status: string };
-    store: { id: string; name: string; slug: string };
-  }>;
-  payment: {
-    id: string;
-    provider: string;
-    providerRef: string;
-    amountCents: number;
-    currency: string;
-    status: string;
-    createdAt: Date;
-    updatedAt: Date;
-  } | null;
+type AdminOrderDetailRecord = Omit<AdminOrderListRecord, "payment"> & Omit<OrderDetailRecord, "payment"> & {
+  payment: (NonNullable<OrderDetailRecord["payment"]> & { providerRef: string }) | null;
 };
 
 function formatAdminOrderListItem(order: AdminOrderListRecord) {
@@ -297,14 +225,16 @@ function formatAdminOrderListItem(order: AdminOrderListRecord) {
   };
 }
 
+/** What the buyer sees, and what only an administrator does. */
 function formatAdminOrderDetail(order: AdminOrderDetailRecord) {
+  const stores = new Map(order.items.map(({ store }) => [store.id, store]));
+
   return {
     ...formatAdminOrderListItem(order),
-    shippingAddress: order.shippingAddress,
-    updatedAt: order.updatedAt,
-    items: order.items,
-    itemCount: order.items.length,
-    payment: order.payment
+    ...formatOrderDetail(order),
+    payment: order.payment,
+    /** Each stall's part of the order, and what the buyer still can get back from it. */
+    parts: [...stores.values()].map((store) => ({ store, left: describeLeft(order, store.id) }))
   };
 }
 

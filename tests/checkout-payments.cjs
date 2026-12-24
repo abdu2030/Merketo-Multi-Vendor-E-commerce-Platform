@@ -1300,6 +1300,24 @@ test("a seller sees what went back at their own stall, and can't put it in the o
   assert.equal((await ordersOf(buyer))[0].status, "DELIVERED");
 });
 
+test("an administrator only moves what is still on in an order", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const other = await createProduct({ priceCents: 9000, stock: 5 });
+  const buyer = await createBuyer([[product, 1], [other, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [order] = await ordersOf(buyer);
+  const adminOrders = new AdminOrdersService(prisma, { create: async () => {} });
+  const cancel = (thing, amountCents) => giveBack(thing, order.id, { items: [{ itemId: orderItem(order, thing).id, amountCents, status: "PAID" }], leftCents: amountCents });
+  for (const status of ["CANCELLED", "REFUNDED"]) await assert.rejects(adminOrders.updateStatus(order.id, buyer.id, { status }), { status: 400 });
+  await cancel(product, 2000);
+  await adminOrders.updateStatus(order.id, buyer.id, { status: "PROCESSING" });
+  const [after] = await ordersOf(buyer);
+  assert.deepEqual([orderItem(after, product).sellerFulfillmentStatus, orderItem(after, other).sellerFulfillmentStatus], ["CANCELLED", "PROCESSING"]);
+  await adminOrders.updateStatus(order.id, buyer.id, { status: "PAID" });
+  await cancel(other, 9000);
+  await assert.rejects(adminOrders.updateStatus(order.id, buyer.id, { status: "DELIVERED" }), { status: 409 });
+});
+
 test("money that Stripe can't take yet stays owed, and is sent once", async () => {
   const product = await createProduct({ priceCents: 2000, stock: 5 });
   const buyer = await createBuyer([[product, 1]]);
@@ -1377,6 +1395,8 @@ test("an administrator settles a refund that the bank refused", async () => {
 
   await refuseLast(stripe);
   assert.deepEqual([(await refundsFor(id))[0].status], ["FAILED"]);
+  // The buyer is still owed it, so nobody can give it a second time.
+  assert.equal((await new AdminOrdersService(prisma, {}).getOne(id)).parts[0].left.totalCents, 0);
 
   await settle(refund.id, "AGAIN");
   assert.deepEqual([(await refundsFor(id))[0].status, stripe.sent.length], ["SENT", 2]);
@@ -1385,6 +1405,43 @@ test("an administrator settles a refund that the bank refused", async () => {
   await settle(refund.id, "ANOTHER_WAY");
   await assert.rejects(settle(refund.id, "AGAIN"), { status: 409 });
   assert.deepEqual([(await refundsFor(id))[0].status, stripe.sent.length], ["SENT", 2]);
+});
+
+test("an administrator settles a refund that Stripe keeps saying no to, but never during a try", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const buyer = await createBuyer([[product, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [{ id }] = await ordersOf(buyer);
+  const admin = await createAdmin();
+  const adminOrders = new AdminOrdersService(prisma, {});
+  stripe.refundsDown = true;
+  emails.length = 0;
+  const { send } = refundSender;
+  // Everyone hears about it before Stripe is asked, which can take a while.
+  refundSender.send = async (refundId) => { assert.deepEqual(emails.map(({ kind }) => kind), ["order-refund", "seller-order-refund"]); await send.call(refundSender, refundId); };
+  await refunds.cancel({ id, buyerId: buyer.id }, { storeId: product.storeId, amountCents: 2000 });
+  delete refundSender.send;
+  assert.equal((await ordersOf(buyer))[0].status, "CANCELLED");
+
+  const [refund] = await refundsFor(id);
+  const settle = (how) => refunds.settle(id, refund.id, admin.id, how);
+  await makeDue(id);
+  // Once is nothing special.
+  await assert.rejects(settle("ANOTHER_WAY"), { status: 409 });
+  assert.deepEqual((await adminOrders.getOne(id)).stuckRefundIds, []);
+  for (let tries = 1; tries < 3; tries++) {
+    await makeDue(id);
+    await refundSender.sendOwed();
+  }
+  assert.deepEqual([(await refundsFor(id))[0].attempts, (await adminOrders.getOne(id)).stuckRefundIds], [3, [refund.id]]);
+  await assert.rejects(settle("ANOTHER_WAY"), { status: 409, message: /still trying/ });
+  await makeDue(id);
+  await settle("ANOTHER_WAY");
+
+  // The buyer has it, so it is never sent any more.
+  stripe.refundsDown = false;
+  await refundSender.sendOwed();
+  assert.deepEqual([(await refundsFor(id))[0].status, stripe.sent.length], ["SENT", 0]);
 });
 
 test("a visitor cancels with the link from their email", async () => {
