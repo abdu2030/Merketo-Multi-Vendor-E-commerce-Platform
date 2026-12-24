@@ -48,6 +48,18 @@ describe("DTO validation and mass-assignment protection", () => {
     }
   });
 
+  it("says what is wrong with an address in one plain sentence for each field", async () => {
+    const typed = { email: "visitor@example.com", fullName: "Vera Visitor", line1: " Test Street 1 ", line2: " ", city: "Addis Ababa", country: "ET" };
+    const problemsWith = (changed: object) => validate(CreateVisitorCheckoutDto, { ...typed, ...changed }).catch((error) => error.getResponse().errors);
+
+    await expect(problemsWith({})).resolves.toMatchObject({ line1: "Test Street 1", line2: undefined, country: "Ethiopia" });
+    await expect(problemsWith({ line1: "    ", city: undefined, country: "" })).resolves.toEqual([
+      { field: "line1", messages: ["Enter your address, in 5 to 120 characters."] },
+      { field: "city", messages: ["Enter your city, in 2 to 80 characters."] },
+      { field: "country", messages: ["Choose a country from the list."] }
+    ]);
+  });
+
   it("rejects malformed UUID/CUID route identifiers", () => {
     const parseCuidPipe = new ParseCuidPipe();
 

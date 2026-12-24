@@ -1,34 +1,24 @@
-import { IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import { IsOptionalText, IsText } from "../../../common/validation/is-text.decorator";
 import { IsCountry } from "../../delivery/dto/is-country.decorator";
 
 /** Where to deliver. An address saved in an account has a name of its own as well. */
 export class AddressFieldsDto {
-  @IsString()
-  @MinLength(5)
-  @MaxLength(120)
+  @IsText(5, 120, "Enter your address, in 5 to 120 characters.")
   line1!: string;
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(120)
+  @IsOptionalText(120, "Use 120 characters or fewer here.")
   line2?: string;
 
-  @IsString()
-  @MinLength(2)
-  @MaxLength(80)
+  @IsText(2, 80, "Enter your city, in 2 to 80 characters.")
   city!: string;
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
+  @IsOptionalText(80, "Use 80 characters or fewer here.")
   state?: string;
 
   /** Stalls set their delivery prices by country, so it has to be one we know. */
   @IsCountry("name")
   country!: string;
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(20)
+  @IsOptionalText(20, "Use 20 characters or fewer here.")
   postalCode?: string;
 }
