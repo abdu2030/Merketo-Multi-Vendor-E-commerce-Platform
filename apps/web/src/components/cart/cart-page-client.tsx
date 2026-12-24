@@ -233,7 +233,7 @@ function CartPage() {
               Check out, {total}
             </button>
           </div>
-          <p className="mt-4 text-sm text-muted">Each stall sends its own parcel. You pay once, on Stripe’s secure page.</p>
+          <p className="mt-4 text-sm text-muted">Each stall sends its own parcel. You pay once, on Stripe’s secure page. You can add a discount code when you check out.</p>
           {accessToken ? null : (
             <p className="mt-3 text-sm text-muted">
               You don’t need an account to buy. If you have one,{" "}

@@ -1,12 +1,24 @@
+import { DiscountField } from "@/components/checkout/discount-field";
 import { TotalRows } from "@/components/checkout/total-rows";
 import type { useCartDelivery } from "@/components/checkout/use-cart-delivery";
+import type { useDiscount } from "@/components/checkout/use-discount";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
 import { groupByStore } from "@/lib/by-store";
 import type { CartSummary } from "@/lib/cart";
 import { formatMoney } from "@/lib/format";
 
-export function OrderSummary({ cart, quote }: { cart: CartSummary; quote: ReturnType<typeof useCartDelivery> }) {
+export function OrderSummary({
+  cart,
+  discount,
+  isPaying,
+  quote
+}: {
+  cart: CartSummary;
+  discount: ReturnType<typeof useDiscount>;
+  isPaying: boolean;
+  quote: ReturnType<typeof useCartDelivery>;
+}) {
   const stalls = groupByStore(cart.items, (item) => item.product.store);
 
   return (
@@ -32,7 +44,8 @@ export function OrderSummary({ cart, quote }: { cart: CartSummary; quote: Return
         </section>
       ))}
       <div className="mt-5 hidden lg:block">
-        <TotalRows cart={cart} quote={quote} />
+        <DiscountField discount={discount} isLocked={isPaying} />
+        <TotalRows cart={cart} discount={discount.applied} quote={quote} />
       </div>
     </aside>
   );

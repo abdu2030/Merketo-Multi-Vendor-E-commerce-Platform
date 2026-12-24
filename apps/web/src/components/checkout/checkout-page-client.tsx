@@ -9,9 +9,11 @@ import { CheckoutSection } from "@/components/checkout/checkout-section";
 import { DeliverySection } from "@/components/checkout/delivery-section";
 import { AddressFields, DetailInput, PhoneInput } from "@/components/checkout/detail-fields";
 import { DetailName, DetailsForm, emptyDetails, findProblems, isRight, Problems, readProblems, toAddressInput } from "@/components/checkout/details";
+import { DiscountField } from "@/components/checkout/discount-field";
 import { OrderSummary } from "@/components/checkout/order-summary";
 import { TotalRows, totalWith } from "@/components/checkout/total-rows";
 import { useCartDelivery } from "@/components/checkout/use-cart-delivery";
+import { useDiscount } from "@/components/checkout/use-discount";
 import { useDeliverTo } from "@/components/shop/deliver-to";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { SimpleFrame } from "@/components/shop/simple-frame";
@@ -34,6 +36,7 @@ export function CheckoutPageClient() {
 function CheckoutPage() {
   const { accessToken, hasSessionEnded, isLoading: authLoading, isSessionUnknown, user } = useAuth();
   const formRef = useRef<HTMLFormElement>(null);
+  const payButtonRef = useRef<HTMLButtonElement>(null);
   const [cart, setCart] = useState<CartSummary | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   /** Empty while someone types an address that isn't saved yet. */
@@ -47,11 +50,13 @@ function CheckoutPage() {
   const [error, setError] = useState("");
   const [payError, setPayError] = useState("");
   const [hasComeBack, setHasComeBack] = useState(false);
+  const [mustLookAgain, setMustLookAgain] = useState(false);
   const usualCountry = useDeliverTo();
   const details = { ...typed, country: typed.country || (usualCountry ?? "") };
   const selectedAddress = addresses.find(({ id }) => id === selectedAddressId);
   const country = selectedAddress?.country ?? details.country;
   const quote = useCartDelivery(accessToken, cart, country);
+  const discount = useDiscount(accessToken, cart, country || null);
 
   const loadCheckout = useCallback(async () => {
     setIsLoading(true);
@@ -104,6 +109,13 @@ function CheckoutPage() {
     return () => window.removeEventListener("pageshow", wake);
   }, []);
 
+  useEffect(() => {
+    // The button couldn't be pressed while we looked, and the keyboard lost its place on it.
+    if (mustLookAgain && !discount.isChecking && document.activeElement === document.body) {
+      payButtonRef.current?.focus();
+    }
+  }, [discount.isChecking, mustLookAgain]);
+
   const handleSelectAddress = (addressId: string) => {
     setSelectedAddressId(addressId);
     setProblems({});
@@ -129,6 +141,7 @@ function CheckoutPage() {
     cart?.items.length &&
       !cart.totals.invalidItemCount &&
       !cart.totals.hasStockIssues &&
+      !discount.isChecking &&
       // Without a country there is no price yet, and pressing the button says that the country is missing.
       (!country || (quote.delivery && !quote.isChecking && quote.delivery.stalls.every(({ delivers }) => delivers)))
   );
@@ -137,6 +150,14 @@ function CheckoutPage() {
     event.preventDefault();
 
     if (!canPay || isPaying) {
+      return;
+    }
+
+    setMustLookAgain(discount.isUntried);
+
+    // Someone who typed a code and forgot to press Apply still wants it.
+    if (discount.isUntried) {
+      discount.apply();
       return;
     }
 
@@ -150,7 +171,13 @@ function CheckoutPage() {
     }
 
     const { stalls, totalCents } = quote.delivery;
-    const expected = { totalCents: cart.totals.subtotalCents + totalCents, arrivals: stalls.flatMap(({ arrivesTo }) => arrivesTo ?? []) };
+    const terms = {
+      discountCode: discount.applied?.code,
+      expected: {
+        totalCents: cart.totals.subtotalCents + totalCents - (discount.applied?.cents ?? 0),
+        arrivals: stalls.flatMap(({ arrivesTo }) => arrivesTo ?? [])
+      }
+    };
 
     setIsPaying(true);
     setProblems({});
@@ -164,8 +191,8 @@ function CheckoutPage() {
       }
 
       const { url } = accessToken
-        ? await createCheckoutSession(accessToken, selectedAddress?.id ?? (await saveTypedAddress(accessToken)), expected)
-        : await createVisitorCheckoutSession({ ...toAddressInput(details), email: details.email.trim(), expected, fullName: details.fullName });
+        ? await createCheckoutSession(accessToken, selectedAddress?.id ?? (await saveTypedAddress(accessToken)), terms)
+        : await createVisitorCheckoutSession({ ...toAddressInput(details), ...terms, email: details.email.trim(), fullName: details.fullName });
 
       if (!url) {
         throw new Error("We couldn’t open the payment page. Please try again.");
@@ -340,7 +367,8 @@ function CheckoutPage() {
                 <p className="mt-3">You’ll enter your card on Stripe’s secure page, then come straight back here.</p>
                 {/* On a wide screen, the order beside the form has the same rows. */}
                 <div className="mt-5 lg:hidden">
-                  <TotalRows cart={cart} quote={quote} />
+                  <DiscountField discount={discount} />
+                  <TotalRows cart={cart} discount={discount.applied} quote={quote} />
                 </div>
                 {cart.totals.invalidItemCount || cart.totals.hasStockIssues ? (
                   <Notice className="mt-5">
@@ -351,8 +379,13 @@ function CheckoutPage() {
                   </Notice>
                 ) : null}
                 {payError ? <Notice className="mt-5">{payError}</Notice> : null}
-                <button className="btn mt-5 h-[60px] w-full text-lg" disabled={!canPay} type="submit">
-                  {isPaying ? "Opening the payment page..." : `Continue to Stripe, ${totalWith(cart, quote)}`}
+                {mustLookAgain && !discount.isChecking ? (
+                  <Notice className="mt-5" tone="good">
+                    We’ve looked up your discount code first. Check the total, then press the button again.
+                  </Notice>
+                ) : null}
+                <button className="btn mt-5 h-[60px] w-full text-lg" disabled={!canPay} ref={payButtonRef} type="submit">
+                  {isPaying ? "Opening the payment page..." : `Continue to Stripe, ${totalWith(cart, quote, discount.applied)}`}
                 </button>
                 <p className="mt-3 text-sm text-muted">We hold your items for 30 minutes while you pay.</p>
               </CheckoutSection>
@@ -360,7 +393,7 @@ function CheckoutPage() {
           </form>
         </div>
 
-        <OrderSummary cart={cart} quote={quote} />
+        <OrderSummary cart={cart} discount={discount} isPaying={isPaying} quote={quote} />
       </div>
     </CheckoutFrame>
   );
