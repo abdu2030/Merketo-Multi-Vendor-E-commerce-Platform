@@ -3,6 +3,7 @@
 import Link from "@/components/ui/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { DueDay } from "@/components/sellers/due-day";
 import { SalesByDay } from "@/components/sellers/sales-by-day";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { Photo } from "@/components/ui/photo";
@@ -85,9 +86,13 @@ export function SellerToday() {
                   {item.order.orderNumber}, {item.buyer.fullName}
                 </p>
               </div>
-              <p className="col-start-2 text-sm font-semibold sm:col-start-auto">
-                {item.sellerFulfillmentStatus === "PROCESSING" ? "Being packed" : `Paid ${formatDate(item.order.placedAt)}`}
-              </p>
+              {item.delivery ? (
+                <DueDay className="col-start-2 text-sm font-semibold sm:col-start-auto" item={item} />
+              ) : (
+                <p className="col-start-2 text-sm font-semibold sm:col-start-auto">
+                  {item.sellerFulfillmentStatus === "PROCESSING" ? "Being packed" : `Paid ${formatDate(item.order.placedAt)}`}
+                </p>
+              )}
               <Link aria-label={`Send ${item.productTitle}`} className="btn btn-outline btn-small col-start-2 w-fit sm:col-start-auto sm:w-full" href="/dashboard/seller/orders">
                 Send
               </Link>
