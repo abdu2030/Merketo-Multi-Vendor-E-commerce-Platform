@@ -1,10 +1,15 @@
 import { Module } from "@nestjs/common";
+import { AuditLogsModule } from "../audit-logs/audit-logs.module";
 import { PrismaModule } from "../prisma/prisma.module";
 import { RefundSender } from "./refund-sender.service";
 import { RefundSweeper } from "./refund-sweeper.service";
+import { SellerRefundsController } from "./refunds.controller";
+import { RefundsService } from "./refunds.service";
 
 @Module({
-  imports: [PrismaModule],
-  providers: [RefundSender, RefundSweeper]
+  imports: [AuditLogsModule, PrismaModule],
+  controllers: [SellerRefundsController],
+  providers: [RefundSender, RefundSweeper, RefundsService],
+  exports: [RefundsService]
 })
 export class RefundsModule {}

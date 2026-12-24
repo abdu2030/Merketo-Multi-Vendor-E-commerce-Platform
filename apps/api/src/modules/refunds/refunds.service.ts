@@ -1,0 +1,236 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { OrderStatus, PaymentStatus, Prisma, RefundDecider, SellerStatus } from "@prisma/client";
+import { AuditLogsService } from "../audit-logs/audit-logs.service";
+import { EmailQueueService } from "../jobs/email-queue.service";
+import { buyerOf, contactSelect } from "../orders/order-buyer";
+import { closedStatus, isClosed, lockOrder, statusOfOrder } from "../orders/order-status";
+import { hasLeftStall } from "../orders/parcel-steps";
+import { PrismaService } from "../prisma/prisma.service";
+import { nameWithOption } from "../products/product-options";
+import { returnStock } from "../products/product-stock";
+import { RefundSender } from "./refund-sender.service";
+import { leftWithStall, refundableSelect } from "./what-is-left";
+
+/** One stall's part of an order, and who decides about it. A buyer without an account has no id. */
+type Decision = { orderId: string; storeId: string; actorUserId: string | null };
+type Choice = { items: { itemId: string; amountCents: number }[]; deliveryCents: number };
+/** With what their page showed, because all of it can change while they write a reason. */
+type ChosenByStaff = { items: (Choice["items"][number] & { status: OrderStatus })[]; deliveryCents: number; leftCents: number; reason: string };
+
+const CHANGED = "This order has just changed. Look at it again before you decide.";
+
+@Injectable()
+export class RefundsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogs: AuditLogsService,
+    private readonly emailQueue: EmailQueueService,
+    private readonly sender: RefundSender
+  ) {}
+
+  async giveBackAsSeller(userId: string, orderId: string, choice: ChosenByStaff) {
+    const store = await this.prisma.store.findFirst({
+      where: { status: SellerStatus.APPROVED, sellerProfile: { userId, status: SellerStatus.APPROVED } },
+      select: { id: true }
+    });
+
+    if (!store) {
+      throw new ForbiddenException("Seller store must be approved before giving money back.");
+    }
+
+    await this.giveBack("SELLER", { orderId, storeId: store.id, actorUserId: userId }, choice);
+  }
+
+  /** A seller or an administrator gives back all or part of what the buyer paid one stall. */
+  async giveBack(by: "SELLER" | "ADMIN", decision: Decision, { leftCents, reason, ...choice }: ChosenByStaff) {
+    await this.decide(by, decision, reason, (order) => {
+      const left = leftWithStall(order, decision.storeId);
+
+      const hasMoved = choice.items.some(({ itemId, status }) => left.items.some((item) => item.id === itemId && item.status !== status));
+
+      // Someone who presses twice, or decides together with someone else, must not give the same money back twice.
+      if (left.leftCents !== leftCents || hasMoved) {
+        throw new ConflictException(CHANGED);
+      }
+
+      return choice;
+    });
+  }
+
+  private async decide(by: RefundDecider, { actorUserId, orderId, storeId }: Decision, reason: string | null, choose: (order: Order) => Choice) {
+    const { cancelled, order, refund } = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUnique({ where: { id: orderId }, select: orderSelect });
+      const theirs = order?.items.filter((item) => item.storeId === storeId) ?? [];
+
+      if (!order || !theirs.length) {
+        throw new NotFoundException("Order was not found.");
+      }
+
+      const { payment } = order;
+
+      if (!payment || (payment.status !== PaymentStatus.PAID && payment.status !== PaymentStatus.REFUNDED)) {
+        throw new ConflictException("Nobody has paid for this order, so there is nothing to give back.");
+      }
+
+      const { deliveryCents, items } = choose(order);
+      const amountCents = this.check(order, storeId, { deliveryCents, items });
+      const finished = this.findFinished(order, storeId, items);
+
+      if (!amountCents && !finished.length) {
+        throw new BadRequestException("Choose what to give back.");
+      }
+
+      const paymentLeftCents = payment.amountCents - order.refunds.reduce((total, one) => total + one.amountCents, 0) - amountCents;
+
+      if (paymentLeftCents < 0) {
+        throw new ConflictException("That is more than the buyer paid for this order.");
+      }
+
+      const after = order.items.map((item) => (finished.includes(item) ? { ...item, sellerFulfillmentStatus: closedStatus(item.sellerFulfillmentStatus) } : item));
+      const sendsNothing = after.every((item) => item.storeId !== storeId || item.sellerFulfillmentStatus === OrderStatus.CANCELLED);
+
+      if (sendsNothing && leftWithStall(order, storeId).deliveryLeftCents > deliveryCents) {
+        throw new BadRequestException("Nothing of this order will be sent now, so give the delivery money back too.");
+      }
+
+      const cancelled = await this.close(tx, finished, actorUserId);
+      const lines = [...items.map(({ amountCents, itemId }) => ({ orderItemId: itemId, amountCents })), { orderItemId: null, amountCents: deliveryCents }];
+      const refund = amountCents
+        ? await tx.refund.create({
+            data: { orderId, storeId, decidedBy: by, actorUserId, reason, amountCents, lines: { create: lines.filter((line) => line.amountCents > 0) } },
+            select: { id: true, amountCents: true }
+          })
+        : null;
+
+      await tx.order.update({ where: { id: orderId }, data: { status: statusOfOrder(after.map(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus)) } });
+
+      if (!paymentLeftCents) {
+        await tx.payment.update({ where: { orderId }, data: { status: PaymentStatus.REFUNDED } });
+      }
+
+      await this.auditLogs.create({
+        actorUserId,
+        action: `ORDER_REFUND_BY_${by}`,
+        entity: "Order",
+        entityId: orderId,
+        metadata: { orderNumber: order.orderNumber, storeId, refundId: refund?.id ?? null, amountCents, reason, items, deliveryCents, closedItemIds: finished.map(({ id }) => id) }
+      }, tx);
+
+      return { cancelled, order, refund };
+    });
+
+    // First, because the seller must not send it any more, and Stripe can take a while.
+    await this.tellEveryone(by, order, storeId, { cancelled, reason, refund });
+
+    if (refund) {
+      await this.sender.send(refund.id);
+    }
+  }
+
+  /** The total, if every part of it is really there to give back. */
+  private check(order: Order, storeId: string, { deliveryCents, items }: Choice) {
+    const left = leftWithStall(order, storeId);
+
+    if (new Set(items.map(({ itemId }) => itemId)).size !== items.length) {
+      throw new BadRequestException("Choose each thing once.");
+    }
+
+    for (const { amountCents, itemId } of items) {
+      const item = left.items.find(({ id }) => id === itemId);
+
+      if (!item) {
+        throw new NotFoundException("Order item was not found.");
+      }
+
+      if (amountCents > item.leftCents) {
+        throw new ConflictException("That is more than the buyer paid for it.");
+      }
+
+      // Only something that is still at the stall can be cancelled without any money.
+      if (!amountCents && (item.leftCents || hasLeftStall(item.status) || isClosed(item.status))) {
+        throw new BadRequestException("Enter how much to give back.");
+      }
+    }
+
+    if (deliveryCents > left.deliveryLeftCents) {
+      throw new ConflictException("That is more than the buyer paid for delivery.");
+    }
+
+    return items.reduce((total, { amountCents }) => total + amountCents, deliveryCents);
+  }
+
+  /** The things that the buyer no longer pays anything for. */
+  private findFinished(order: Order, storeId: string, items: Choice["items"]) {
+    const left = leftWithStall(order, storeId).items;
+
+    return order.items.filter(({ id, sellerFulfillmentStatus }) => {
+      const chosen = items.find(({ itemId }) => itemId === id);
+
+      return chosen && !isClosed(sellerFulfillmentStatus) && left.find((item) => item.id === id)?.leftCents === chosen.amountCents;
+    });
+  }
+
+  /** Puts what was never sent back on sale. What was sent is still with the buyer. */
+  private async close(tx: Prisma.TransactionClient, items: Order["items"], actorUserId: string | null) {
+    for (const { id, sellerFulfillmentStatus } of items) {
+      await tx.orderItem.update({ where: { id }, data: { sellerFulfillmentStatus: closedStatus(sellerFulfillmentStatus) } });
+    }
+
+    const cancelled = items.filter(({ sellerFulfillmentStatus }) => closedStatus(sellerFulfillmentStatus) === OrderStatus.CANCELLED);
+
+    await returnStock(tx, cancelled);
+    await tx.inventoryLog.createMany({
+      data: cancelled.map(({ productId, quantity, variantId }) => ({ productId, variantId, change: quantity, reason: "ORDER_ITEM_CANCELLED", actorUserId }))
+    });
+
+    return cancelled;
+  }
+
+  private async tellEveryone(by: RefundDecider, order: Order, storeId: string, { cancelled, reason, refund }: { cancelled: Order["items"]; reason: string | null; refund: { id: string; amountCents: number } | null }) {
+    const { store } = order.items.find((item) => item.storeId === storeId)!;
+    const buyer = buyerOf(order);
+    const about = {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      storeName: store.name,
+      by,
+      items: cancelled.map(({ optionLabel, productTitle, quantity }) => `${quantity} × ${nameWithOption(productTitle, optionLabel)}`),
+      amountCents: refund?.amountCents ?? 0,
+      currency: order.payment!.currency,
+      reason: reason ?? undefined
+    };
+    // Something that cost nothing can be cancelled without a refund, but only once.
+    const key = refund?.id ?? cancelled[0].id;
+
+    await this.emailQueue.enqueue(`order-refund-${key}`, { kind: "order-refund", to: buyer.email, recipientName: buyer.fullName, linkKey: order.linkKey ?? undefined, ...about });
+
+    if (by !== RefundDecider.SELLER) {
+      const { email, fullName } = store.sellerProfile.user;
+
+      await this.emailQueue.enqueue(`seller-order-refund-${key}`, { kind: "seller-order-refund", to: email, recipientName: fullName, ...about });
+    }
+  }
+}
+
+const orderSelect = {
+  ...refundableSelect,
+  id: true,
+  orderNumber: true,
+  linkKey: true,
+  ...contactSelect,
+  buyer: { select: { id: true, fullName: true, email: true, phone: true } },
+  items: {
+    select: {
+      ...refundableSelect.items.select,
+      productId: true,
+      variantId: true,
+      quantity: true,
+      productTitle: true,
+      optionLabel: true,
+      store: { select: { name: true, sellerProfile: { select: { user: { select: { email: true, fullName: true } } } } } }
+    }
+  }
+} as const;
+
+type Order = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
