@@ -108,19 +108,25 @@ export function getBuyerOrders(accessToken: string) {
   });
 }
 
+/** An order of someone with an account, or of whoever has the link from its emails. */
+export type OrderAccess = { path: string; token?: string | null };
+
+export const orderInAccount = (token: string | null, orderId: string): OrderAccess => ({ path: `/orders/${orderId}`, token });
+
 /** The key is the secret part of the link in a visitor's emails. */
-export function getVisitorOrder(linkKey: string) {
-  return apiRequest<BuyerOrderDetail>(`/visitor-orders/${encodeURIComponent(linkKey)}`);
+export const orderWithLink = (linkKey: string): OrderAccess => ({ path: `/visitor-orders/${encodeURIComponent(linkKey)}` });
+
+export function getOrder({ path, token }: OrderAccess) {
+  return apiRequest<BuyerOrderDetail>(path, { token });
 }
 
-const cancel = ({ amountCents, storeId }: Cancellable) => ({ method: "POST", body: JSON.stringify({ amountCents, storeId }) });
-
-export function cancelVisitorOrder(linkKey: string, offer: Cancellable) {
-  return apiRequest<BuyerOrderDetail>(`/visitor-orders/${encodeURIComponent(linkKey)}/cancel`, cancel(offer));
+/** Changes the order, and gives it back as it is now. */
+export function changeOrder<Answer = BuyerOrderDetail>({ path, token }: OrderAccess, change: string, body: object = {}) {
+  return apiRequest<Answer>(`${path}/${change}`, { method: "POST", token, body: JSON.stringify(body) });
 }
 
-export function cancelBuyerOrder(accessToken: string, orderId: string, offer: Cancellable) {
-  return apiRequest<BuyerOrderDetail>(`/orders/${orderId}/cancel`, { ...cancel(offer), token: accessToken });
+export function cancelOrder(access: OrderAccess, { amountCents, storeId }: Cancellable) {
+  return changeOrder(access, "cancel", { amountCents, storeId });
 }
 
 /** Emails someone without an account the links to their orders. The answer doesn't tell whether there are any. */
@@ -128,11 +134,5 @@ export function sendOrderLinks(email: string) {
   return apiRequest<{ accepted: boolean }>("/visitor-orders/links", {
     method: "POST",
     body: JSON.stringify({ email })
-  });
-}
-
-export function getBuyerOrder(accessToken: string, orderId: string) {
-  return apiRequest<BuyerOrderDetail>(`/orders/${orderId}`, {
-    token: accessToken,
   });
 }

@@ -7,20 +7,18 @@ import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
 import { formatMoney, messageFrom } from "@/lib/format";
-import type { BuyerOrderDetail, Cancellable } from "@/lib/orders";
+import { BuyerOrderDetail, Cancellable, cancelOrder, getOrder, OrderAccess } from "@/lib/orders";
 
 /** An order for the person who bought it, who can cancel whatever a stall hasn't sent yet. */
 export function BuyerOrder({
-  onCancel,
+  access,
   onChange,
   order,
-  reload,
   renderBelowItem
 }: {
-  onCancel: (offer: Cancellable) => Promise<BuyerOrderDetail>;
+  access: OrderAccess;
   onChange: (order: BuyerOrderDetail) => void;
   order: BuyerOrderDetail;
-  reload: () => Promise<BuyerOrderDetail>;
   renderBelowItem?: (item: OrderItem) => ReactNode;
 }) {
   const [cancelling, setCancelling] = useState<Cancellable | null>(null);
@@ -28,24 +26,26 @@ export function BuyerOrder({
   const { currency } = order.totals;
   const cancelsAll = (offer: Cancellable) => offer.itemIds.length === order.items.length;
 
-  async function cancel(offer: Cancellable) {
+  /** Closes the dialog and shows how things are now, also when the stall was first. */
+  async function change(request: Promise<BuyerOrderDetail>, text: string) {
     setNews(null);
 
     try {
-      onChange(await onCancel(offer));
-      setNews({ text: offer.amountCents ? `Cancelled. You get ${formatMoney(offer.amountCents, currency)} back.` : "Cancelled.", tone: "good" });
+      onChange(await request);
+      setNews({ text, tone: "good" });
     } catch (caught) {
-      // The stall can have sent it while this page was open, so show how things are now.
       if (!(caught instanceof ApiError) || caught.status !== 409) {
         throw caught;
       }
 
       setNews({ text: caught.message, tone: "problem" });
-      await reload().then(onChange, () => undefined);
+      await getOrder(access).then(onChange, () => undefined);
     }
 
     setCancelling(null);
   }
+
+  const cancel = (offer: Cancellable) => change(cancelOrder(access, offer), offer.amountCents ? `Cancelled. You get ${formatMoney(offer.amountCents, currency)} back.` : "Cancelled.");
 
   return (
     <>
