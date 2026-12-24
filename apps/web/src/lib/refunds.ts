@@ -1,3 +1,5 @@
+import { apiRequest } from "./api";
+
 /** Money that a buyer gets back from one stall. */
 export type Refund = {
   id: string;
@@ -11,3 +13,26 @@ export type Refund = {
   createdAt: string;
   sentAt: string | null;
 };
+
+export type RefundedItem = { itemId: string; amountCents: number; /** Where the page said it was. */ status: string };
+
+/** What the buyer paid one stall and still can get back, with their discount and tax counted in. */
+export type MoneyLeft = {
+  totalCents: number;
+  deliveryCents: number;
+  items: { itemId: string; amountCents: number }[];
+};
+
+export type GiveBackChoice = {
+  items: RefundedItem[];
+  deliveryCents: number;
+  /** What the page showed, so nobody gives the same money back twice. */
+  leftCents: number;
+  reason: string;
+};
+
+const send = (path: string, token: string, body: unknown) => apiRequest<void>(path, { method: "POST", token, body: JSON.stringify(body) });
+
+export function giveBackAsSeller(token: string, orderId: string, choice: GiveBackChoice) {
+  return send(`/seller/orders/${orderId}/refunds`, token, choice);
+}
