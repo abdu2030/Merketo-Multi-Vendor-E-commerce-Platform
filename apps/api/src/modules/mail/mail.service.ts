@@ -12,6 +12,7 @@ import {
   renderSellerDecisionEmail,
   renderSellerNewOrderEmail,
   renderSellerOrderRefundEmail,
+  renderSellerOrderReturnEmail,
   renderShippingUpdateEmail,
   renderWelcomeEmail
 } from "./email-templates";
@@ -151,6 +152,8 @@ export class MailService implements OnModuleDestroy {
         return renderOrderRefundEmail({ ...job, orderUrl: this.buyerOrderUrl(job), forVisitor: Boolean(job.linkKey) });
       case "seller-order-refund":
         return renderSellerOrderRefundEmail({ ...job, orderUrl: `${this.frontendUrl}/dashboard/seller/orders` });
+      case "seller-order-return":
+        return renderSellerOrderReturnEmail({ ...job, returnsUrl: `${this.frontendUrl}/dashboard/seller/returns` });
       case "order-links":
         return renderOrderLinksEmail({
           recipientName: job.recipientName,

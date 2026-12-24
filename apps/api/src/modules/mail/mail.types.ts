@@ -18,6 +18,14 @@ export type RefundNews = {
   reason?: string;
 };
 
+/** Something that a buyer gives back to a stall, or wants to. */
+export type ReturnNews = {
+  orderId: string;
+  orderNumber: string;
+  storeName: string;
+  items: string[];
+};
+
 export type QueuedEmailJob = EmailRecipient & (
   | {
       kind: "welcome";
@@ -95,6 +103,13 @@ export type QueuedEmailJob = EmailRecipient & (
     })
   | (RefundNews & {
       kind: "seller-order-refund";
+    })
+  | (ReturnNews & {
+      kind: "seller-order-return";
+      news: "ASKED";
+      /** Why, in our words, and then in the buyer's. */
+      why: string;
+      note?: string;
     })
   | {
       kind: "order-links";

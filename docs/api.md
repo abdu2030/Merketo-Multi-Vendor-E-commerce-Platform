@@ -235,6 +235,9 @@ Opening this URL in a browser returns 404 because browser requests use GET. Stri
 | POST | `/orders/:id/cancel` | Buyer | Cancel what one stall (`storeId`) hasn't sent. Answers 409 when `amountCents` isn't what the buyer gets back, or when it is too late |
 | GET | `/visitor-orders/:linkKey` | Whoever has the link | Order that was paid for without an account |
 | POST | `/visitor-orders/:linkKey/cancel` | Whoever has the link | The same, without an account |
+| POST | `/orders/:orderId/returns/photos` | Buyer | Add a photo (`file`, as a data address) to use in a return |
+| POST | `/orders/:orderId/returns` | Buyer | Ask one stall (`storeId`) to take things back. Answers 409 when `amountCents` isn't what the buyer would get back, or when it is too late. See [returns.md](returns.md) |
+| POST | `/visitor-orders/:linkKey/returns`, `/visitor-orders/:linkKey/returns/photos` | Whoever has the link | The same, without an account |
 | POST | `/visitor-orders/links` | Anyone | Email someone the links to what they bought without an account. The answer never says whether there are any |
 | GET | `/seller/orders` | Seller | Seller order items |
 | GET | `/seller/orders/:itemId` | Seller | Seller order item detail |

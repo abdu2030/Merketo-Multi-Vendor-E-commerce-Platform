@@ -1,4 +1,4 @@
-import type { RefundNews } from "./mail.types";
+import type { QueuedEmailJob, RefundNews } from "./mail.types";
 
 export type EmailTemplate = {
   subject: string;
@@ -374,6 +374,32 @@ export function renderSellerOrderRefundEmail(input: RefundNews & { recipientName
       body,
       actionLabel: "See your orders",
       actionUrl: input.orderUrl
+    })
+  };
+}
+
+export function renderSellerOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "seller-order-return" }> & { returnsUrl: string }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const what = "The buyer wants to return this:";
+  const subject = `Return for order ${input.orderNumber}`;
+  const body = [
+    what,
+    ...input.items,
+    `Why: ${input.why}.`,
+    ...(input.note ? [`In their words: ${input.note}`] : []),
+    "Please answer within 3 days. After that, we look at it ourselves."
+  ];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "Answer the buyer", input.returnsUrl),
+    html: emailLayout({
+      preheader: what,
+      heading: "A buyer wants to return something",
+      greeting: `Hi ${name},`,
+      body,
+      actionLabel: "Answer the buyer",
+      actionUrl: input.returnsUrl
     })
   };
 }

@@ -6,6 +6,7 @@ import {
   renderPasswordResetEmail,
   renderSellerDecisionEmail,
   renderSellerNewOrderEmail,
+  renderSellerOrderReturnEmail,
   renderShippingUpdateEmail,
   renderWelcomeEmail
 } from "./email-templates";
@@ -150,6 +151,15 @@ describe("email templates", () => {
     for (const email of [renderOrderConfirmationEmail(order), renderSellerNewOrderEmail({ ...order, storeName: "Fern" })]) {
       expect(email.text).toContain("\n1 item and $6.00 for delivery, minus $3.00 with the code FERN10, $33.00\n");
     }
+  });
+
+  it("tells the stall what a buyer wants to return, and why", () => {
+    const { subject, text } = renderSellerOrderReturnEmail({ kind: "seller-order-return", news: "ASKED", to: "seller@marketo.example", recipientName: "Seller", orderId: "order", orderNumber: "ORD-1", storeName: "Fern",
+      items: ["2 × Mug (Colour: Blue)"], why: "it’s damaged or doesn’t work", note: "A <b>crack</b>", returnsUrl: "https://marketo.example/returns" });
+
+    expect(subject).toBe("Return for order ORD-1");
+    expect(text).toContain("\nThe buyer wants to return this:\n2 × Mug (Colour: Blue)\nWhy: it’s damaged or doesn’t work.\nIn their words: A <b>crack</b>\nPlease answer within 3 days.");
+    expect(text).toContain("\nAnswer the buyer: https://marketo.example/returns\n");
   });
 
   it("tells the buyer what the tax was", () => {
