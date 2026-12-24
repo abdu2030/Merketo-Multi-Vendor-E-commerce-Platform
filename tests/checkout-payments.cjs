@@ -1158,6 +1158,44 @@ test("money that Stripe can't take yet stays owed, and is sent once", async () =
   assert.deepEqual([sent.status, sent.providerRef, stripe.sent.length], ["SENT", stripe.sent[0].id, 1]);
 });
 
+test("a refund that the bank refuses is noticed, and old news doesn't undo the next try", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const buyer = await createBuyer([[product, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [{ id }] = await ordersOf(buyer);
+  const refundId = await oweRefund(id, product);
+  const statusOf = async () => (await refundsFor(id))[0].status;
+  const tryAgain = async () => {
+    await db.refund.update({ where: { id: refundId }, data: { status: "OWED", attemptedAt: null } });
+    await refundSender.send(refundId);
+  };
+  await refundSender.send(refundId);
+  assert.equal(await statusOf(), "SENT");
+  const [first] = stripe.sent;
+  Object.assign(first, { status: "failed" });
+  await notifyAbout("refund.failed", first);
+  assert.equal(await statusOf(), "FAILED");
+
+  await tryAgain();
+  assert.deepEqual([await statusOf(), stripe.sent.length], ["SENT", 2]);
+  // With the first key, Stripe would only repeat its first answer.
+  assert.ok(stripe.byKey.has(`refund-${refundId}-after-${first.id}`));
+  // Stripe repeats old news under a new id.
+  await notifyAbout("refund.updated", first);
+  assert.equal(await statusOf(), "SENT");
+
+  // Some banks say no at once.
+  await refuseLast(stripe);
+  assert.equal(await statusOf(), "FAILED");
+  stripe.refundStatus = "failed";
+  await tryAgain();
+  assert.equal(await statusOf(), "FAILED");
+  // When Stripe says that the money already went back, it can mean the refund that the bank refused.
+  stripe.refunds.create = async () => { throw Object.assign(new Error("Already refunded"), { code: "charge_already_refunded" }); };
+  await tryAgain();
+  assert.equal(await statusOf(), "OWED");
+});
+
 function createStripe() {
   const sessions = new Map();
   const refunded = [];
@@ -1302,6 +1340,8 @@ function payAndNotify(session) {
 const refundsFor = (orderId) => db.refund.findMany({ where: { orderId }, include: { lines: true }, orderBy: { createdAt: "asc" } });
 /** A refund that is decided, but not sent yet. */
 const oweRefund = async (orderId, { storeId }) => (await db.refund.create({ data: { orderId, storeId, decidedBy: "BUYER", amountCents: 2000 } })).id;
+/** The bank sends back the last refund. */
+const refuseLast = ({ sent }) => notifyAbout("refund.failed", Object.assign(sent.at(-1), { status: "failed" }));
 /** Enough time has gone by to try again. */
 const makeDue = (orderId) => db.refund.updateMany({ where: { orderId }, data: { attemptedAt: new Date(Date.now() - 3_600_000) } });
 
