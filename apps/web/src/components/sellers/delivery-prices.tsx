@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
 import { Loading, Notice, PageHead } from "@/components/ui/states";
+import { useLeaveWarning } from "@/components/ui/use-leave-warning";
 import { formatMoney, messageFrom, plural, toCents } from "@/lib/format";
 import { countryCodes, EVERYWHERE_ELSE, partsOfTheWorld, placeName } from "@/lib/places";
 import { getSellerDelivery, saveSellerDelivery, type SellerDelivery } from "@/lib/seller-delivery";
@@ -21,12 +22,21 @@ export function DeliveryPrices() {
   const { accessToken } = useAuth();
   const { refresh } = useSeller();
   const [form, setForm] = useState<DeliveryForm | null>(null);
+  /** The form as it was when it was last loaded or saved. */
+  const [savedForm, setSavedForm] = useState<DeliveryForm | null>(null);
   /** The place in the list below the prices, until it is added. */
   const [chosen, setChosen] = useState("");
   const [error, setError] = useState("");
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+
+  const show = useCallback((delivery: SellerDelivery) => {
+    const fresh = toForm(delivery);
+
+    setSavedForm(fresh);
+    setForm(fresh);
+  }, []);
 
   const load = useCallback(async () => {
     if (!accessToken) {
@@ -36,15 +46,17 @@ export function DeliveryPrices() {
     setError("");
 
     try {
-      setForm(toForm(await getSellerDelivery(accessToken)));
+      show(await getSellerDelivery(accessToken));
     } catch (caught) {
       setError(messageFrom(caught, "We couldn’t load your delivery prices. Please try again."));
     }
-  }, [accessToken]);
+  }, [accessToken, show]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useLeaveWarning(JSON.stringify(form) !== JSON.stringify(savedForm));
 
   if (!form) {
     return (
@@ -107,7 +119,7 @@ export function DeliveryPrices() {
     setIsSaving(true);
 
     try {
-      setForm(toForm(await saveSellerDelivery(accessToken, delivery)));
+      show(await saveSellerDelivery(accessToken, delivery));
       setIsSaved(true);
       void refresh();
     } catch (caught) {

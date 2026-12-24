@@ -82,8 +82,23 @@ test("a seller sets what delivery costs and how long it takes", async ({ page })
   await africa.getByLabel("Most days").fill("9");
   await expect(page.getByText("People in other countries can’t order from you.")).toBeVisible();
   await expectToFit(page);
+  // Nothing is saved yet, so a wrong click asks first.
+  const questions: string[] = [];
+  page.on("dialog", (dialog) => {
+    questions.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await page.getByRole("link", { name: "Orders", exact: true }).click();
+  expect(questions).toEqual(["Leave without saving your changes?"]);
+  await expect(page).toHaveURL(/\/seller\/delivery$/);
+  await expect(africa.getByLabel("Price in dollars")).toHaveValue("15.50");
   await page.getByRole("button", { name: "Save delivery" }).click();
   await expect(page.getByText("Saved. Shoppers see your prices right away.")).toBeVisible();
+  // Now everything is, so the same click just works.
+  await page.getByRole("link", { name: "Orders", exact: true }).click();
+  await expect(page).toHaveURL(/\/seller\/orders$/);
+  expect(questions).toHaveLength(1);
+  await page.goBack();
 
   await page.reload();
   await expect(unitedStates.getByLabel("Free from")).toHaveValue("50.00");
