@@ -245,11 +245,15 @@ checkout.session.completed
 checkout.session.expired
 checkout.session.async_payment_succeeded
 checkout.session.async_payment_failed
+refund.failed
+refund.updated
 ```
 
 `checkout.session.expired` puts the items from an unpaid checkout back on sale as soon as the payment page closes. Without it, the API still does this itself, but up to 10 minutes later.
 
-The Stripe key needs permission to create refunds. When a buyer has paid and the order can no longer be made, the API refunds the payment automatically.
+Without `refund.failed` and `refund.updated`, nobody hears that a bank refused a refund, and the buyer keeps waiting for the money. [refunds.md](refunds.md) says what happens then.
+
+The Stripe key needs permission to create and read refunds. When a buyer has paid and the order can no longer be made, the API refunds the payment automatically.
 
 After creating the webhook endpoint, copy its signing secret into Render:
 

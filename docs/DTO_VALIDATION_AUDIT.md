@@ -39,6 +39,8 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /seller/uploads/store/banner` | `UploadImageDto` | Explicit store banner URL update after store ownership check |
 | `POST /seller/uploads/products/:productId/images` | `UploadImageDto` + `ParseCuidPipe` | Explicit product image create after product ownership check |
 | `PATCH /seller/orders/:itemId/fulfillment` | `UpdateSellerOrderFulfillmentDto` + `ParseCuidPipe` | Explicit fulfillment fields after store/item ownership check |
+| `POST /orders/:id/cancel`, `POST /visitor-orders/:linkKey/cancel` | `CancelOrderDto` | The amount is only compared, never paid out |
+| `POST /seller/orders/:orderId/refunds` | `GiveBackDto` + `ParseCuidPipe` | Whole cents, checked against what is left; a reason without links |
 | `PATCH /notifications/read-all` | No body | Owner-scoped notification update |
 | `PATCH /notifications/:id/read` | `ParseCuidPipe` route param | Owner-scoped notification update |
 | `POST /admin/categories` | `CreateCategoryDto` | Explicit category create fields and admin audit actor |
@@ -46,6 +48,8 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `PATCH /admin/categories/:id/activate` | `ParseCuidPipe` route param | Explicit active flag update |
 | `PATCH /admin/categories/:id/deactivate` | `ParseCuidPipe` route param | Explicit active flag update |
 | `PATCH /admin/orders/:id/status` | `UpdateAdminOrderStatusDto` + `ParseCuidPipe` | Explicit status update and audit record |
+| `POST /admin/orders/:orderId/refunds` | `AdminGiveBackDto` + `ParseCuidPipe` | As for sellers, with the stall's id |
+| `POST /admin/orders/:orderId/refunds/:refundId/settle` | `SettleRefundDto` + `ParseCuidPipe` | One of two answers, only for a refund that didn't get through |
 | `PATCH /admin/products/:id/approve` | `ParseCuidPipe` route param | Explicit product status update and audit record |
 | `PATCH /admin/products/:id/reject` | `RejectProductDto` + `ParseCuidPipe` | Explicit product status update and audit record |
 | `PATCH /admin/seller-applications/:id/approve` | `ParseCuidPipe` route param | Explicit seller/store/user status updates and audit records |
