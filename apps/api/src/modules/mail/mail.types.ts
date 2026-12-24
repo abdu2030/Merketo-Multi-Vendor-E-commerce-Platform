@@ -44,6 +44,7 @@ export type QueuedEmailJob = EmailRecipient & (
       itemCount: number;
       deliveryCents?: number;
       discount?: { cents: number; code: string };
+      taxCents?: number;
       totalCents: number;
       currency: string;
       /** When each stall's parcel arrives, in words. */

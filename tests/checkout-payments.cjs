@@ -1021,6 +1021,8 @@ test("tax is a line of its own, and the order keeps what the buyer agreed to", a
   assert.deepEqual([order.subtotalCents, order.shippingCents, order.taxCents, order.taxBasisPoints, order.totalCents], [9997, 600, 1643, 1550, 12240]);
   assert.equal(stripe.refunded.length, 0);
 
+  assert.equal((await new OrdersService(prisma).getBuyerOrder(buyer.id, order.id)).taxBasisPoints, 1550);
+  assert.deepEqual(emails.filter(({ kind }) => kind === "order-confirmation").map(({ taxCents, totalCents }) => [taxCents, totalCents]), [[1643, 12240]]);
   // The marketplace keeps the tax, so it isn't in what a stall earns.
   assert.deepEqual(emails.filter(({ kind }) => kind === "seller-new-order").map(({ totalCents }) => totalCents).sort(), [4000, 6597]);
 });

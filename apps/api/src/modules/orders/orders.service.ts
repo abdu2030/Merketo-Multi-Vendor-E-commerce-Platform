@@ -97,6 +97,7 @@ const orderDetailSelect = {
   taxCents: true,
   discountCents: true,
   discountCode: true,
+  taxBasisPoints: true,
   totalCents: true,
   shippingAddress: true,
   deliveries: { select: { storeId: true, priceCents: true, arrivesFrom: true, arrivesTo: true } },
@@ -180,6 +181,7 @@ type OrderListRecord = {
 
 type OrderDetailRecord = OrderListRecord & {
   discountCode: string | null;
+  taxBasisPoints: number | null;
   shippingAddress: unknown;
   deliveries: { storeId: string; priceCents: number; arrivesFrom: Date; arrivesTo: Date }[];
   updatedAt: Date;
@@ -229,6 +231,7 @@ function formatOrderDetail(order: OrderDetailRecord) {
     status: order.status,
     totals: formatTotals(order),
     discountCode: order.discountCode,
+    taxBasisPoints: order.taxBasisPoints,
     shippingAddress: order.shippingAddress,
     // Only from stalls that had set their delivery prices.
     deliveries: order.deliveries.map(({ arrivesFrom, arrivesTo, ...delivery }) => ({

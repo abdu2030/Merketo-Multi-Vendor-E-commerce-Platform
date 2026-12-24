@@ -1008,6 +1008,7 @@ export class CheckoutService {
         itemCount: context.itemCount,
         deliveryCents: context.deliveryCents,
         discount: context.discount,
+        taxCents: context.taxCents,
         totalCents: context.totalCents,
         currency: context.currency,
         days: context.days
@@ -1089,6 +1090,7 @@ const orderEmailSelect = {
   discountCents: true,
   discountCode: true,
   discountStoreId: true,
+  taxCents: true,
   totalCents: true,
   deliveries: {
     select: {
@@ -1253,6 +1255,7 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
     orderNumber: order.orderNumber,
     deliveryCents: order.shippingCents,
     discount,
+    taxCents: order.taxCents,
     totalCents: order.totalCents,
     currency,
     days: order.deliveries.map(({ arrivesFrom, arrivesTo, store }) => `${store.name}: arrives ${describeDays(arrivesFrom, arrivesTo)}`),

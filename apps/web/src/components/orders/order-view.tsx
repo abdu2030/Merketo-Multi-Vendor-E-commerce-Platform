@@ -78,7 +78,7 @@ export function OrderView({ order, renderBelowItem }: { order: BuyerOrderDetail;
               {discountCents ? (
                 <SummaryRow label={order.discountCode ? `Discount, ${order.discountCode}` : "Discount"} value={`−${formatMoney(discountCents, currency)}`} />
               ) : null}
-              {taxCents ? <SummaryRow label="Tax" value={formatMoney(taxCents, currency)} /> : null}
+              {taxCents ? <SummaryRow label={order.taxBasisPoints ? `Tax, ${order.taxBasisPoints / 100}%` : "Tax"} value={formatMoney(taxCents, currency)} /> : null}
             </dl>
             <p className="figure mt-3 flex justify-between border-t border-edge pt-3 text-2xl">
               <span>Total</span>
