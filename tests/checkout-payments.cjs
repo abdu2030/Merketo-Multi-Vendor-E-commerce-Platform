@@ -99,7 +99,7 @@ test("the buyer gets the price and address they agreed to", async () => {
   const [order] = await ordersOf(buyer);
   assert.equal(order.totalCents, 2000);
   assert.equal(order.items[0].unitPriceCents, 2000);
-  assert.equal(order.shippingAddress.line1, "Test Street");
+  assert.deepEqual([order.shippingAddress.line1, order.shippingAddress.phone], ["Test Street", "+1 555 0100"]);
 });
 
 test("the last item is held for the first buyer, so a second buyer cannot pay for it", async () => {
@@ -491,7 +491,7 @@ test("a visitor pays with only an email, and the link in it opens the order", as
 
   const orders = new OrdersService(prisma);
   const order = await orders.getVisitorOrder(linkKey);
-  assert.deepEqual([order.id, order.totals.totalCents, order.shippingAddress.line1], [id, 4800, contact.line1]);
+  assert.deepEqual([order.id, order.totals.totalCents, order.shippingAddress.line1, order.shippingAddress.phone], [id, 4800, contact.line1, contact.phone]);
   for (const wrong of ["", id, orderNumber, visitor.visitorKey]) await assert.rejects(orders.getVisitorOrder(wrong), { status: 404 });
 
   // The seller and the administrators see who it is for, but not the key to the order.
@@ -888,7 +888,7 @@ async function stockLeft(shoe) {
 async function createBuyer(lines) {
   const email = "buyer-" + randomUUID() + "@example.invalid";
   const user = await db.user.create({ data: { email, fullName: "Buyer", passwordHash: "unused" } });
-  const address = await db.address.create({ data: { userId: user.id, label: "Home", line1: "Test Street", city: "Test City", country: "US" } });
+  const address = await db.address.create({ data: { userId: user.id, label: "Home", line1: "Test Street", city: "Test City", country: "US", phone: "+1 555 0100" } });
   const { id: cartId } = await db.cart.create({ data: { userId: user.id,
     items: { create: lines.map(([product, quantity, variantId]) => ({ productId: product.id, variantId, quantity })) } } });
   return { id: user.id, email, addressId: address.id, cartId };
@@ -898,7 +898,7 @@ async function addAsVisitor([product, quantity]) {
   return { visitorKey: (await cart.addItem({ visitorKey: null }, { productId: product.id, quantity })).visitorKey };
 }
 
-const contact = { email: "visitor@example.invalid", fullName: "Vera Visitor", line1: "Visitor Street 1", city: "Test City", country: "US" };
+const contact = { email: "visitor@example.invalid", fullName: "Vera Visitor", line1: "Visitor Street 1", city: "Test City", country: "US", phone: "+1 555 0101" };
 const startVisitorCheckout = ({ visitorKey }) => checkout.createVisitorCheckoutSession(visitorKey, contact);
 const startCheckout = (buyer) => checkout.createCheckoutSession(buyer.id, buyer.addressId);
 

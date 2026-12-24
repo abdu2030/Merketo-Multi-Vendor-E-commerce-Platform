@@ -1,4 +1,4 @@
-import { IsOptionalText, IsText } from "../../../common/validation/is-text.decorator";
+import { IsOptionalPhone, IsOptionalText, IsText } from "../../../common/validation/is-text.decorator";
 import { IsCountry } from "../../delivery/dto/is-country.decorator";
 
 /** Where to deliver. An address saved in an account has a name of its own as well. */
@@ -21,4 +21,8 @@ export class AddressFieldsDto {
 
   @IsOptionalText(20, "Use 20 characters or fewer here.")
   postalCode?: string;
+
+  /** For the courier. */
+  @IsOptionalPhone("Enter the whole phone number, with 7 to 15 digits and no letters.")
+  phone?: string;
 }

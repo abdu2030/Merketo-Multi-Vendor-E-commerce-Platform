@@ -96,6 +96,7 @@ const addressSelect = {
   state: true,
   country: true,
   postalCode: true,
+  phone: true,
   isDefault: true,
   createdAt: true,
   updatedAt: true
@@ -111,6 +112,7 @@ function toAddressData(userId: string, dto: CreateAddressDto, isDefault: boolean
     state: dto.state?.trim() || null,
     country: dto.country.trim(),
     postalCode: dto.postalCode?.trim() || null,
+    phone: dto.phone || null,
     isDefault
   };
 }
