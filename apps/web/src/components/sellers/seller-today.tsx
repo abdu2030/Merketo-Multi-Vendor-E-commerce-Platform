@@ -46,6 +46,8 @@ export function SellerToday() {
 
   const sold = orders.items.filter(({ sellerFulfillmentStatus: status }) => status !== "CANCELLED" && status !== "REFUNDED");
   const salesCents = sold.reduce((sum, item) => sum + item.totalCents, 0);
+  // What a buyer really paid is on each order.
+  const notCounted = [sold.some(({ discount }) => discount) && "discounts", sold.some(({ refunds }) => refunds.length) && "refunds"].filter(Boolean).join(" and ");
   const itemsSold = sold.reduce((sum, item) => sum + item.quantity, 0);
   const onSale = products.filter(({ status }) => status === "APPROVED");
   const inReview = products.filter(({ status }) => status === "PENDING_REVIEW").length;
@@ -110,7 +112,7 @@ export function SellerToday() {
 
       <div className="my-10">
         <Figures>
-          <Figure label="Sales" note={`${plural(itemsSold, "item")} sold${sold.some(({ discount }) => discount) ? ", before discounts" : ""}`} value={formatMoney(salesCents, orders.metrics.currency)} />
+          <Figure label="Sales" note={`${plural(itemsSold, "item")} sold${notCounted ? `, before ${notCounted}` : ""}`} value={formatMoney(salesCents, orders.metrics.currency)} />
           <Figure label="Orders" note={`${formatCount(toSend.length)} still to send`} value={formatCount(orders.metrics.orders)} />
           <Figure
             label="Products on sale"
