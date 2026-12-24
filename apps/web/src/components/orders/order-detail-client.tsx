@@ -7,7 +7,7 @@ import { BuyerOrder } from "@/components/orders/buyer-order";
 import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
 import { Empty, Loading } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
-import { BuyerOrderDetail, cancelBuyerOrder, getBuyerOrder } from "@/lib/orders";
+import { BuyerOrderDetail, getOrder, orderInAccount } from "@/lib/orders";
 
 export function OrderDetailClient({ orderId }: { orderId: string }) {
   const { accessToken, isLoading: authLoading } = useAuth();
@@ -26,7 +26,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
     setError(null);
 
     try {
-      setOrder(await getBuyerOrder(accessToken, orderId));
+      setOrder(await getOrder(orderInAccount(accessToken, orderId)));
     } catch (caught) {
       setError(
         caught instanceof ApiError && caught.status === 404
@@ -75,10 +75,9 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
         Your orders
       </Link>
       <BuyerOrder
-        onCancel={(offer) => cancelBuyerOrder(accessToken!, orderId, offer)}
+        access={orderInAccount(accessToken, orderId)}
         onChange={setOrder}
         order={order}
-        reload={() => getBuyerOrder(accessToken!, orderId)}
         renderBelowItem={(item) =>
           ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"].includes(item.sellerFulfillmentStatus) ? (
             <div className="mt-4">

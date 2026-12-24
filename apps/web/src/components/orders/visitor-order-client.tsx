@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BuyerOrder } from "@/components/orders/buyer-order";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { Empty, Loading } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
-import { BuyerOrderDetail, cancelVisitorOrder, getVisitorOrder } from "@/lib/orders";
+import { BuyerOrderDetail, getOrder, orderWithLink } from "@/lib/orders";
 
 /** An order that was paid for without an account, opened from the link in its emails. */
 export function VisitorOrderClient({ linkKey }: { linkKey: string }) {
+  const access = useMemo(() => orderWithLink(linkKey), [linkKey]);
   const [order, setOrder] = useState<BuyerOrderDetail | null>(null);
   const [problem, setProblem] = useState<"" | "unknown" | "unreachable">("");
 
@@ -17,11 +18,11 @@ export function VisitorOrderClient({ linkKey }: { linkKey: string }) {
     setProblem("");
 
     try {
-      setOrder(await getVisitorOrder(linkKey));
+      setOrder(await getOrder(access));
     } catch (caught) {
       setProblem(caught instanceof ApiError && caught.status === 404 ? "unknown" : "unreachable");
     }
-  }, [linkKey]);
+  }, [access]);
 
   useEffect(() => {
     void loadOrder();
@@ -31,7 +32,7 @@ export function VisitorOrderClient({ linkKey }: { linkKey: string }) {
     <ShopFrame>
       <div className="page pt-7 lg:pt-10">
         {order ? (
-          <BuyerOrder onCancel={(offer) => cancelVisitorOrder(linkKey, offer)} onChange={setOrder} order={order} reload={() => getVisitorOrder(linkKey)} />
+          <BuyerOrder access={access} onChange={setOrder} order={order} />
         ) : problem === "unknown" ? (
           <Empty
             action={
