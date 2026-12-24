@@ -153,6 +153,29 @@ export function promisedCents({ deliveryCents, items }: { deliveryCents: number;
 
 export const sendUntil = (acceptedAt: Date) => new Date(acceptedAt.getTime() + SEND_DAYS * DAY);
 
+export type Answer = "GIVE_BACK" | "SEND_BACK" | "REFUSE";
+
+/** What a seller or an administrator can answer to a return now. After the marketplace has decided, the seller can't undo it. */
+export function answersFor(by: "SELLER" | "ADMIN", { answeredBy, helpAskedAt, status }: Pick<ReturnRecord, "answeredBy" | "helpAskedAt" | "status">): Answer[] {
+  const isAdmin = by === RefundDecider.ADMIN;
+  const saidSeller = answeredBy === RefundDecider.SELLER;
+
+  switch (status) {
+    case ReturnStatus.ASKED:
+      return ["SEND_BACK", "GIVE_BACK", "REFUSE"];
+    case ReturnStatus.ACCEPTED:
+    case ReturnStatus.SENT:
+      return ["GIVE_BACK", "REFUSE"];
+    case ReturnStatus.REFUSED:
+      return saidSeller && isAdmin ? ["SEND_BACK", "GIVE_BACK", "REFUSE"] : saidSeller || isAdmin ? ["SEND_BACK", "GIVE_BACK"] : [];
+    case ReturnStatus.REFUNDED:
+      // The stall can still make it right while the marketplace looks at it.
+      return saidSeller && helpAskedAt ? (isAdmin ? ["GIVE_BACK", "REFUSE"] : ["GIVE_BACK"]) : [];
+    default:
+      return [];
+  }
+}
+
 /** Returns that the marketplace has to look at: the buyer asked it to, or the stall keeps them waiting. */
 export function needsMarketplace(now = new Date()) {
   const ago = (days: number) => new Date(now.getTime() - days * DAY);

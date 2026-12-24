@@ -41,6 +41,8 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `PATCH /seller/orders/:itemId/fulfillment` | `UpdateSellerOrderFulfillmentDto` + `ParseCuidPipe` | Explicit fulfillment fields after store/item ownership check |
 | `POST /orders/:orderId/returns`, `POST /visitor-orders/:linkKey/returns` | `AskForReturnDto` | The amount is only compared, never paid out; a note without links; ids of photos, never addresses |
 | `POST /orders/:orderId/returns/photos`, `POST /visitor-orders/:linkKey/returns/photos` | `ReturnPhotoDto` | Only the photo itself, so the API never fetches an address from a buyer |
+| `POST /orders/:orderId/returns/:returnId/sent`, and the same for visitors | `SendBackDto` | A courier's name and a number, both without a web address |
+| `POST /seller/returns/:returnId/answer` | `AnswerReturnDto` + `ParseCuidPipe` | One of two answers, and a text without links |
 | `POST /orders/:id/cancel`, `POST /visitor-orders/:linkKey/cancel` | `CancelOrderDto` | The amount is only compared, never paid out |
 | `POST /seller/orders/:orderId/refunds` | `GiveBackDto` + `ParseCuidPipe` | Whole cents, checked against what is left; a reason without links |
 | `PATCH /notifications/read-all` | No body | Owner-scoped notification update |

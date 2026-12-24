@@ -1550,6 +1550,37 @@ test("a buyer asks to return something with photos, and the stall hears about it
   assert.deepEqual((await seen()).returnable, []);
 });
 
+test("a buyer who presses twice asks for a return once, also without a photo", async () => {
+  for (let run = 0; run < 4; run++) {
+    const { id, theirs, wish } = await arrive(await createProduct({ priceCents: 2000, stock: 5 }));
+    const presses = await Promise.allSettled([returns.ask(theirs, wish), returns.ask(theirs, wish)]);
+    assert.deepEqual([presses.map(({ status }) => status).sort(), await db.orderReturn.count({ where: { orderId: id } })], [["fulfilled", "rejected"], 1]);
+  }
+});
+
+test("a return needs a paid order and its own photos, and has its limits", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const [{ id, theirs, wish }, other] = [await arrive(product), await arrive(product)];
+  const photo = await returns.addPhoto(other.theirs, "photo");
+  await assert.rejects(returns.ask(theirs, { ...wish, photoIds: [photo.id] }), { status: 400 });
+  await db.orderReturnPhoto.createMany({ data: Array.from({ length: 39 }, () => ({ orderId: other.id, url: "https://photos.example.test/a.jpg", publicId: "a" })) });
+  await assert.rejects(returns.addPhoto(other.theirs, "photo"), { status: 409, message: /too many photos/ });
+
+  await db.payment.update({ where: { orderId: id }, data: { status: "PENDING" } });
+  await assert.rejects(returns.ask(theirs, wish), { status: 409 });
+  await db.payment.update({ where: { orderId: id }, data: { status: "PAID" } });
+
+  for (let time = 0; time < 5; time++) {
+    await returns.ask(theirs, wish);
+    const { id: returnId } = await db.orderReturn.findFirstOrThrow({ where: { orderId: id, status: "ASKED" } });
+    await assert.rejects(returns.withdraw(other.theirs, returnId), { status: 404 });
+    await returns.withdraw(theirs, returnId);
+  }
+
+  await assert.rejects(returns.ask(theirs, wish), { status: 409, message: /too often/ });
+  assert.equal(await db.orderReturn.count({ where: { orderId: other.id } }), 0);
+});
+
 test("a visitor asks for a return with the link from their email, for 30 days after it arrived", async () => {
   const product = await createProduct({ priceCents: 2000, stock: 5 });
   const visitor = await addAsVisitor([product, 1]);
@@ -1566,6 +1597,90 @@ test("a visitor asks for a return with the link from their email, for 30 days af
   await assert.rejects(returns.ask({ linkKey: linkKey + "x" }, wish), { status: 404 });
   await returns.ask({ linkKey }, wish);
   assert.deepEqual((await new OrdersService(prisma).getVisitorOrder(linkKey)).returns.map(({ stallPays, status }) => [status, stallPays]), [["ASKED", false]]);
+});
+
+test("a stall says where to send it, the buyer sends it, and each hears about the other", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const { buyer, id, theirs, wish } = await arrive(product);
+  const seller = await sellerOf(product);
+  const answer = { how: "SEND_BACK", status: "ASKED", text: "Bole Road 14, Addis Ababa" };
+  const now = async () => (await new OrdersService(prisma).getBuyerOrder(buyer.id, id)).returns[0];
+  await returns.ask(theirs, wish);
+  const { id: returnId } = await now();
+  const list = () => returns.listForSeller(seller);
+  assert.deepEqual((await list()).returns.map(({ answers, orderId, status }) => [status, orderId, answers]), [["ASKED", id, ["SEND_BACK", "GIVE_BACK", "REFUSE"]]]);
+  assert.equal((await list()).sendBackTo, null);
+  assert.deepEqual((await returns.listForSeller(await sellerOf(await createProduct({ stock: 1 })))).returns, []);
+
+  await assert.rejects(returns.sendBack(theirs, returnId, {}), { status: 409 });
+  await assert.rejects(returns.answerAsSeller(await sellerOf(await createProduct({ stock: 1 })), returnId, answer), { status: 404 });
+  await assert.rejects(returns.answerAsSeller(buyer.id, returnId, answer), { status: 403 });
+  await assert.rejects(returns.answerAsSeller(seller, returnId, { ...answer, status: "SENT" }), { status: 409 });
+  emails.length = 0;
+  await returns.answerAsSeller(seller, returnId, answer);
+  await assert.rejects(returns.answerAsSeller(seller, returnId, answer), { status: 409 });
+  assert.deepEqual([(await now()).status, (await now()).answer, (await list()).sendBackTo], ["ACCEPTED", answer.text, answer.text]);
+
+  await assert.rejects(returns.sendBack({ ...theirs, buyerId: seller }, returnId, {}), { status: 404 });
+  await returns.sendBack(theirs, returnId, { courier: "dhl", trackingNumber: "JD 1" });
+  await returns.sendBack(theirs, returnId, { courier: "DHL", trackingNumber: "JD2" });
+  const sent = await now();
+  assert.deepEqual([sent.status, sent.courier, sent.trackingNumber, sent.trackingPage.includes("JD2")], ["SENT", "DHL", "JD2", true]);
+  await assert.rejects(returns.withdraw(theirs, returnId), { status: 409 });
+  // Correcting the number doesn't tell the stall twice.
+  assert.deepEqual(emails.map(({ kind, news, parcel, to }) => [kind, news, parcel, to === buyer.email]),
+    [["order-return", "ACCEPTED", undefined, true], ["seller-order-return", "SENT", "DHL, tracking number JD 1", false]]);
+  assert.deepEqual([await stockOf(product), stripe.sent.length], [4, 0]);
+});
+
+test("a buyer who keeps it after all can ask again, but not without end", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const { id, theirs, wish } = await arrive(product);
+
+  for (let time = 0; time < 5; time++) {
+    await returns.ask(theirs, wish);
+    await returns.withdraw(theirs, (await db.orderReturn.findFirstOrThrow({ where: { orderId: id, status: "ASKED" } })).id);
+  }
+
+  await assert.rejects(returns.ask(theirs, wish), { status: 409, message: /too often/ });
+  assert.deepEqual((await new OrdersService(prisma).getBuyerOrder(theirs.buyerId, id)).returns, []);
+});
+
+test("when a buyer keeps it while the stall answers, only one of them gets their way", async () => {
+  for (let run = 0; run < 6; run++) {
+    const product = await createProduct({ priceCents: 2000, stock: 5 });
+    const { id, theirs, wish } = await arrive(product);
+    const seller = await sellerOf(product);
+    await returns.ask(theirs, wish);
+    const { id: returnId } = await db.orderReturn.findFirstOrThrow({ where: { orderId: id } });
+    const steps = [() => returns.withdraw(theirs, returnId), () => returns.answerAsSeller(seller, returnId, { how: "REFUSE", status: "ASKED", text: "It was used" })];
+    const results = await Promise.allSettled((run % 2 ? steps.reverse() : steps).map((step) => step()));
+
+    assert.deepEqual(results.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+    assert.equal(results.find(({ reason }) => reason).reason.status, 409);
+  }
+});
+
+test("a buyer who keeps something after all doesn't get the first delivery back", async () => {
+  const [bowl, mug] = await createTwoAtOneStall(), cup = await createProduct({ priceCents: 1000, stock: 5 });
+  await setDelivery(cup, [toUnitedStates]);
+  const buyer = await createBuyer([[bowl, 1], [mug, 1], [cup, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [order] = await ordersOf(buyer);
+  const theirs = { id: order.id, buyerId: buyer.id };
+  await db.orderItem.updateMany({ where: { orderId: order.id }, data: { sellerFulfillmentStatus: "DELIVERED", sentAt: new Date(), deliveredAt: new Date() } });
+  const ask = (product, amountCents) => returns.ask(theirs, { storeId: product.storeId, items: [{ itemId: orderItem(order, product).id, quantity: 1 }], reason: "FAULTY", photoIds: [], amountCents });
+  const amounts = async () => (await new OrdersService(prisma).getBuyerOrder(buyer.id, order.id)).returns.filter(({ status }) => status === "ASKED").map(({ amountCents }) => amountCents).sort();
+  await ask(bowl, 2000);
+  await ask(mug, 2600);
+  await ask(cup, 1600);
+  assert.deepEqual(await amounts(), [1600, 2000, 2600]);
+  await returns.withdraw(theirs, (await db.orderReturn.findFirstOrThrow({ where: { orderId: order.id, deliveryCents: 0 } })).id);
+  // The cup is from another stall, so that delivery still comes back.
+  assert.deepEqual(await amounts(), [1600, 2000]);
+  // They can still change their mind, and then they keep nothing.
+  await ask(bowl, 2600);
+  assert.deepEqual(await amounts(), [1600, 2000, 2600]);
 });
 
 function createStripe() {
@@ -1714,6 +1829,14 @@ const sellerOf = async ({ storeId }) =>
 /** The seller of this product gives money back. */
 const giveBack = async (product, orderId, choice) =>
   refunds.giveBackAsSeller(await sellerOf(product), orderId, { items: [], deliveryCents: 0, reason: "We ran out", ...choice });
+/** Someone bought one of these, it has arrived, and this is how they ask to return it. */
+async function arrive(product, reason = "CHANGED_MIND") {
+  const buyer = await createBuyer([[product, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const [{ id, totalCents, items: [item] }] = await ordersOf(buyer);
+  await moveItem(product, item, "DELIVERED");
+  return { buyer, id, itemId: item.id, theirs: { id, buyerId: buyer.id }, wish: { storeId: product.storeId, items: [{ itemId: item.id, quantity: 1 }], reason, photoIds: [], amountCents: totalCents } };
+}
 const orderItem = (order, product) => order.items.find(({ productId }) => productId === product.id);
 const refundsFor = (orderId) => db.refund.findMany({ where: { orderId }, include: { lines: true }, orderBy: { createdAt: "asc" } });
 const moveItem = async (product, item, status) =>
@@ -1728,6 +1851,12 @@ const makeDue = (orderId) => db.refund.updateMany({ where: { orderId }, data: { 
 const toUnitedStates = { place: "US", priceCents: 600, freeFromCents: null, minDays: 2, maxDays: 4 };
 
 /** Saves them the way the stall's seller does. */
+async function createTwoAtOneStall() {
+  const [one, other] = [await createProduct({ priceCents: 2000, stock: 5 }), await createProduct({ priceCents: 2000, stock: 5 })];
+  await setDelivery(one, [toUnitedStates]);
+  return [one, await db.product.update({ where: { id: other.id }, data: { storeId: one.storeId } })];
+}
+
 async function setDelivery({ storeId }, rates) {
   const { sellerProfile } = await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } });
   await new SellerDeliveryService(prisma).replace(sellerProfile.userId, { dispatchDays: 1, rates });

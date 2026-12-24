@@ -1,6 +1,6 @@
 import { OrderStatus, ReturnReason, ReturnStatus } from "@prisma/client";
 import { leftWithStall } from "../refunds/what-is-left";
-import { canAskForHelp, priceReturn, refundedCents, returnableAt, whatIsMissing } from "./what-can-come-back";
+import { answersFor, canAskForHelp, priceReturn, refundedCents, returnableAt, whatIsMissing } from "./what-can-come-back";
 
 type Order = Parameters<typeof returnableAt>[0];
 
@@ -73,6 +73,20 @@ describe("what a buyer can return", () => {
       expect(priceReturn(offer, chosen.map(([itemId, quantity]) => ({ itemId, quantity })), "FAULTY")).toBeNull();
     }
   });
+});
+
+it("lets the marketplace have the last word", () => {
+  const answers = (status: ReturnStatus, answeredBy: "SELLER" | "ADMIN" | null = null, helpAskedAt: Date | null = null) =>
+    (["SELLER", "ADMIN"] as const).map((by) => answersFor(by, { answeredBy, helpAskedAt, status }).join());
+
+  expect(answers("ASKED")).toEqual(["SEND_BACK,GIVE_BACK,REFUSE", "SEND_BACK,GIVE_BACK,REFUSE"]);
+  expect(answers("SENT", "ADMIN")).toEqual(["GIVE_BACK,REFUSE", "GIVE_BACK,REFUSE"]);
+  expect(answers("REFUSED", "SELLER", now)).toEqual(["SEND_BACK,GIVE_BACK", "SEND_BACK,GIVE_BACK,REFUSE"]);
+  expect(answers("REFUSED", "ADMIN", now)).toEqual(["", "SEND_BACK,GIVE_BACK"]);
+  expect(answers("REFUNDED", "SELLER")).toEqual(["", ""]);
+  expect(answers("REFUNDED", "SELLER", now)).toEqual(["GIVE_BACK", "GIVE_BACK,REFUSE"]);
+  expect(answers("REFUNDED", "ADMIN", now)).toEqual(["", ""]);
+  expect(answers("WITHDRAWN")).toEqual(["", ""]);
 });
 
 it("lets a buyer ask the marketplace once, when the stall said no or gave back less than promised", () => {
