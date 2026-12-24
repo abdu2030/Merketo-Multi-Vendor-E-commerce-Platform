@@ -1,3 +1,4 @@
+import { apiRequest } from "./api";
 import { changeOrder, OrderAccess } from "./orders";
 import type { MoneyLeft } from "./refunds";
 
@@ -83,3 +84,29 @@ export const isOpen = ({ status }: OrderReturn) => status === "ASKED" || status 
 
 export const askForReturn = (access: OrderAccess, wish: ReturnWish) => changeOrder(access, "returns", wish);
 export const addReturnPhoto = (access: OrderAccess, file: string) => changeOrder<ReturnPhoto>(access, "returns/photos", { file });
+
+export type Answer = "GIVE_BACK" | "SEND_BACK" | "REFUSE";
+
+/** A return for a seller or an administrator, with what they can answer to it now. */
+export type StaffReturn = OrderReturn & { answers: Answer[] };
+
+export type SellerReturns = {
+  /** The ones that wait for someone come first, the oldest at the top. */
+  returns: (StaffReturn & { orderId: string })[];
+  /** Where you told the last buyer to send something. */
+  sendBackTo: string | null;
+};
+
+export type ReturnAnswer = {
+  how: "SEND_BACK" | "REFUSE";
+  /** What the page showed. */
+  status: OrderReturn["status"];
+  /** Where to send it, or why not. */
+  text: string;
+};
+
+export const getSellerReturns = (token: string) => apiRequest<SellerReturns>("/seller/returns", { token });
+
+export function answerReturn(by: "seller" | "admin", token: string, returnId: string, answer: ReturnAnswer) {
+  return apiRequest<void>(`/${by}/returns/${returnId}/answer`, { method: "POST", token, body: JSON.stringify(answer) });
+}

@@ -29,6 +29,8 @@ export type GiveBackChoice = {
   /** What the page showed, so nobody gives the same money back twice. */
   leftCents: number;
   reason: string;
+  /** The return that this money is for, and whether what came back can be sold again. */
+  endsReturn?: { returnId: string; restock: boolean };
 };
 
 const send = (path: string, token: string, body: unknown) => apiRequest<void>(path, { method: "POST", token, body: JSON.stringify(body) });
