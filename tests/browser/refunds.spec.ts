@@ -1,0 +1,113 @@
+import { test, expect, Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { PrismaClient } from "@prisma/client";
+import { hash } from "bcryptjs";
+import { Queue } from "bullmq";
+const { database } = require("./fixture.cjs");
+const db = new PrismaClient({ datasourceUrl: database });
+const emails = new Queue("emails", { connection: { host: "127.0.0.1", port: 16387 }, prefix: "marketobrowser" });
+const run = randomUUID();
+const password = randomUUID();
+const seller = `refund-seller-${run}@example.invalid`;
+const buyer = `refund-buyer-${run}@example.invalid`;
+const visitor = `refund-visitor-${run}@example.invalid`;
+const day = (days: number) => new Date(new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10));
+const ids: Record<string, string> = {};
+
+test.beforeAll(async () => {
+  const passwordHash = await hash(password, 8);
+  const { id: categoryId } = await db.category.create({ data: { name: "Refunds " + run, slug: "refunds-" + run } });
+  const stall = async (name: string, email: string, titles: string[]) => {
+    const { sellerProfile } = await db.user.create({ data: { email, fullName: "Tigist Seller", passwordHash, role: "SELLER", sellerProfile: { create: { status: "APPROVED",
+      store: { create: { name, slug: name.toLowerCase().replace(" ", "-") + "-" + run, description: "Fixture", status: "APPROVED",
+        products: { create: titles.map((title) => ({ title, slug: title.toLowerCase().replace(" ", "-") + "-" + run, description: "Fixture", priceCents: 2000, stockQuantity: 5, status: "APPROVED" as const, categoryId })) } } } } } },
+      include: { sellerProfile: { include: { store: { include: { products: true } } } } } });
+    return sellerProfile!.store!;
+  };
+  const pots = await stall("Refund Pots", seller, ["Refund mug", "Refund bowl"]);
+  const looms = await stall("Refund Looms", "other-" + seller, ["Refund rug"]);
+  const { id: buyerId } = await db.user.create({ data: { email: buyer, fullName: "Bethel Buyer", passwordHash } });
+
+  const order = async (name: string, who: object, stores: (typeof pots)[]) => {
+    const items = stores.flatMap(({ id, products }) => products.map((product) => ({ productId: product.id, storeId: id, productTitle: product.title, unitPriceCents: 2000, quantity: 1, totalCents: 2000, paidCents: 1800, sellerFulfillmentStatus: "PAID" as const })));
+    const totalCents = items.length * 1800 + stores.length * 600;
+    const { id } = await db.order.create({ data: { orderNumber: name + "-" + run, ...who, status: "PAID", subtotalCents: items.length * 2000, discountCents: items.length * 200, shippingCents: stores.length * 600, totalCents,
+      shippingAddress: { line1: "Test Street 1", city: "Addis Ababa", country: "ET" }, items: { create: items },
+      deliveries: { create: stores.map(({ id: storeId }) => ({ storeId, priceCents: 600, paidCents: 600, sendBy: day(1), arrivesFrom: day(3), arrivesTo: day(5) })) },
+      payment: { create: { providerRef: "cs_paid_" + randomUUID(), amountCents: totalCents, currency: "USD", status: "PAID" } } } });
+    ids[name] = id;
+  };
+  await order("TWO", { buyerId }, [pots, looms]);
+  await order("VISIT", { linkKey: "refund-" + run, contactName: "Vera Visitor", contactEmail: visitor }, [looms]);
+});
+test.afterAll(async () => {
+  await emails.close();
+  await db.$disconnect();
+});
+
+const main = (page: Page) => page.getByRole("main");
+const parcel = (page: Page, stall: string) => page.getByRole("region", { name: "Parcel from " + stall });
+const mailTo = async (address: string) => (await emails.getJobs()).filter(({ data }) => data.to === address).map(({ data }) => data);
+const stockOf = async (title: string) => (await db.product.findFirstOrThrow({ where: { slug: title.toLowerCase().replace(" ", "-") + "-" + run } })).stockQuantity;
+
+async function expectToFit(page: Page) {
+  await page.setViewportSize({ width: 390, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+}
+
+async function signIn(page: Page, email: string) {
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+}
+
+test("a buyer cancels what one stall hasn't sent, and sees the money come back", async ({ page }) => {
+  await signIn(page, buyer);
+  await page.goto("/dashboard/orders/" + ids.TWO);
+  await parcel(page, "Refund Pots").getByRole("button", { name: "Cancel what Refund Pots hasn’t sent" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cancel your order from Refund Pots?" });
+  // What they really paid: two things after a discount, and the delivery.
+  await expect(dialog.getByText("You get $42.00 back")).toBeVisible();
+  await expect(dialog.getByRole("listitem")).toHaveText(["1 × Refund mug", "1 × Refund bowl"]);
+  await expectToFit(page);
+  await dialog.getByRole("button", { name: "Keep it" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await stockOf("Refund mug")).toBe(5);
+
+  // The stall sends one of them while the page is open, so the amount isn't right any more.
+  await db.orderItem.updateMany({ where: { orderId: ids.TWO, productTitle: "Refund mug" }, data: { sellerFulfillmentStatus: "SHIPPED", sentAt: new Date() } });
+  const cancel = page.getByRole("button", { name: "Cancel what Refund Pots hasn’t sent" });
+  await cancel.click();
+  await dialog.getByRole("button", { name: "Yes, cancel it" }).click();
+  await expect(main(page).getByRole("alert")).toHaveText("This order has just changed. Look at it again before you decide.");
+  await cancel.click();
+  await expect(dialog.getByText("You get $18.00 back")).toBeVisible();
+  await expect(dialog.getByRole("listitem")).toHaveText(["1 × Refund bowl"]);
+  await expect(dialog.getByText("The delivery isn’t in it")).toBeVisible();
+  await dialog.getByRole("button", { name: "Yes, cancel it" }).click();
+
+  await expect(main(page).getByText("Cancelled. You get $18.00 back.")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(cancel).toHaveCount(0);
+  await expect(parcel(page, "Refund Pots").filter({ hasText: "Refund bowl" }).getByText("Cancelled", { exact: true })).toBeVisible();
+  await expect(page.getByRole("complementary").getByText("You cancelled at Refund Pots")).toBeVisible();
+  await expect(parcel(page, "Refund Looms").getByRole("button", { name: /^Cancel/ })).toBeVisible();
+  // The heading is about what still comes.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("1 of 2 parcels on the way");
+  await expectToFit(page);
+  expect(await stockOf("Refund bowl")).toBe(6);
+  expect((await mailTo(buyer)).filter(({ orderId }) => orderId === ids.TWO).map(({ amountCents, by, kind }) => [kind, by, amountCents])).toEqual([["order-refund", "BUYER", 1800]]);
+  expect((await mailTo(seller)).filter(({ orderId }) => orderId === ids.TWO).map(({ kind }) => kind)).toEqual(["seller-order-refund"]);
+});
+
+test("a visitor cancels from the link in their email", async ({ page }) => {
+  await page.goto("/orders/refund-" + run);
+  await page.getByRole("button", { name: "Cancel order" }).click();
+  await page.getByRole("button", { name: "Yes, cancel it" }).click();
+  await expect(page.getByRole("heading", { name: "This order was cancelled" })).toBeVisible();
+  await expect(page.getByText("Cancelled. You get $24.00 back.")).toBeVisible();
+  expect((await mailTo(visitor)).map(({ kind, linkKey }) => [kind, linkKey])).toEqual([["order-refund", "refund-" + run]]);
+});

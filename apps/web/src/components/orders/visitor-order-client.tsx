@@ -2,11 +2,11 @@
 
 import Link from "@/components/ui/link";
 import { useCallback, useEffect, useState } from "react";
-import { OrderView } from "@/components/orders/order-view";
+import { BuyerOrder } from "@/components/orders/buyer-order";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { Empty, Loading } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
-import { BuyerOrderDetail, getVisitorOrder } from "@/lib/orders";
+import { BuyerOrderDetail, cancelVisitorOrder, getVisitorOrder } from "@/lib/orders";
 
 /** An order that was paid for without an account, opened from the link in its emails. */
 export function VisitorOrderClient({ linkKey }: { linkKey: string }) {
@@ -31,7 +31,7 @@ export function VisitorOrderClient({ linkKey }: { linkKey: string }) {
     <ShopFrame>
       <div className="page pt-7 lg:pt-10">
         {order ? (
-          <OrderView order={order} />
+          <BuyerOrder onCancel={(offer) => cancelVisitorOrder(linkKey, offer)} onChange={setOrder} order={order} reload={() => getVisitorOrder(linkKey)} />
         ) : problem === "unknown" ? (
           <Empty
             action={

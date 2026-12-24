@@ -3,11 +3,11 @@
 import Link from "@/components/ui/link";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { OrderView } from "@/components/orders/order-view";
+import { BuyerOrder } from "@/components/orders/buyer-order";
 import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
 import { Empty, Loading } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
-import { BuyerOrderDetail, getBuyerOrder } from "@/lib/orders";
+import { BuyerOrderDetail, cancelBuyerOrder, getBuyerOrder } from "@/lib/orders";
 
 export function OrderDetailClient({ orderId }: { orderId: string }) {
   const { accessToken, isLoading: authLoading } = useAuth();
@@ -69,17 +69,18 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
     );
   }
 
-  const canReview = ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"].includes(order.status);
-
   return (
     <>
       <Link className="mb-2 inline-block py-1 text-sm text-muted underline underline-offset-4 hover:text-ink" href="/dashboard/orders">
         Your orders
       </Link>
-      <OrderView
+      <BuyerOrder
+        onCancel={(offer) => cancelBuyerOrder(accessToken!, orderId, offer)}
+        onChange={setOrder}
         order={order}
+        reload={() => getBuyerOrder(accessToken!, orderId)}
         renderBelowItem={(item) =>
-          canReview ? (
+          ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"].includes(item.sellerFulfillmentStatus) ? (
             <div className="mt-4">
               <ProductReviewsPanel compact productId={item.productId} productTitle={item.productTitle} showList={false} />
             </div>

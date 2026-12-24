@@ -1,5 +1,6 @@
 import type { DeliveryAddress } from "./addresses";
 import { apiRequest } from "./api";
+import type { Refund } from "./refunds";
 
 export type OrderStatus = "PENDING" | "PAID" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED" | "REFUNDED";
 
@@ -57,6 +58,10 @@ export type BuyerOrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
   shippingAddress: (DeliveryAddress & { label?: string }) | null;
   /** What each stall promised. Stalls without delivery prices promised nothing. */
   deliveries: { storeId: string; priceCents: number; sendBy: string; arrivesFrom: string; arrivesTo: string }[];
+  /** What the buyer already got back, or is owed. The oldest first. */
+  refunds: Refund[];
+  /** The stalls where something can still be cancelled, and what the buyer gets back for it. */
+  cancellable: Cancellable[];
   updatedAt: string;
   items: Array<{
     id: string;
@@ -90,6 +95,8 @@ export type BuyerOrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
   }>;
 };
 
+export type Cancellable = { storeId: string; amountCents: number; itemIds: string[] };
+
 export type BuyerOrdersResponse = {
   orders: BuyerOrderSummary[];
   total: number;
@@ -104,6 +111,16 @@ export function getBuyerOrders(accessToken: string) {
 /** The key is the secret part of the link in a visitor's emails. */
 export function getVisitorOrder(linkKey: string) {
   return apiRequest<BuyerOrderDetail>(`/visitor-orders/${encodeURIComponent(linkKey)}`);
+}
+
+const cancel = ({ amountCents, storeId }: Cancellable) => ({ method: "POST", body: JSON.stringify({ amountCents, storeId }) });
+
+export function cancelVisitorOrder(linkKey: string, offer: Cancellable) {
+  return apiRequest<BuyerOrderDetail>(`/visitor-orders/${encodeURIComponent(linkKey)}/cancel`, cancel(offer));
+}
+
+export function cancelBuyerOrder(accessToken: string, orderId: string, offer: Cancellable) {
+  return apiRequest<BuyerOrderDetail>(`/orders/${orderId}/cancel`, { ...cancel(offer), token: accessToken });
 }
 
 /** Emails someone without an account the links to their orders. The answer doesn't tell whether there are any. */
