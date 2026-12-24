@@ -29,6 +29,7 @@ import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, nameWithOption, withChosenVariant } from "../products/product-options";
 import { takeStock } from "../products/product-stock";
+import { AgreedTax, findTaxRate, workOutTax } from "../tax/tax";
 import { AddressFieldsDto } from "../users/dto/address-fields.dto";
 import {
   agreeOnDeliveries,
@@ -143,10 +144,11 @@ export class CheckoutService {
     }
 
     const country = findCountry(payer.address.country);
+    const taxRate = await findTaxRate(this.prisma, country);
     const deliveries = quoteEachStall(cart.items, country);
     const paidDeliveries = deliveries.filter(({ priceCents }) => priceCents > 0);
 
-    if (cart.items.length + paidDeliveries.length > 100) {
+    if (cart.items.length + paidDeliveries.length + (taxRate ? 1 : 0) > 100) {
       throw new BadRequestException("Stripe Checkout supports up to 100 line items per session.");
     }
 
@@ -175,7 +177,8 @@ export class CheckoutService {
     const discount = payer.discountCode
       ? (await findDiscount(this.prisma, payer.discountCode, { items: cart.items, deliveries }, codeUser)).agreed
       : undefined;
-    const snapshot = buildCheckoutSnapshot(cart, payer.address, { contact: payer.contact, deliveries, discount });
+    const tax = workOutTax(taxRate, { items: cart.items, deliveries, discount });
+    const snapshot = buildCheckoutSnapshot(cart, payer.address, { contact: payer.contact, deliveries, discount, tax });
     const { totalCents: amountCents } = priceOf(snapshot);
 
     if (amountCents < 1) {
@@ -219,7 +222,10 @@ export class CheckoutService {
             unit_amount: priceCents,
             product_data: { name: `Delivery from ${storeName}`, metadata: { storeId } }
           }
-        }))
+        })),
+        ...(tax?.cents
+          ? [{ quantity: 1, price_data: { currency, unit_amount: tax.cents, product_data: { name: `Tax, ${tax.basisPoints / 100}%` } } }]
+          : [])
       ],
       ...(coupon ? { discounts: [{ coupon: coupon.id }] } : {}),
       success_url: `${this.frontendUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
@@ -750,8 +756,8 @@ export class CheckoutService {
 
     const purchase =
       readCheckoutSnapshot(payment.checkoutSnapshot) ?? (await this.readPurchaseFromCart(tx, checkout));
-    const { deliveries = [], discount } = purchase;
-    const { discountCents, shippingCents, subtotalCents, totalCents } = priceOf(purchase);
+    const { deliveries = [], discount, tax } = purchase;
+    const { discountCents, shippingCents, subtotalCents, taxCents, totalCents } = priceOf(purchase);
 
     if (payment.amountCents !== totalCents || payment.currency !== purchase.currency) {
       this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
@@ -763,6 +769,7 @@ export class CheckoutService {
         currentSubtotalCents: subtotalCents,
         currentShippingCents: shippingCents,
         currentDiscountCents: discountCents,
+        currentTaxCents: taxCents,
         expectedCurrency: payment.currency,
         currentCurrency: purchase.currency
       });
@@ -805,6 +812,8 @@ export class CheckoutService {
         discountCents,
         discountCode: discount?.code,
         discountStoreId: discount?.storeId,
+        taxCents,
+        taxBasisPoints: tax?.basisPoints,
         totalCents,
         shippingAddress: purchase.shippingAddress,
         items: {
@@ -1281,7 +1290,7 @@ function isAsExpected(expected: ExpectedPaymentDto, amountCents: number, { deliv
 function buildCheckoutSnapshot(
   cart: CheckoutCart,
   shippingAddress: Prisma.InputJsonObject,
-  { contact, deliveries = [], discount }: { contact?: VisitorContact; deliveries?: StallDelivery[]; discount?: AgreedDiscount } = {}
+  { contact, deliveries = [], discount, tax }: { contact?: VisitorContact; deliveries?: StallDelivery[]; discount?: AgreedDiscount; tax?: AgreedTax } = {}
 ): CheckoutSnapshot {
   return {
     cartId: cart.id,
@@ -1299,7 +1308,8 @@ function buildCheckoutSnapshot(
     deliveries: agreeOnDeliveries(deliveries),
     shippingAddress,
     ...(contact ? { contact } : {}),
-    ...(discount ? { discount } : {})
+    ...(discount ? { discount } : {}),
+    ...(tax ? { tax } : {})
   };
 }
 

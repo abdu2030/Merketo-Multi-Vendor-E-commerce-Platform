@@ -8,7 +8,7 @@ export const CODE_PATTERN = /^[A-Z0-9]{4,20}$/;
 const SMALLEST_PAYMENT_CENTS = 50;
 
 /** What a buyer saves, and who pays for it: one stall, or the marketplace when storeId is null. */
-export type AgreedDiscount = { codeId: string; code: string; storeId: string | null; cents: number };
+export type AgreedDiscount = { codeId: string; code: string; kind: DiscountKind; storeId: string | null; cents: number };
 
 export type DiscountedOrder = {
   items: { quantity: number; product: { priceCents: number; store: { id: string } } }[];
@@ -65,7 +65,7 @@ export async function findDiscount(db: Prisma.TransactionClient, typed: string, 
 
   await assertUseLeft(db, terms, user);
 
-  return { agreed: { codeId: terms.id, code, storeId: terms.storeId, cents } satisfies AgreedDiscount, terms };
+  return { agreed: { codeId: terms.id, code, kind: terms.kind, storeId: terms.storeId, cents } satisfies AgreedDiscount, terms };
 }
 
 /** Call this right before saving a payment that uses the code. Everyone else who wants the code waits until it is saved. */

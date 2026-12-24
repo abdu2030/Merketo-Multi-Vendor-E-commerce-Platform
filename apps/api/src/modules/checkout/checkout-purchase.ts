@@ -2,6 +2,7 @@ import { Prisma, StockHoldStatus } from "@prisma/client";
 import { addWorkingDays, countWorkingDays, deliveryTotalOf, StallDelivery } from "../delivery/delivery";
 import { AgreedDiscount } from "../discounts/discount";
 import { returnStock, StockItem } from "../products/product-stock";
+import { AgreedTax } from "../tax/tax";
 
 // Stripe requires a payment page to stay open for at least 30 minutes. The extra minute keeps the
 // request valid when our clock and Stripe's differ slightly.
@@ -30,6 +31,7 @@ export type CheckoutSnapshot = {
   /** Without the stalls that hadn't set delivery prices. Missing from checkouts saved before any could. */
   deliveries?: AgreedDelivery[];
   discount?: AgreedDiscount;
+  tax?: AgreedTax;
   shippingAddress: Prisma.InputJsonObject;
   contact?: VisitorContact;
 };
@@ -39,12 +41,13 @@ export function readCheckoutSnapshot(value: Prisma.JsonValue): CheckoutSnapshot 
 }
 
 /** What is asked for when checkout starts, and what the order says after paying. */
-export function priceOf({ deliveries = [], discount, items }: CheckoutSnapshot) {
+export function priceOf({ deliveries = [], discount, items, tax }: CheckoutSnapshot) {
   const subtotalCents = items.reduce((total, item) => total + item.unitPriceCents * item.quantity, 0);
   const shippingCents = deliveryTotalOf(deliveries);
   const discountCents = discount?.cents ?? 0;
+  const taxCents = tax?.cents ?? 0;
 
-  return { subtotalCents, shippingCents, discountCents, totalCents: subtotalCents + shippingCents - discountCents };
+  return { subtotalCents, shippingCents, discountCents, taxCents, totalCents: subtotalCents + shippingCents - discountCents + taxCents };
 }
 
 /** Leaves out stalls that promise nothing and charge nothing, because they haven't set their delivery prices. */
