@@ -132,4 +132,12 @@ describe("email templates", () => {
     expect(renderSellerNewOrderEmail({ ...order, storeName: "Fern & Clay", days: ["Send it by 28 December."] }).text)
       .toContain("\n1 item and $6.00 for delivery, $36.00\nSend it by 28 December.\n");
   });
+
+  it("says what a discount code took off", () => {
+    const order = { recipientName: "Buyer", orderNumber: "ORD-1", itemCount: 1, deliveryCents: 600, discount: { cents: 300, code: "FERN10" }, totalCents: 3300, currency: "usd", orderUrl: "https://marketo.example/order" };
+
+    for (const email of [renderOrderConfirmationEmail(order), renderSellerNewOrderEmail({ ...order, storeName: "Fern" })]) {
+      expect(email.text).toContain("\n1 item and $6.00 for delivery, minus $3.00 with the code FERN10, $33.00\n");
+    }
+  });
 });

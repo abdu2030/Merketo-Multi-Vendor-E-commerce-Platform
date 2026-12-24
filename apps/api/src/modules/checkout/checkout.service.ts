@@ -998,6 +998,7 @@ export class CheckoutService {
         items: context.items,
         itemCount: context.itemCount,
         deliveryCents: context.deliveryCents,
+        discount: context.discount,
         totalCents: context.totalCents,
         currency: context.currency,
         days: context.days
@@ -1013,7 +1014,8 @@ export class CheckoutService {
           items: seller.items,
           itemCount: seller.itemCount,
           deliveryCents: seller.deliveryCents,
-          totalCents: seller.totalCents + seller.deliveryCents,
+          discount: seller.discount,
+          totalCents: seller.totalCents + seller.deliveryCents - (seller.discount?.cents ?? 0),
           currency: context.currency,
           days: seller.days
         })
@@ -1075,6 +1077,9 @@ const orderEmailSelect = {
   id: true,
   orderNumber: true,
   shippingCents: true,
+  discountCents: true,
+  discountCode: true,
+  discountStoreId: true,
   totalCents: true,
   deliveries: {
     select: {
@@ -1201,8 +1206,11 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
     /** Of the items alone. */
     totalCents: number;
     deliveryCents: number;
+    /** Only from the stall's own code. */
+    discount?: { cents: number; code: string };
     days: string[];
   }>();
+  const discount = order.discountCode ? { cents: order.discountCents, code: order.discountCode } : undefined;
 
   for (const item of order.items) {
     const store = item.store;
@@ -1226,6 +1234,7 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
       itemCount: item.quantity,
       totalCents: item.totalCents,
       deliveryCents: delivery?.priceCents ?? 0,
+      discount: order.discountStoreId === store.id ? discount : undefined,
       days: delivery ? [`Send it by ${describeDays(delivery.sendBy, delivery.sendBy)}.`] : []
     });
   }
@@ -1234,6 +1243,7 @@ function buildOrderEmailContext(order: OrderEmailRecord, currency: string) {
     orderId: order.id,
     orderNumber: order.orderNumber,
     deliveryCents: order.shippingCents,
+    discount,
     totalCents: order.totalCents,
     currency,
     days: order.deliveries.map(({ arrivesFrom, arrivesTo, store }) => `${store.name}: arrives ${describeDays(arrivesFrom, arrivesTo)}`),

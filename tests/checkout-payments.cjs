@@ -837,6 +837,13 @@ test("a stall's code takes a part off its own things only, and that stall pays f
   const [order] = await ordersOf(buyer);
   assert.deepEqual([order.subtotalCents, order.shippingCents, order.discountCents, order.totalCents], [9997, 600, 900, 9697]);
   assert.deepEqual([order.discountCode, order.discountStoreId], [code, mug.storeId]);
+
+  // The buyer and the stall that pays for it see the discount. The other stall gets its full price and hears nothing about it.
+  const discount = { cents: 900, code };
+  assert.equal((await new OrdersService(prisma).getBuyerOrder(buyer.id, order.id)).discountCode, code);
+  assert.deepEqual([(await sellerOrderOf(mug)).discount, (await sellerOrderOf(vase)).discount], [discount, null]);
+  const sent = (kind) => emails.filter((email) => email.kind === kind).map((email) => [email.discount, email.totalCents]).sort((a, b) => b[1] - a[1]);
+  assert.deepEqual([sent("order-confirmation"), sent("seller-new-order")], [[[discount, 9697]], [[discount, 5697], [undefined, 4000]]]);
 });
 
 test("a code of the marketplace counts for every stall, and none of them pays for it", async () => {
@@ -1076,6 +1083,10 @@ const startCheckout = (buyer, discountCode) => checkout.createCheckoutSession(bu
 async function createCode(terms) {
   const { code } = await db.discountCode.create({ data: { code: randomUUID().replaceAll("-", "").slice(0, 20).toUpperCase(), kind: "PERCENT", amount: 10, ...terms } });
   return code;
+}
+async function sellerOrderOf({ storeId }) {
+  const { sellerProfile } = await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } });
+  return (await new SellerOrdersService(prisma, {}).getAll(sellerProfile.userId, {})).items[0];
 }
 const saved = async (buyer, code, country) => (await cart.getDiscount({ userId: buyer.id }, code, country)).cents;
 

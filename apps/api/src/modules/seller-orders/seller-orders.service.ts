@@ -232,7 +232,13 @@ export class SellerOrdersService {
 
 const statusesOnTheWay = new Set<OrderStatus>([OrderStatus.PAID, OrderStatus.PROCESSING, OrderStatus.SHIPPED]);
 
-const orderDeliverySelect = { storeId: true, priceCents: true, sendBy: true } as const;
+/** What the whole order has once, however many of its things come from this stall. */
+const oncePerOrderSelect = {
+  deliveries: { select: { storeId: true, priceCents: true, sendBy: true } },
+  discountCents: true,
+  discountCode: true,
+  discountStoreId: true
+} as const;
 
 const sellerOrderItemListSelect = {
   id: true,
@@ -262,7 +268,7 @@ const sellerOrderItemListSelect = {
       status: true,
       shippingAddress: true,
       placedAt: true,
-      deliveries: { select: orderDeliverySelect },
+      ...oncePerOrderSelect,
       ...contactSelect,
       buyer: {
         select: {
@@ -300,7 +306,7 @@ const sellerOrderItemDetailSelect = {
       status: true,
       shippingAddress: true,
       placedAt: true,
-      deliveries: { select: orderDeliverySelect },
+      ...oncePerOrderSelect,
       linkKey: true,
       ...contactSelect,
       buyer: {
@@ -347,6 +353,9 @@ type SellerOrderItemListRecord = {
     shippingAddress: unknown;
     placedAt: Date;
     deliveries: { storeId: string; priceCents: number; sendBy: Date }[];
+    discountCents: number;
+    discountCode: string | null;
+    discountStoreId: string | null;
     contactName: string | null;
     contactEmail: string | null;
     buyer: { id: string; fullName: string; email: string } | null;
@@ -374,6 +383,7 @@ type SellerOrderItemDetailRecord = SellerOrderItemListRecord & {
 function formatSellerOrderItem(item: SellerOrderItemListRecord) {
   // An order can have things from other stalls, and what those charge is not this seller's business.
   const delivery = item.order.deliveries.find(({ storeId }) => storeId === item.storeId);
+  const { discountCents, discountCode, discountStoreId } = item.order;
 
   return {
     id: item.id,
@@ -397,6 +407,8 @@ function formatSellerOrderItem(item: SellerOrderItemListRecord) {
     },
     /** Paid once for everything this stall sends with the order. Null when the stall had no delivery prices yet. */
     delivery: delivery ? { priceCents: delivery.priceCents, sendBy: toDay(delivery.sendBy) } : null,
+    /** What the stall's own code took off the order, once for all of it. */
+    discount: discountCode && discountStoreId === item.storeId ? { cents: discountCents, code: discountCode } : null,
     buyer: buyerOf(item.order),
     /** Only until the parcel has arrived. After that, a list of old orders has no use for where people live. */
     shippingAddress: statusesOnTheWay.has(item.sellerFulfillmentStatus) ? readDeliveryAddress(item.order.shippingAddress) : null,
