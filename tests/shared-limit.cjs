@@ -81,6 +81,20 @@ test("the API counts what each visitor asks for, and nothing else", async (t) =>
   });
 });
 
+test("guessing discount codes is slow, and doesn't keep anyone from paying without one", async (t) => {
+  const { ask } = await startApi(t, { RATE_LIMIT_MAX: "1000" });
+  const limitOf = async (method, path, body) => {
+    const { headers } = await ask("203.0.113.1", { path, method, body: body && JSON.stringify(body), headers: { "Content-Type": "application/json" } });
+    return [headers.get("x-ratelimit-limit"), headers.get("x-ratelimit-remaining")].map(Number);
+  };
+
+  assert.deepEqual(await limitOf("GET", "/cart/discount?code=GUESS1"), [300, 299]);
+  assert.deepEqual(await limitOf("POST", "/checkout/sessions", { discountCode: "GUESS2" }), [300, 298], "both ways to guess count together");
+  assert.equal((await limitOf("POST", "/checkout/sessions", {}))[0], 1000);
+  assert.deepEqual(await limitOf("POST", "/seller/store/discounts", {}), [100, 99]);
+  assert.deepEqual(await limitOf("PUT", "/seller/store/discounts/any", {}), [100, 98]);
+});
+
 /** The whole API as it runs on Render, where each request has come through a machine of Cloudflare. */
 async function startApi(t, settings) {
   const { database, web } = require("./browser/fixture.cjs");
@@ -89,7 +103,7 @@ async function startApi(t, settings) {
     NODE_ENV: "test", BIND_HOST: "127.0.0.1", PORT: "15133", FRONTEND_URL: web, CORS_ORIGIN: web, DATABASE_URL: database, REDIS_URL: "redis://127.0.0.1:16387",
     QUEUE_PREFIX: randomUUID(), JWT_ACCESS_SECRET: randomUUID(), JWT_REFRESH_SECRET: randomUUID(), GMAIL_USER: "", GMAIL_APP_PASSWORD: "", ...settings } });
   t.after(() => server.kill());
-  const ask = (visitor, { headers, ...options } = {}) => fetch(api + "/health", { ...options, headers: { "X-Forwarded-For": visitor + ", 172.68.10.4", ...headers } });
+  const ask = (visitor, { headers, path = "/health", ...options } = {}) => fetch(api + path, { ...options, headers: { "X-Forwarded-For": visitor + ", 172.68.10.4", ...headers } });
   for (let n = 0; !(await ask("192.0.2.1").catch(() => null))?.ok; n++) {
     if (n >= 100 || server.exitCode !== null) throw new Error("The API didn't start.");
     await new Promise(resolve => setTimeout(resolve, 200));

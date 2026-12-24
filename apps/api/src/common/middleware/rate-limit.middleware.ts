@@ -69,6 +69,11 @@ export function createRateLimitMiddleware(options: RateLimitOptions) {
   };
 }
 
+/** For what one address should do only so often in an hour, on top of the limit on everything together. */
+export function limitEachAddress(shared: SharedRateCounter, name: string, max: number) {
+  return createRateLimitMiddleware({ keyGenerator: (request) => `${name}:${getClientIp(request)}`, max, shared, windowMs: 60 * 60_000 });
+}
+
 function getClientIp(request: Request) {
   return request.ip || request.socket.remoteAddress || "unknown";
 }
