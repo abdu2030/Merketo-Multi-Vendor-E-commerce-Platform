@@ -8,6 +8,7 @@ import {
   SellerStatus
 } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { stuckRefund } from "../refunds/what-is-left";
 
 @Injectable()
 export class AdminDashboardService {
@@ -20,7 +21,8 @@ export class AdminDashboardService {
       productsByStatus,
       ordersByStatus,
       paidRevenueByCurrency,
-      pendingSellerApplications
+      pendingSellerApplications,
+      stuckRefunds
     ] = await Promise.all([
       this.prisma.user.groupBy({
         by: ["role"],
@@ -47,16 +49,23 @@ export class AdminDashboardService {
       }),
       this.prisma.sellerApplication.count({
         where: { status: SellerApplicationStatus.PENDING }
-      })
+      }),
+      this.prisma.refund.count({ where: stuckRefund })
     ]);
+    // A payment that went back completely isn't counted at all.
+    const givenBack = await Promise.all(
+      paidRevenueByCurrency.map(({ currency }) =>
+        this.prisma.refund.aggregate({ where: { order: { payment: { currency, status: PaymentStatus.PAID } } }, _sum: { amountCents: true } })
+      )
+    );
 
     const userCounts = countBy(Object.values(Role), usersByRole, "role");
     const sellerCounts = countBy(Object.values(SellerStatus), sellersByStatus, "status");
     const productCounts = countBy(Object.values(ProductStatus), productsByStatus, "status");
     const orderCounts = countBy(Object.values(OrderStatus), ordersByStatus, "status");
-    const revenueByCurrency = paidRevenueByCurrency.map((row) => ({
+    const revenueByCurrency = paidRevenueByCurrency.map((row, index) => ({
       currency: row.currency,
-      totalCents: row._sum.amountCents ?? 0,
+      totalCents: (row._sum.amountCents ?? 0) - (givenBack[index]._sum.amountCents ?? 0),
       paymentCount: row._count._all
     }));
     const primaryRevenue = revenueByCurrency.find((row) => row.currency === "USD")
@@ -103,6 +112,7 @@ export class AdminDashboardService {
         paidPaymentCount: primaryRevenue.paymentCount,
         byCurrency: revenueByCurrency
       },
+      stuckRefunds,
       pendingApprovals: {
         sellerApplications: pendingSellerApplications,
         products: productCounts.PENDING_REVIEW,

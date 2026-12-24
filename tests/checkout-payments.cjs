@@ -11,6 +11,7 @@ const { VisitorCartCleaner } = require("../apps/api/dist/modules/cart/visitor-ca
 const { addWorkingDays } = require("../apps/api/dist/modules/delivery/delivery");
 const { SellerDeliveryService } = require("../apps/api/dist/modules/delivery/seller-delivery.service");
 const { CheckoutService } = require("../apps/api/dist/modules/checkout/checkout.service");
+const { AdminDashboardService } = require("../apps/api/dist/modules/admin-dashboard/admin-dashboard.service");
 const { AdminOrdersService } = require("../apps/api/dist/modules/admin-orders/admin-orders.service");
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
@@ -1392,9 +1393,11 @@ test("an administrator settles a refund that the bank refused", async () => {
     { items: [{ itemId: (await ordersOf(buyer))[0].items[0].id, amountCents: 2000, status: "PAID" }], deliveryCents: 0, leftCents: 2000, reason: "The stall closed" });
   const [refund] = await refundsFor(id);
   await assert.rejects(settle(refund.id, "AGAIN"), { status: 409 });
+  const stuck = async () => (await new AdminDashboardService(prisma).getStats()).stuckRefunds;
+  const stuckBefore = await stuck();
 
   await refuseLast(stripe);
-  assert.deepEqual([(await refundsFor(id))[0].status], ["FAILED"]);
+  assert.deepEqual([(await refundsFor(id))[0].status, await stuck()], ["FAILED", stuckBefore + 1]);
   // The buyer is still owed it, so nobody can give it a second time.
   assert.equal((await new AdminOrdersService(prisma, {}).getOne(id)).parts[0].left.totalCents, 0);
 
@@ -1481,6 +1484,21 @@ test("something that cost nothing can be cancelled, and older orders go by their
   await db.orderItem.updateMany({ where: { orderId: order.id }, data: { paidCents: null } });
   await refunds.cancel(theirs, { storeId: other.storeId, amountCents: 2000 });
   assert.deepEqual([stripe.sent.map(({ amount }) => amount), (await ordersOf(buyer))[0].status], [[2000], "CANCELLED"]);
+});
+
+test("what the shop earned is without the money that went back", async () => {
+  const earned = async () => (await new AdminDashboardService(prisma).getStats()).revenue.totalPaidCents;
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const buyer = await createBuyer([[product, 1]]);
+  const before = await earned();
+  await payAndNotify(await startCheckout(buyer));
+  assert.equal(await earned(), before + 2000);
+  const [order] = await ordersOf(buyer);
+  const part = (amountCents, leftCents) => giveBack(product, order.id, { items: [{ itemId: order.items[0].id, amountCents, status: "PAID" }], leftCents });
+  await part(300, 2000);
+  assert.equal(await earned(), before + 1700);
+  await part(1700, 1700);
+  assert.equal(await earned(), before);
 });
 
 function createStripe() {
