@@ -1,3 +1,4 @@
+import type { DeliveryAddress } from "./addresses";
 import { apiRequest } from "./api";
 
 export type SellerFulfillmentStatus = "PENDING" | "PAID" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED" | "REFUNDED";
@@ -35,6 +36,8 @@ export type SellerOrderItem = {
     fullName: string;
     email: string;
   };
+  /** Null once the parcel has arrived, or was cancelled. */
+  shippingAddress: DeliveryAddress | null;
   payment: {
     id: string;
     status: string;
