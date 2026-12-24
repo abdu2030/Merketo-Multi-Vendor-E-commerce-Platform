@@ -51,6 +51,8 @@ Principles applied:
 | GET | `/seller/dashboard` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own store metrics only |
 | GET | `/seller/store/settings` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own store settings |
 | PATCH | `/seller/store/settings` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; protected ids/status not accepted | Own store settings |
+| GET | `/seller/store/delivery` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own delivery prices |
+| PUT | `/seller/store/delivery` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; store id not accepted | Own delivery prices |
 | GET | `/seller/products` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own products only |
 | GET | `/seller/products/:id` | Yes | SELLER | Product owner `store.sellerProfile.userId`; 404 if not owned | Own product detail |
 | POST | `/seller/products` | Yes | SELLER | Store id derived from `user.id`; protected storeId not accepted | Created own product |
