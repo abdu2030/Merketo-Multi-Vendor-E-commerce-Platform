@@ -77,6 +77,11 @@ export type QueuedEmailJob = EmailRecipient & (
       trackingPage?: string;
     }
   | {
+      kind: "order-links";
+      /** The newest first. */
+      orders: { linkKey: string; orderNumber: string; placedAt: string }[];
+    }
+  | {
       kind: "back-in-stock";
       productTitle: string;
       productSlug: string;

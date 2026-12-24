@@ -316,6 +316,36 @@ export function renderShippingUpdateEmail(input: ShippingUpdateEmailInput): Emai
   };
 }
 
+/** The newest order has the button, and older ones have a link. */
+export function renderOrderLinksEmail(input: { recipientName: string; orders: { orderNumber: string; placedAt: string; url: string }[] }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const describe = ({ orderNumber, placedAt }: { orderNumber: string; placedAt: string }) =>
+    `Order ${orderNumber}, ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(placedAt))}`;
+  const [newest, ...older] = input.orders;
+  const subject = older.length ? "The links to your orders" : "The link to your order";
+  const body = [
+    "Someone asked us for this with your email address. If it wasn’t you, you can ignore this email.",
+    "Whoever has a link can see that order and where it goes, so keep this email to yourself.",
+    ...(older.length ? [`The newest is ${describe(newest)}. The others are below.`] : [describe(newest)])
+  ];
+  const links = older.map((order) => ({ label: describe(order), url: order.url }));
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "See your order", newest.url, links),
+    html: emailLayout({
+      preheader: "Follow each parcel, and see what you bought.",
+      heading: subject,
+      greeting: `Hi ${name},`,
+      body,
+      actionLabel: "See your order",
+      actionUrl: newest.url,
+      links,
+      reason: BOUGHT_SOMETHING
+    })
+  };
+}
+
 export function renderBackInStockEmail(input: BackInStockEmailInput): EmailTemplate {
   const name = input.recipientName.trim() || "there";
   // A line break in a title would break the subject.

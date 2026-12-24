@@ -233,6 +233,7 @@ Opening this URL in a browser returns 404 because browser requests use GET. Stri
 | GET | `/orders` | Buyer | Buyer orders |
 | GET | `/orders/:id` | Buyer | Buyer order detail |
 | GET | `/visitor-orders/:linkKey` | Whoever has the link | Order that was paid for without an account |
+| POST | `/visitor-orders/links` | Anyone | Email someone the links to what they bought without an account. The answer never says whether there are any |
 | GET | `/seller/orders` | Seller | Seller order items |
 | GET | `/seller/orders/:itemId` | Seller | Seller order item detail |
 | PATCH | `/seller/orders/:itemId/fulfillment` | Seller | Update fulfillment/tracking |

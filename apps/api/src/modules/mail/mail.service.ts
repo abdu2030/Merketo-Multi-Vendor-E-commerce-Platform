@@ -6,6 +6,7 @@ import {
   renderEmailVerificationEmail,
   renderNotificationEmail,
   renderOrderConfirmationEmail,
+  renderOrderLinksEmail,
   renderPasswordResetEmail,
   renderSellerDecisionEmail,
   renderSellerNewOrderEmail,
@@ -143,6 +144,11 @@ export class MailService implements OnModuleDestroy {
           trackingPage: job.trackingPage,
           orderUrl: this.buyerOrderUrl(job),
           forVisitor: Boolean(job.linkKey)
+        });
+      case "order-links":
+        return renderOrderLinksEmail({
+          recipientName: job.recipientName,
+          orders: job.orders.map(({ linkKey, orderNumber, placedAt }) => ({ orderNumber, placedAt, url: `${this.frontendUrl}/orders/${linkKey}` }))
         });
       case "back-in-stock":
         return renderBackInStockEmail({
