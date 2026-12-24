@@ -6,6 +6,7 @@ import { findCountry } from "../delivery/places";
 import { findDiscount } from "../discounts/discount";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
+import { findTaxRate, workOutTax } from "../tax/tax";
 import { CartCacheService } from "./cart-cache.service";
 import { CartOwner, createCartKey, hashCartKey } from "./cart-owner";
 import { AddCartItemDto } from "./dto/add-cart-item.dto";
@@ -64,12 +65,21 @@ export class CartService {
     return { totalQuantity: count };
   }
 
-  /** What each stall charges to send its part of the cart to a country, and when that arrives. */
+  /** What each stall charges to send its part of the cart to a country, when that arrives, and the tax there. */
   async getDelivery(owner: CartOwner, deliverTo: string) {
     const country = findCountry(deliverTo);
-    const stalls = quoteEachStall(await this.findDeliveredItems(await this.findCart(owner)), country);
+    const [items, taxRate] = await Promise.all([
+      this.findCart(owner).then((cart) => this.findDeliveredItems(cart)),
+      findTaxRate(this.prisma, country)
+    ]);
+    const stalls = quoteEachStall(items, country);
 
-    return { country: country?.name ?? deliverTo, stalls, totalCents: deliveryTotalOf(stalls) };
+    return {
+      country: country?.name ?? deliverTo,
+      stalls,
+      totalCents: deliveryTotalOf(stalls),
+      tax: workOutTax(taxRate, { items, deliveries: stalls }) ?? null
+    };
   }
 
   /** What a discount code takes off the cart, or an error that says why it can't be used. */
@@ -77,14 +87,25 @@ export class CartService {
     const cart = await this.findCart(owner);
     const items = await this.findDeliveredItems(cart);
     const user = cart?.userId ? await this.prisma.user.findUnique({ where: { id: cart.userId }, select: { email: true } }) : null;
+    const country = deliverTo ? findCountry(deliverTo) : null;
+    const deliveries = deliverTo ? quoteEachStall(items, country) : null;
     const { agreed, terms } = await findDiscount(
       this.prisma,
       typed,
-      { items, deliveries: deliverTo ? quoteEachStall(items, findCountry(deliverTo)) : null },
+      { items, deliveries },
       { userId: cart?.userId, email: user?.email, openCartId: cart?.id }
     );
+    const tax = workOutTax(await findTaxRate(this.prisma, country), { items, deliveries: deliveries ?? [], discount: agreed });
 
-    return { code: agreed.code, kind: terms.kind, amount: terms.amount, storeName: terms.store?.name ?? null, cents: agreed.cents };
+    return {
+      code: agreed.code,
+      kind: agreed.kind,
+      amount: terms.amount,
+      storeName: terms.store?.name ?? null,
+      cents: agreed.cents,
+      /** What the tax becomes with this code. */
+      tax: tax ?? null
+    };
   }
 
   /** A visitor without a cart gets one here, together with the key that opens it. We show that key only once. */

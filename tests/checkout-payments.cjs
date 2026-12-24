@@ -996,6 +996,81 @@ test("nobody gets a payment page that asks for another amount than we worked out
   assert.equal((await startCheckout(buyer)).amountCents, 2000);
 });
 
+test("tax is a line of its own, and the order keeps what the buyer agreed to", async () => {
+  const [mug, vase] = [await createProduct({ priceCents: 1999, stock: 9 }), await createProduct({ priceCents: 4000, stock: 9 })];
+  await setDelivery(mug, [toUnitedStates]);
+  await setTax({ country: "US", basisPoints: 1550, onDelivery: true }, { country: "ET", basisPoints: 1500, onDelivery: false });
+  const buyer = await createBuyer([[mug, 3], [vase, 1]]);
+
+  // 15.5% of $105.97 is $16.42535.
+  const quote = await cart.getDelivery({ userId: buyer.id }, "United States");
+  assert.deepEqual([quote.totalCents, quote.tax], [600, { basisPoints: 1550, cents: 1643 }]);
+  assert.deepEqual((await cart.getDelivery({ userId: buyer.id }, "ET")).tax, { basisPoints: 1500, cents: 1500 });
+  assert.equal((await cart.getDelivery({ userId: buyer.id }, "FR")).tax, null);
+
+  const session = await startCheckout(buyer);
+  assert.equal(session.amountCents, 9997 + 600 + 1643);
+  const { amount_total, line_items } = stripe.sessions.get(session.sessionId);
+  assert.equal(amount_total, session.amountCents);
+  assert.deepEqual([line_items.at(-1).price_data.product_data.name, line_items.at(-1).price_data.unit_amount, line_items.length], ["Tax, 15.5%", 1643, 4]);
+
+  // What an administrator changes now is for the next buyer.
+  await setTax({ country: "US", basisPoints: 100, onDelivery: false });
+  await payAndNotify(session);
+  const [order] = await ordersOf(buyer);
+  assert.deepEqual([order.subtotalCents, order.shippingCents, order.taxCents, order.taxBasisPoints, order.totalCents], [9997, 600, 1643, 1550, 12240]);
+  assert.equal(stripe.refunded.length, 0);
+
+  // The marketplace keeps the tax, so it isn't in what a stall earns.
+  assert.deepEqual(emails.filter(({ kind }) => kind === "seller-new-order").map(({ totalCents }) => totalCents).sort(), [4000, 6597]);
+});
+
+test("a discount makes the tax lower, by as much as the cart said", async () => {
+  const mug = await createProduct({ priceCents: 5000, stock: 99 });
+  await setDelivery(mug, [{ ...toUnitedStates, priceCents: 1000 }]);
+  const codes = { items: await createCode({ kind: "AMOUNT", amount: 1000 }), delivery: await createCode({ kind: "FREE_DELIVERY", amount: 0 }) };
+
+  for (const [onDelivery, code, taxCents] of [[false, "items", 400], [true, "items", 500], [false, "delivery", 500], [true, "delivery", 500]]) {
+    await setTax({ country: "US", basisPoints: 1000, onDelivery });
+    const buyer = await createBuyer([[mug, 1]]);
+    assert.deepEqual((await cart.getDiscount({ userId: buyer.id }, codes[code], "US")).tax, { basisPoints: 1000, cents: taxCents });
+    const session = await startCheckout(buyer, codes[code]);
+    assert.equal(session.amountCents, 5000 + taxCents);
+    await payAndNotify(session);
+    const [order] = await ordersOf(buyer);
+    assert.deepEqual([order.discountCents, order.taxCents, order.totalCents], [1000, taxCents, 5000 + taxCents], code + onDelivery);
+  }
+});
+
+test("nobody pays a tax that their page didn't show, and a visitor pays the same as anyone", async () => {
+  const mug = await createProduct({ priceCents: 2000, stock: 9 });
+  const buyer = await createBuyer([[mug, 1]]);
+  const pay = (totalCents) => checkout.createCheckoutSession(buyer.id, { addressId: buyer.addressId, expected: { totalCents, arrivals: [] } });
+  await setTax({ country: "US", basisPoints: 800, onDelivery: false });
+
+  await assert.rejects(pay(2000), { status: 409, message: /has just changed/ });
+  assert.equal(stripe.sessions.size, 0);
+  assert.equal(await stockOf(mug), 9);
+  assert.equal((await pay(2160)).amountCents, 2160);
+
+  const session = await startVisitorCheckout(await addAsVisitor([mug, 1]));
+  await payAndNotify(session);
+  const { taxBasisPoints, taxCents, totalCents } = await visitorOrderFor(session);
+  assert.deepEqual([taxBasisPoints, taxCents, totalCents], [800, 160, 2160]);
+  assert.equal((await startVisitorCheckout(await addAsVisitor([mug, 1]), { country: "FR" })).amountCents, 2000);
+});
+
+test("a payment that was open before there was a tax still becomes an order", async () => {
+  const buyer = await createBuyer([[await createProduct({ priceCents: 2000, stock: 3 }), 1]]);
+  const session = await startCheckout(buyer);
+  await setTax({ country: "US", basisPoints: 1500, onDelivery: true });
+
+  await payAndNotify(session);
+  const [order] = await ordersOf(buyer);
+  assert.deepEqual([order.taxCents, order.taxBasisPoints, order.totalCents], [0, null, 2000]);
+  assert.equal(stripe.refunded.length, 0);
+});
+
 test("of the people who change the tax at the same moment, one gets it and the others are told", async () => {
   const lists = ["DE FR", "ET KE", "US CA", "JP KR", "BR AR"].map((pair) => pair.split(" ").map((country) => ({ country, basisPoints: 1000, onDelivery: true })));
   const { id } = await createAdmin();
@@ -1140,6 +1215,12 @@ async function setDelivery({ storeId }, rates) {
 
 const createAdmin = () =>
   db.user.create({ data: { email: "admin-" + randomUUID() + "@example.invalid", fullName: "Admin", passwordHash: "unused", role: "ADMIN" } });
+
+/** Saves the whole list the way an administrator does. */
+async function setTax(...rates) {
+  const taxRates = new TaxRatesService(prisma);
+  await taxRates.replace((await createAdmin()).id, { from: (await taxRates.get()).rates, rates });
+}
 
 const makeOverdue = (session) =>
   db.$executeRaw`UPDATE "payments" SET "holdExpiresAt" = now() - interval '1 hour' WHERE "providerRef" = ${session.sessionId}`;
