@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { OrderStatus, Prisma } from "@prisma/client";
+import { OrderStatus, Prisma, RefundDecider } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { isClosed, lockOrder } from "../orders/order-status";
@@ -8,6 +8,7 @@ import { moveParcel, stepDatesSelect } from "../orders/parcel-steps";
 import { PrismaService } from "../prisma/prisma.service";
 import { describeLeft, stuckRefund } from "../refunds/what-is-left";
 import { checkStaysSent } from "../returns/stays-sent";
+import { answersFor, lastAddressOf, needsMarketplace } from "../returns/what-can-come-back";
 import { ListAdminOrdersQueryDto } from "./dto/list-admin-orders-query.dto";
 import { UpdateAdminOrderStatusDto } from "./dto/update-admin-order-status.dto";
 
@@ -20,11 +21,12 @@ export class AdminOrdersService {
     private readonly auditLogs: AuditLogsService
   ) {}
 
-  async getAll({ page = 1, refunds, search, status }: ListAdminOrdersQueryDto) {
+  async getAll({ page = 1, refunds, returns, search, status }: ListAdminOrdersQueryDto) {
     const text = { contains: search, mode: "insensitive" as const };
     const where: Prisma.OrderWhereInput = {
       status,
       refunds: refunds ? { some: stuckRefund } : undefined,
+      returns: returns ? { some: needsMarketplace() } : undefined,
       OR: search ? [{ orderNumber: text }, { contactEmail: text }, { contactName: text }, { buyer: { OR: [{ email: text }, { fullName: text }] } }] : undefined
     };
     const [orders, total] = await Promise.all([
@@ -46,16 +48,28 @@ export class AdminOrdersService {
   }
 
   async getOne(orderId: string) {
-    const [order, stuck] = await Promise.all([
+    const [order, stuck, waiting] = await Promise.all([
       this.prisma.order.findUnique({ where: { id: orderId }, select: adminOrderDetailSelect }),
-      this.prisma.refund.findMany({ where: { orderId, ...stuckRefund }, select: { id: true } })
+      this.prisma.refund.findMany({ where: { orderId, ...stuckRefund }, select: { id: true } }),
+      this.prisma.orderReturn.findMany({ where: { orderId, ...needsMarketplace() }, select: { id: true } })
     ]);
 
     if (!order) {
       throw new NotFoundException("Order was not found.");
     }
 
-    return { ...formatAdminOrderDetail(order), stuckRefundIds: stuck.map(({ id }) => id) };
+    const detail = formatAdminOrderDetail(order);
+    const returns = await Promise.all(
+      detail.returns.map(async (one) => ({
+        ...one,
+        answers: answersFor(RefundDecider.ADMIN, one),
+        needsUs: waiting.some(({ id }) => id === one.id),
+        /** Where this stall told its last buyer to send something. */
+        sendBackTo: (await this.prisma.orderReturn.findFirst(lastAddressOf(one.storeId)))?.answer ?? null
+      }))
+    );
+
+    return { ...detail, returns, stuckRefundIds: stuck.map(({ id }) => id) };
   }
 
   async updateStatus(orderId: string, adminUserId: string, dto: UpdateAdminOrderStatusDto) {

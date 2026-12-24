@@ -1661,6 +1661,44 @@ test("when a buyer keeps it while the stall answers, only one of them gets their
   }
 });
 
+test("money for one thing never makes up for another", async () => {
+  // Two cups that come back one by one, and then a bowl and a mug.
+  const cup = await createProduct({ priceCents: 1000, stock: 9 });
+  await setDelivery(cup, [toUnitedStates]);
+  const [bowl, mug] = await createTwoAtOneStall();
+
+  for (const [things, asks] of [[[[cup, 2]], [[cup, 1000], [cup, 1600]]], [[[bowl, 1], [mug, 1]], [[bowl, 2000], [mug, 2600]]]]) {
+    const buyer = await createBuyer(things);
+    await payAndNotify(await startCheckout(buyer));
+    const [order] = await ordersOf(buyer);
+    const { id } = order, theirs = { id, buyerId: buyer.id }, storeId = things[0][0].storeId;
+    await db.orderItem.updateMany({ where: { orderId: id }, data: { sellerFulfillmentStatus: "DELIVERED", sentAt: new Date(), deliveredAt: new Date() } });
+    for (const [product, amountCents] of asks) await returns.ask(theirs, { storeId, items: [{ itemId: orderItem(order, product).id, quantity: 1 }], reason: "FAULTY", photoIds: [], amountCents });
+    const seen = async () => (await new OrdersService(prisma).getBuyerOrder(buyer.id, id)).returns;
+    const [first, second] = await seen();
+    const pay = async (returnId, lines, deliveryCents = 0) => {
+      const { items, left } = (await new AdminOrdersService(prisma).getOne(id)).parts.map(({ left }) => ({ left, items: lines.map(([product, amountCents]) => ({ itemId: orderItem(order, product).id, amountCents, status: "DELIVERED" })) }))[0];
+      await giveBack(things[0][0], id, { items, deliveryCents, leftCents: left.totalCents, endsReturn: { returnId, restock: false } });
+    };
+    const missing = async () => (await seen()).map(({ canAskForHelp, missing, refundCents, status }) => [status, refundCents, missing.items[0].amountCents, missing.deliveryCents, canAskForHelp]);
+
+    if (asks[0][0] === asks[1][0]) {
+      await pay(second.id, [[cup, 1000]]);
+      // What is missing is the delivery, and not the money of the other cup.
+      assert.deepEqual(await missing(), [["ASKED", 0, 1000, 0, false], ["REFUNDED", 1000, 0, 600, true]]);
+      await returns.askForHelp(theirs, second.id, "They kept the delivery");
+      // The stall can still make it right.
+      await pay(second.id, [], 600);
+      await pay(first.id, [[cup, 1000]]);
+      assert.deepEqual((await seen()).map(({ helpAskedAt, refundCents, status }) => [status, refundCents, helpAskedAt]), [["REFUNDED", 1000, null], ["REFUNDED", 1600, null]]);
+    } else {
+      await pay(first.id, [[bowl, 500], [mug, 2000]], 600);
+      assert.deepEqual((await missing()).map((one) => one.slice(0, 3)), [["REFUNDED", 1100, 1500], ["REFUNDED", 0, 0]]);
+      assert.deepEqual((await seen()).map(({ canAskForHelp }) => canAskForHelp), [true, false]);
+    }
+  }
+});
+
 test("a buyer who keeps something after all doesn't get the first delivery back", async () => {
   const [bowl, mug] = await createTwoAtOneStall(), cup = await createProduct({ priceCents: 1000, stock: 5 });
   await setDelivery(cup, [toUnitedStates]);
@@ -1760,6 +1798,208 @@ test("what a buyer returns stays sent, so it can't go on sale twice", async () =
   await returns.withdraw(theirs, returnId);
   await moveItem(product, item, "PROCESSING");
   assert.equal(await stockOf(product), 4);
+});
+
+test("when a stall says no, the buyer can ask the marketplace, which has the last word", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  await setDelivery(product, [toUnitedStates]);
+  const { buyer, id, itemId, theirs, wish } = await arrive(product, "FAULTY");
+  const [seller, admin] = [await sellerOf(product), await createBuyer([])];
+  const adminOrders = new AdminOrdersService(prisma);
+  const seen = async () => (await adminOrders.getOne(id)).returns[0];
+  const waiting = async () => [(await new AdminDashboardService(prisma).getStats()).waitingReturns, (await adminOrders.getAll({ returns: "waiting", search: (await ordersOf(buyer))[0].orderNumber })).total];
+  const [before] = await waiting();
+  await returns.ask(theirs, wish);
+  const { id: returnId } = await seen();
+  const decide = (how, status, text) => returns.answer("ADMIN", { actorUserId: admin.id }, returnId, { how, status, text });
+  assert.deepEqual([(await seen()).answers, (await seen()).needsUs], [["SEND_BACK", "GIVE_BACK", "REFUSE"], false]);
+
+  await assert.rejects(returns.askForHelp(theirs, returnId, "They never answer"), { status: 409 });
+  await returns.answerAsSeller(seller, returnId, { how: "REFUSE", status: "ASKED", text: "It was used" });
+  await assert.rejects(returns.askForHelp({ id, buyerId: seller }, returnId, "Not mine"), { status: 404 });
+  assert.deepEqual(await waiting(), [before, 0]);
+  await returns.askForHelp(theirs, returnId, "It was broken in the box");
+  await assert.rejects(returns.askForHelp(theirs, returnId, "Again"), { status: 409 });
+  assert.deepEqual([await waiting(), (await seen()).needsUs, (await seen()).helpNote], [[before + 1, 1], true, "It was broken in the box"]);
+  // That note is not for the stall.
+  assert.doesNotMatch(JSON.stringify(await returns.listForSeller(seller)), /broken in the box/);
+
+  emails.length = 0;
+  await decide("SEND_BACK", "REFUSED", "Bole Road 14, Addis Ababa");
+  assert.deepEqual(emails.map(({ answer, by, kind, news, stallPays }) => [kind, by, news, answer, stallPays]),
+    [["order-return", "ADMIN", "ACCEPTED", "Bole Road 14, Addis Ababa", true], ["seller-order-return", undefined, "ACCEPTED", "Bole Road 14, Addis Ababa", true]]);
+  assert.deepEqual([(await seen()).status, (await seen()).sendBackTo, await waiting()], ["ACCEPTED", null, [before, 0]]);
+  // The stall can't undo that.
+  await assert.rejects(returns.answerAsSeller(seller, returnId, { how: "REFUSE", status: "ACCEPTED", text: "Still no" }), { status: 409 });
+  await returns.sendBack(theirs, returnId, {});
+  const pay = (amountCents, leftCents, status) => ({ items: [{ itemId, amountCents, status }], deliveryCents: 0, leftCents, reason: "It came back", endsReturn: { returnId, restock: false } });
+  // Someone who asked before doesn't have to ask again when they get less than promised.
+  await giveBack(product, id, pay(500, 2600, "DELIVERED"));
+  assert.deepEqual([(await seen()).status, (await seen()).refundCents, (await seen()).needsUs], ["REFUNDED", 500, true]);
+  // The rest settles it, also when the stall doesn't say what it is for.
+  await giveBack(product, id, { ...pay(1500, 2100, "DELIVERED"), deliveryCents: 600, endsReturn: undefined });
+  assert.deepEqual([(await seen()).status, (await seen()).refundCents, (await seen()).needsUs, (await seen()).answers], ["REFUNDED", 2600, false, []]);
+});
+
+test("the marketplace adds what a stall kept, or says that it was enough", async () => {
+  for (const enough of [false, true]) {
+    const product = await createProduct({ priceCents: 2000, stock: 5 });
+    const { id, itemId, theirs, wish } = await arrive(product);
+    const admin = await createBuyer([]);
+    const seen = async () => (await new OrdersService(prisma).getBuyerOrder(theirs.buyerId, id)).returns[0];
+    await returns.ask(theirs, wish);
+    const { id: returnId } = await seen();
+    const pay = (amountCents, leftCents) => ({ items: [{ itemId, amountCents, status: "DELIVERED" }], deliveryCents: 0, leftCents, reason: "It came back", endsReturn: { returnId, restock: false } });
+    await giveBack(product, id, pay(500, 2000));
+    assert.deepEqual([(await seen()).status, (await seen()).canAskForHelp], ["REFUNDED", true]);
+    await returns.askForHelp(theirs, returnId, "They promised me 20 dollars");
+    emails.length = 0;
+
+    if (enough) {
+      await returns.answer("ADMIN", { actorUserId: admin.id }, returnId, { how: "REFUSE", status: "REFUNDED", text: "It came back used" });
+      assert.deepEqual(emails.map(({ kind, news }) => [kind, news]), [["order-return", "NO_MORE"], ["seller-order-return", "NO_MORE"]]);
+    } else {
+      const giveBackAsAdmin = (choice) => refunds.giveBack("ADMIN", { orderId: id, storeId: product.storeId, actorUserId: admin.id }, choice);
+      // The stall already decided whether it goes on sale again.
+      await db.orderReturn.update({ where: { id: returnId }, data: { sentAt: new Date() } });
+      await assert.rejects(giveBackAsAdmin({ ...pay(1500, 1500), endsReturn: { returnId, restock: true } }), { status: 409 });
+      await giveBackAsAdmin(pay(1500, 1500));
+    }
+
+    const { canAskForHelp, refundCents, status } = await seen();
+    assert.deepEqual([status, refundCents, canAskForHelp], ["REFUNDED", enough ? 500 : 2000, false]);
+  }
+});
+
+test("a stall that changes its mind and pays leaves nothing for the marketplace to look at", async () => {
+  for (const names of [true, false]) {
+    const product = await createProduct({ priceCents: 2000, stock: 5 });
+    const { id, itemId, theirs, wish } = await arrive(product);
+    await returns.ask(theirs, wish);
+    const seen = async () => (await new AdminOrdersService(prisma).getOne(id)).returns[0];
+    const { id: returnId } = await seen();
+    await returns.answerAsSeller(await sellerOf(product), returnId, { how: "REFUSE", status: "ASKED", text: "It was used" });
+    await returns.askForHelp(theirs, returnId, "It was not used");
+    await giveBack(product, id, { items: [{ itemId, amountCents: 2000, status: "DELIVERED" }], leftCents: 2000, ...(names && { endsReturn: { returnId, restock: false } }) });
+    const { answer, answers, canAskForHelp, needsUs, refundCents, status } = await seen();
+    assert.deepEqual([status, refundCents, answer, answers, needsUs, canAskForHelp], ["REFUNDED", 2000, null, [], false, false]);
+  }
+});
+
+test("money for one return leaves another alone while its buyer is still owed the delivery", async () => {
+  const [bowl, mug] = await createTwoAtOneStall();
+
+  for (const names of [true, false]) {
+    const buyer = await createBuyer([[bowl, 1], [mug, 1]]);
+    await payAndNotify(await startCheckout(buyer));
+    const [order] = await ordersOf(buyer);
+    const { id } = order, theirs = { id, buyerId: buyer.id }, [bowlId, mugId] = [bowl, mug].map((product) => orderItem(order, product).id);
+    await db.orderItem.updateMany({ where: { orderId: id }, data: { sellerFulfillmentStatus: "DELIVERED", sentAt: new Date(), deliveredAt: new Date() } });
+    const seen = async () => (await new AdminOrdersService(prisma).getOne(id)).returns;
+    const pay = (itemId, amountCents, leftCents, returnId) => giveBack(bowl, id, { items: itemId ? [{ itemId, amountCents, status: "DELIVERED" }] : [], deliveryCents: itemId ? 0 : amountCents, leftCents, ...(returnId && { endsReturn: { returnId, restock: false } }) });
+    await returns.ask(theirs, { storeId: bowl.storeId, items: [{ itemId: bowlId, quantity: 1 }], reason: "CHANGED_MIND", photoIds: [], amountCents: 2000 });
+    await returns.ask(theirs, { storeId: bowl.storeId, items: [{ itemId: mugId, quantity: 1 }], reason: "FAULTY", photoIds: [], amountCents: 2600 });
+    const [first, second] = await seen();
+
+    if (names) {
+      // The buyer doesn't agree with the stall, and that has to stay so when someone settles the other one.
+      await pay(mugId, 2000, 4600, second.id);
+      await returns.askForHelp(theirs, second.id, "They kept the delivery");
+      await pay(bowlId, 2000, 2600, first.id);
+      const [, { helpAskedAt, needsUs, refundCents }] = await seen();
+      assert.deepEqual([Boolean(helpAskedAt), needsUs, refundCents], [true, true, 2000]);
+    } else {
+      // The stall forgets to say what the money is for, and forgets the delivery too.
+      await giveBack(bowl, id, { items: [bowlId, mugId].map((itemId) => ({ itemId, amountCents: 2000, status: "DELIVERED" })), leftCents: 4600 });
+      assert.deepEqual((await seen()).map(({ amountCents, status }) => [status, amountCents]), [["REFUNDED", 2000], ["ASKED", 600]]);
+    }
+
+    await pay(null, 600, 600);
+    assert.equal((await refundsFor(id)).at(-1).returnId, second.id);
+    assert.deepEqual((await seen()).map(({ canAskForHelp, needsUs, status }) => [status, needsUs, canAskForHelp]), [["REFUNDED", false, false], ["REFUNDED", false, false]]);
+  }
+});
+
+test("once a buyer keeps something, a return that only waited for the delivery ends", async () => {
+  const [bowl, mug] = await createTwoAtOneStall();
+  const admin = await createBuyer([]);
+
+  for (const from of ["SENT", "REFUSED", "REFUNDED", "PAID BY THE MARKETPLACE"]) {
+    const buyer = await createBuyer([[bowl, 1], [mug, 1]]);
+    await payAndNotify(await startCheckout(buyer));
+    const [order] = await ordersOf(buyer);
+    const { id } = order, theirs = { id, buyerId: buyer.id }, [bowlId, mugId] = [bowl, mug].map((product) => orderItem(order, product).id);
+    await db.orderItem.updateMany({ where: { orderId: id }, data: { sellerFulfillmentStatus: "DELIVERED", sentAt: new Date(), deliveredAt: new Date() } });
+    await returns.ask(theirs, { storeId: bowl.storeId, items: [{ itemId: bowlId, quantity: 1 }], reason: "CHANGED_MIND", photoIds: [], amountCents: 2000 });
+    await returns.ask(theirs, { storeId: bowl.storeId, items: [{ itemId: mugId, quantity: 1 }], reason: "FAULTY", photoIds: [], amountCents: 2600 });
+    const seen = async () => (await new AdminOrdersService(prisma).getOne(id)).returns;
+    const [first, second] = await seen();
+
+    if (from === "PAID BY THE MARKETPLACE") {
+      await refunds.giveBack("ADMIN", { orderId: id, storeId: bowl.storeId, actorUserId: admin.id },
+        { items: [{ itemId: mugId, amountCents: 2000, status: "DELIVERED" }], deliveryCents: 600, leftCents: 4600, reason: "It was broken", endsReturn: { returnId: second.id, restock: false } });
+      await returns.withdraw(theirs, first.id);
+      // Nothing was missing, so it stays a decision of the marketplace.
+      assert.deepEqual((await seen()).map(({ answeredBy, status }) => [status, answeredBy]), [["REFUNDED", "ADMIN"]]);
+      continue;
+    }
+
+    if (from !== "REFUNDED") await db.orderReturn.update({ where: { id: second.id }, data: { status: from, answeredBy: "SELLER", answeredAt: new Date(), answer: "It was used", sentAt: new Date() } });
+    await giveBack(bowl, id, { items: [{ itemId: mugId, amountCents: 2000, status: "DELIVERED" }], leftCents: 4600, ...(from === "REFUNDED" && { endsReturn: { returnId: second.id, restock: false } }) });
+    if (from !== "SENT") await returns.askForHelp(theirs, second.id, "What about the delivery?");
+    assert.deepEqual([(await seen())[1].status, (await seen())[1].missing.totalCents, (await seen())[1].needsUs], [from, 600, from !== "SENT"]);
+
+    await returns.withdraw(theirs, first.id);
+    const [one] = await seen();
+    assert.deepEqual([one.id, one.status, one.missing.totalCents, one.needsUs, one.canAskForHelp, one.answers], [second.id, "REFUNDED", 0, false, false, []]);
+  }
+});
+
+test("a stall that isn't open any more can't answer returns", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const { id, theirs, wish } = await arrive(product);
+  const seller = await sellerOf(product);
+  await returns.ask(theirs, wish);
+  const { id: returnId } = await db.orderReturn.findFirstOrThrow({ where: { orderId: id } });
+  await db.store.update({ where: { id: product.storeId }, data: { status: "SUSPENDED" } });
+  await assert.rejects(returns.answerAsSeller(seller, returnId, { how: "REFUSE", status: "ASKED", text: "It was used" }), { status: 403 });
+  await assert.rejects(returns.listForSeller(seller), { status: 403 });
+});
+
+test("a stall can say no to something that a buyer never sends, also after the marketplace said yes", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const { id, theirs, wish } = await arrive(product);
+  const [seller, admin] = [await sellerOf(product), await createBuyer([])];
+  await returns.ask(theirs, wish);
+  const { id: returnId } = await db.orderReturn.findFirstOrThrow({ where: { orderId: id } });
+  await returns.answer("ADMIN", { actorUserId: admin.id }, returnId, { how: "SEND_BACK", status: "ASKED", text: "Bole Road 14, Addis Ababa" });
+  const refuse = () => returns.answerAsSeller(seller, returnId, { how: "REFUSE", status: "ACCEPTED", text: "It never came" });
+  await assert.rejects(refuse(), { status: 409 });
+  const { sendBy } = (await new OrdersService(prisma).getBuyerOrder(theirs.buyerId, id)).returns[0];
+  assert.equal(sendBy, new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
+  await db.orderReturn.update({ where: { id: returnId }, data: { answeredAt: new Date(Date.now() - 15 * 86_400_000) } });
+  await refuse();
+  assert.equal((await db.orderReturn.findUniqueOrThrow({ where: { id: returnId } })).status, "REFUSED");
+});
+
+test("a return that a stall leaves waiting comes to the marketplace by itself", async () => {
+  const product = await createProduct({ priceCents: 2000, stock: 5 });
+  const { id, theirs, wish } = await arrive(product);
+  const needsUs = async () => (await new AdminOrdersService(prisma).getOne(id)).returns[0].needsUs;
+  const daysAgo = (days) => new Date(Date.now() - days * 86_400_000);
+  await returns.ask(theirs, wish);
+  const change = (data) => db.orderReturn.updateMany({ where: { orderId: id }, data });
+
+  await change({ createdAt: daysAgo(2.9) });
+  assert.equal(await needsUs(), false);
+  await change({ createdAt: daysAgo(3.1) });
+  assert.equal(await needsUs(), true);
+  await change({ status: "SENT", sentAt: daysAgo(9.9) });
+  assert.equal(await needsUs(), false);
+  await change({ sentAt: daysAgo(10.1) });
+  assert.equal(await needsUs(), true);
+  await change({ status: "WITHDRAWN" });
+  assert.equal((await new AdminOrdersService(prisma).getAll({ returns: "waiting", search: id })).total, 0);
 });
 
 function createStripe() {

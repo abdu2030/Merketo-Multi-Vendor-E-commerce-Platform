@@ -155,12 +155,21 @@ describe("email templates", () => {
   });
 
   it("tells the stall what a buyer wants to return, and why", () => {
-    const { subject, text } = renderSellerOrderReturnEmail({ kind: "seller-order-return", news: "ASKED", to: "seller@marketo.example", recipientName: "Seller", orderId: "order", orderNumber: "ORD-1", storeName: "Fern",
+    const { subject, text } = renderSellerOrderReturnEmail({ kind: "seller-order-return", news: "ASKED", to: "seller@marketo.example", recipientName: "Seller", orderId: "order", orderNumber: "ORD-1", storeName: "Fern", stallPays: true,
       items: ["2 × Mug (Colour: Blue)"], why: "it’s damaged or doesn’t work", note: "A <b>crack</b>", returnsUrl: "https://marketo.example/returns" });
 
     expect(subject).toBe("Return for order ORD-1");
     expect(text).toContain("\nThe buyer wants to return this:\n2 × Mug (Colour: Blue)\nWhy: it’s damaged or doesn’t work.\nIn their words: A <b>crack</b>\nPlease answer within 3 days.");
     expect(text).toContain("\nAnswer the buyer: https://marketo.example/returns\n");
+  });
+
+  it("tells the stall what the marketplace decided", () => {
+    const textOf = (news: "ACCEPTED" | "REFUSED" | "NO_MORE") => renderSellerOrderReturnEmail({ kind: "seller-order-return", news, to: "seller@marketo.example", recipientName: "Seller", orderId: "order", orderNumber: "ORD-1", storeName: "Fern",
+      items: ["1 × Mug"], why: "it doesn’t fit", answer: "Bole Road 14", stallPays: false, returnsUrl: "https://marketo.example/returns" }).text;
+
+    expect(textOf("ACCEPTED")).toContain("send this back to you:\n1 × Mug\nWhere they send it: Bole Road 14\nThe buyer pays the postage.\nWhen you have it, give the buyer their money back.\n");
+    expect(textOf("REFUSED")).toContain("you don’t have to take this back:\n1 × Mug\nWhat we told the buyer: Bole Road 14\n");
+    expect(textOf("NO_MORE")).toContain("you gave enough back for this:\n1 × Mug\n");
   });
 
   it("tells the buyer where to send it, who pays for that, and what they get back", () => {
@@ -172,6 +181,7 @@ describe("email templates", () => {
     expect(textOf({ stallPays: false })).toContain("\nYou pay the postage.\n");
     expect(textOf({ news: "REFUSED", answer: "It was used" })).toContain("\nFern doesn’t take this back:\n1 × Mug\nReason: It was used\nIf you don’t agree, you can ask us");
     expect(textOf({ news: "REFUSED", by: "ADMIN" })).not.toContain("If you don’t agree");
+    expect(textOf({ news: "NO_MORE", by: "ADMIN", answer: "It came back used" })).toContain("\nWe looked at your return, and you don’t get more money back for this:\n1 × Mug\nReason: It came back used\n");
   });
 
   it("tells the buyer what the tax was", () => {

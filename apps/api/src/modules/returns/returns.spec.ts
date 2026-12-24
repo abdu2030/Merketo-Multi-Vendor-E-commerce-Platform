@@ -6,7 +6,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { createValidationException } from "../../common/validation/validation-errors";
 import { AnswerReturnDto, AskForReturnDto, ReturnPhotoDto, SendBackDto } from "./dto/return.dto";
-import { BuyerReturnsController, SellerReturnsController, VisitorReturnsController } from "./returns.controller";
+import { AdminReturnsController, BuyerReturnsController, SellerReturnsController, VisitorReturnsController } from "./returns.controller";
 
 const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, exceptionFactory: createValidationException });
 const problemsWith = (metatype: new () => object, value: object) =>
@@ -14,11 +14,12 @@ const problemsWith = (metatype: new () => object, value: object) =>
 
 describe("Returns", () => {
   it("lets only the right people in", () => {
-    expect([BuyerReturnsController, SellerReturnsController, VisitorReturnsController].map((controller) => [
+    expect([AdminReturnsController, BuyerReturnsController, SellerReturnsController, VisitorReturnsController].map((controller) => [
       Reflect.getMetadata(PATH_METADATA, controller),
       Reflect.getMetadata(GUARDS_METADATA, controller),
       Reflect.getMetadata(ROLES_KEY, controller)
     ])).toEqual([
+      ["admin/returns", [JwtAuthGuard, RolesGuard], [Role.ADMIN]],
       ["orders/:orderId/returns", [JwtAuthGuard], undefined],
       ["seller/returns", [JwtAuthGuard, RolesGuard], [Role.SELLER]],
       // Whoever has the secret link from the email, and only for that order.

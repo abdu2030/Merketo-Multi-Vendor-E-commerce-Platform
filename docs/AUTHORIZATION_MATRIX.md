@@ -45,8 +45,8 @@ Principles applied:
 | POST | `/visitor-orders/:linkKey/cancel` | No | Whoever has the link | The same key; the money can only go back to the way it was paid | One order; processor ref omitted |
 | POST | `/orders/:orderId/returns`, `/orders/:orderId/returns/photos` | Yes | Any authenticated user | `Order.id + buyerId`; 404 if not owned; only what was sent, for 30 days after it arrived, and only photos of the same order | Own order detail |
 | POST | `/visitor-orders/:linkKey/returns`, `/visitor-orders/:linkKey/returns/photos` | No | Whoever has the link | The same key and the same rules | One order; processor ref omitted |
-| POST | `/orders/:orderId/returns/:returnId/sent`, `/withdraw` | Yes | Any authenticated user | `Order.id + buyerId` and `OrderReturn.id + orderId`; 404 if not owned | Own order detail |
-| POST | `/visitor-orders/:linkKey/returns/:returnId/sent`, `/withdraw` | No | Whoever has the link | The same key and the same rules | One order; processor ref omitted |
+| POST | `/orders/:orderId/returns/:returnId/sent`, `/withdraw`, `/help` | Yes | Any authenticated user | `Order.id + buyerId` and `OrderReturn.id + orderId`; 404 if not owned | Own order detail |
+| POST | `/visitor-orders/:linkKey/returns/:returnId/sent`, `/withdraw`, `/help` | No | Whoever has the link | The same key and the same rules | One order; processor ref omitted |
 | POST | `/visitor-orders/links` | No | Public | Sends the links by email to the address they belong to, 3 times in 15 minutes; the answer is always the same | None |
 | GET | `/products` | No | Public | Public catalog filters approved data | Public product data |
 | GET | `/products/:slug` | No | Public | Public approved product by slug | Public product detail |
@@ -90,6 +90,7 @@ Principles applied:
 | GET | `/admin/orders` | Yes | ADMIN | Admin role gate | Admin order list with buyer contact/payment status |
 | GET | `/admin/orders/:id` | Yes | ADMIN | Admin role gate; 404 if missing | Admin order detail, includes provider ref |
 | PATCH | `/admin/orders/:id/status` | Yes | ADMIN | Admin role gate; actor from `user.id` | Admin order detail |
+| POST | `/admin/returns/:returnId/answer` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | Yes | ADMIN | Admin role gate; `Refund.id + orderId`; only when it didn't get through | None |
 | GET | `/admin/products/pending` | Yes | ADMIN | Admin role gate | Pending product data |
