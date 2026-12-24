@@ -48,6 +48,30 @@ describe("DTO validation and mass-assignment protection", () => {
     }
   });
 
+  it("says what is wrong with an address in one plain sentence for each field", async () => {
+    const typed = { email: "visitor@example.com", fullName: "Vera Visitor", line1: " Test Street 1 ", line2: " ", city: "Addis Ababa", country: "ET", phone: " +1 (555) 010-0100 " };
+    const problemsWith = (changed: object) => validate(CreateVisitorCheckoutDto, { ...typed, ...changed }).catch((error) => error.getResponse().errors);
+
+    await expect(problemsWith({})).resolves.toMatchObject({ line1: "Test Street 1", line2: undefined, country: "Ethiopia", phone: "+1 (555) 010-0100" });
+    await expect(problemsWith({ phone: "" })).resolves.toMatchObject({ phone: undefined });
+    await expect(problemsWith({ line1: "    ", city: undefined, country: "", phone: "call me" })).resolves.toEqual([
+      { field: "line1", messages: ["Enter your address, in 5 to 120 characters."] },
+      { field: "city", messages: ["Enter your city, in 2 to 80 characters."] },
+      { field: "country", messages: ["Choose a country from the list."] },
+      { field: "phone", messages: ["Enter the whole phone number, with 7 to 15 digits and no letters."] }
+    ]);
+
+    for (const phone of ["(+251) 911 234 567", "+1 - (555) 123-4567", "030/1234567", "+49 30 1234567."]) {
+      await expect(problemsWith({ phone })).resolves.toMatchObject({ phone });
+    }
+
+    await expect(problemsWith({ phone: "\u202a+1\u00a0555\u00a0010\u00a00100\u202c" })).resolves.toMatchObject({ phone: "+1 555 010 0100" });
+
+    for (const phone of ["123456", `1${" ".repeat(500)}234567`, "1".repeat(16), "+1 555 0100 ext. 5", 5550100, ["5550100"]]) {
+      await expect(problemsWith({ phone })).resolves.toEqual([expect.objectContaining({ field: "phone" })]);
+    }
+  });
+
   it("rejects malformed UUID/CUID route identifiers", () => {
     const parseCuidPipe = new ParseCuidPipe();
 

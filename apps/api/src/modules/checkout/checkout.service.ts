@@ -1144,7 +1144,8 @@ const addressSnapshotSelect = {
   city: true,
   state: true,
   country: true,
-  postalCode: true
+  postalCode: true,
+  phone: true
 } as const;
 
 type CheckoutCart = NonNullable<Awaited<ReturnType<CheckoutService["findCheckoutCart"]>>>;
@@ -1335,7 +1336,8 @@ function snapshotAddress(address: DeliveryAddress) {
     city: address.city,
     state: address.state,
     country: address.country,
-    postalCode: address.postalCode
+    postalCode: address.postalCode,
+    phone: address.phone
   };
 }
 

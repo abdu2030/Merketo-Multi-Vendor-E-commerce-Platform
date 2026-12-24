@@ -156,6 +156,8 @@ model Address {
   state      String?
   country    String
   postalCode String?
+  /// For the courier. Addresses that were saved before we asked don't have one.
+  phone      String?
   isDefault  Boolean  @default(false)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt

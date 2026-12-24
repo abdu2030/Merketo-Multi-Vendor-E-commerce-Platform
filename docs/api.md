@@ -92,9 +92,12 @@ Errors use:
   "state": "NY",
   "country": "US",
   "postalCode": "10001",
+  "phone": "+1 555 0100",
   "isDefault": true
 }
 ```
+
+`phone` is for the courier, and can be left out. The stalls in an order see the address and the number that it was paid with.
 
 ## Seller Applications
 
