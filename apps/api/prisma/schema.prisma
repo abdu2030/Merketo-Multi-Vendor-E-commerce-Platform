@@ -554,7 +554,13 @@ model OrderItem {
   quantity                Int
   totalCents              Int
   sellerFulfillmentStatus OrderStatus     @default(PAID)
+  /// Who brings it: a courier from our list, or a name that the seller typed.
+  courier                 String?
   trackingNumber          String?
+  /// When each step began. Null for a step that was skipped, or that came before these dates were kept.
+  packingAt               DateTime?
+  sentAt                  DateTime?
+  deliveredAt             DateTime?
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
   order                   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)

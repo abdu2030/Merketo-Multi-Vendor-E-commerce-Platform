@@ -115,6 +115,17 @@ describe("email templates", () => {
     expect(shippingUpdate.text).toContain("TRACK123");
   });
 
+  it("tells who brings a parcel, and links to the courier's page until it has arrived", () => {
+    const update = { recipientName: "Buyer", orderNumber: "ORD-1", productTitle: "Mug", courier: "Smith & Sons", trackingNumber: "JD1", trackingPage: "https://courier.example/?a=1&b=2", orderUrl: "https://marketo.example/order" };
+    const sent = renderShippingUpdateEmail({ ...update, status: "SHIPPED" });
+
+    expect(sent.text).toContain("\nSmith & Sons, tracking number JD1\n\nView order: https://marketo.example/order\nTrack parcel: https://courier.example/?a=1&b=2\n");
+    expect(sent.html).toContain("Smith &amp; Sons, tracking number JD1");
+    expect(sent.html).toMatch(/<a href="https:\/\/courier\.example\/\?a=1&amp;b=2"[^>]*>Track parcel<\/a>/);
+    expect(renderShippingUpdateEmail({ ...update, status: "DELIVERED" }).html).not.toContain("Track parcel");
+    expect(renderShippingUpdateEmail({ ...update, status: "SHIPPED", trackingPage: "javascript:alert(1)" }).html).not.toContain("javascript:");
+  });
+
   it("lists what was bought, with the options, and the total", () => {
     const order = { recipientName: "Buyer", orderNumber: "ORD-1", items: ["2 × Shoes (Colour: Blue, Size: 42)", "1 × Mug"], itemCount: 3, totalCents: 21400, currency: "usd", orderUrl: "https://marketo.example/order" };
     for (const email of [renderOrderConfirmationEmail(order), renderSellerNewOrderEmail({ ...order, storeName: "Fern" })]) {

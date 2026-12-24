@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { toDay } from "../delivery/delivery";
 import { PrismaService } from "../prisma/prisma.service";
+import { trackingPage } from "./couriers";
+import { hasLeftStall, StepDates, stepDatesSelect } from "./parcel-steps";
 
 @Injectable()
 export class OrdersService {
@@ -100,7 +102,7 @@ const orderDetailSelect = {
   taxBasisPoints: true,
   totalCents: true,
   shippingAddress: true,
-  deliveries: { select: { storeId: true, priceCents: true, arrivesFrom: true, arrivesTo: true } },
+  deliveries: { select: { storeId: true, priceCents: true, sendBy: true, arrivesFrom: true, arrivesTo: true } },
   placedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -119,7 +121,9 @@ const orderDetailSelect = {
       quantity: true,
       totalCents: true,
       sellerFulfillmentStatus: true,
+      courier: true,
       trackingNumber: true,
+      ...stepDatesSelect,
       product: {
         select: {
           id: true,
@@ -179,13 +183,13 @@ type OrderListRecord = {
   } | null;
 };
 
-type OrderDetailRecord = OrderListRecord & {
+type OrderDetailRecord = Omit<OrderListRecord, "items"> & {
   discountCode: string | null;
   taxBasisPoints: number | null;
   shippingAddress: unknown;
-  deliveries: { storeId: string; priceCents: number; arrivesFrom: Date; arrivesTo: Date }[];
+  deliveries: { storeId: string; priceCents: number; sendBy: Date; arrivesFrom: Date; arrivesTo: Date }[];
   updatedAt: Date;
-  items: Array<{
+  items: Array<StepDates & {
     id: string;
     productId: string;
     productTitle: string;
@@ -195,6 +199,7 @@ type OrderDetailRecord = OrderListRecord & {
     quantity: number;
     totalCents: number;
     sellerFulfillmentStatus: string;
+    courier: string | null;
     trackingNumber: string | null;
     product: { id: string; slug: string; status: string };
     store: { id: string; name: string; slug: string };
@@ -225,6 +230,8 @@ function formatOrderListItem(order: OrderListRecord) {
 }
 
 function formatOrderDetail(order: OrderDetailRecord) {
+  const { country } = (order.shippingAddress ?? {}) as { country?: unknown };
+
   return {
     id: order.id,
     orderNumber: order.orderNumber,
@@ -234,15 +241,19 @@ function formatOrderDetail(order: OrderDetailRecord) {
     taxBasisPoints: order.taxBasisPoints,
     shippingAddress: order.shippingAddress,
     // Only from stalls that had set their delivery prices.
-    deliveries: order.deliveries.map(({ arrivesFrom, arrivesTo, ...delivery }) => ({
+    deliveries: order.deliveries.map(({ arrivesFrom, arrivesTo, sendBy, ...delivery }) => ({
       ...delivery,
+      sendBy: toDay(sendBy),
       arrivesFrom: toDay(arrivesFrom),
       arrivesTo: toDay(arrivesTo)
     })),
     placedAt: order.placedAt,
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,
-    items: order.items,
+    items: order.items.map((item) => ({
+      ...item,
+      trackingPage: hasLeftStall(item.sellerFulfillmentStatus) ? trackingPage(item.courier, item.trackingNumber, country) : null
+    })),
     itemCount: order.items.length,
     payment: order.payment
   };

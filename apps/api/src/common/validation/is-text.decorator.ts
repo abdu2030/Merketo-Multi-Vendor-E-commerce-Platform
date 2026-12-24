@@ -19,6 +19,11 @@ export function IsOptionalText(max: number, message: string) {
   );
 }
 
+/** Text that we print in emails, where many mail apps turn a web address into a link. An empty field counts as left out. */
+export function IsOptionalTextWithoutLinks(max: number, message: string) {
+  return applyDecorators(IsOptionalText(max, message), Matches(/^(?!.*(?:[/\\:@]|\.\p{L}{2}))/su, { message }));
+}
+
 /** People write phone numbers in many ways, and copied ones can hold invisible marks. Only the count of digits has to make sense. */
 export function IsOptionalPhone(message: string) {
   return applyDecorators(

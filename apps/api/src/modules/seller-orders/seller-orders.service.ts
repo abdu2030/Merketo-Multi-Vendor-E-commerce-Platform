@@ -3,7 +3,9 @@ import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { toDay } from "../delivery/delivery";
 import { EmailQueueService } from "../jobs/email-queue.service";
+import { courierNames, readCourier, trackingPage } from "../orders/couriers";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
+import { hasLeftStall, moveParcel, StepDates, stepDatesSelect } from "../orders/parcel-steps";
 import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { returnStock } from "../products/product-stock";
@@ -50,6 +52,8 @@ export class SellerOrdersService {
         slug: store.slug
       },
       items: items.map(formatSellerOrderItem),
+      /** The couriers whose parcels a buyer can follow from the order. */
+      couriers: courierNames,
       metrics: {
         orderItems: items.length,
         orders: orderIds.size,
@@ -82,7 +86,9 @@ export class SellerOrdersService {
       throw new BadRequestException("Sellers can set paid, processing, shipped, delivered, or cancelled fulfillment status.");
     }
 
-    const trackingNumber = normalizeTrackingNumber(dto.trackingNumber);
+    // Something that is still at the stall has no courier yet.
+    const trackingNumber = hasLeftStall(dto.status) ? normalizeTrackingNumber(dto.trackingNumber) : null;
+    const courier = hasLeftStall(dto.status) ? readCourier(dto.courier) : null;
 
     if (dto.status === OrderStatus.SHIPPED && !trackingNumber) {
       throw new BadRequestException("Tracking number is required when marking an item as shipped.");
@@ -101,7 +107,9 @@ export class SellerOrdersService {
         variantId: true,
         quantity: true,
         sellerFulfillmentStatus: true,
-        trackingNumber: true
+        courier: true,
+        trackingNumber: true,
+        ...stepDatesSelect
       }
     });
 
@@ -109,7 +117,7 @@ export class SellerOrdersService {
       throw new NotFoundException("Seller order item was not found.");
     }
 
-    const { linkKey, updatedItem } = await this.prisma.$transaction(async (tx) => {
+    const { deliverTo, linkKey, updatedItem } = await this.prisma.$transaction(async (tx) => {
       if (dto.status === OrderStatus.CANCELLED) {
         const cancellation = await tx.orderItem.updateMany({
           where: {
@@ -118,7 +126,8 @@ export class SellerOrdersService {
           },
           data: {
             sellerFulfillmentStatus: OrderStatus.CANCELLED,
-            trackingNumber: null
+            courier,
+            trackingNumber
           }
         });
 
@@ -138,7 +147,9 @@ export class SellerOrdersService {
         await tx.orderItem.update({
           where: { id: itemId },
           data: {
+            ...moveParcel(existingItem.sellerFulfillmentStatus, dto.status, existingItem),
             sellerFulfillmentStatus: dto.status,
+            courier,
             trackingNumber
           }
         });
@@ -164,6 +175,10 @@ export class SellerOrdersService {
               from: existingItem.sellerFulfillmentStatus,
               to: dto.status
             },
+            courier: {
+              from: existingItem.courier,
+              to: courier
+            },
             trackingNumber: {
               from: existingItem.trackingNumber,
               to: trackingNumber
@@ -177,19 +192,21 @@ export class SellerOrdersService {
         select: sellerOrderItemDetailSelect
       });
 
-      return { linkKey: updatedItem.order.linkKey, updatedItem: formatSellerOrderItemDetail(updatedItem) };
+      return { deliverTo: readDeliveryAddress(updatedItem.order.shippingAddress).country, linkKey: updatedItem.order.linkKey, updatedItem: formatSellerOrderItemDetail(updatedItem) };
     });
 
     const shippingDetailsChanged =
       existingItem.sellerFulfillmentStatus !== dto.status ||
+      existingItem.courier !== courier ||
       existingItem.trackingNumber !== trackingNumber;
 
     if (
       shippingDetailsChanged &&
       (dto.status === OrderStatus.SHIPPED || dto.status === OrderStatus.DELIVERED)
     ) {
+      // The queue drops an id it has already seen. With the time in it, changing something back sends an email too.
       const changeDigest = createHash("sha256")
-        .update(`${dto.status}|${trackingNumber ?? ""}`)
+        .update(`${dto.status}|${trackingNumber ?? ""}|${courier ?? ""}|${updatedItem.updatedAt.toISOString()}`)
         .digest("hex")
         .slice(0, 16);
 
@@ -202,7 +219,9 @@ export class SellerOrdersService {
         orderNumber: updatedItem.order.orderNumber,
         productTitle: nameWithOption(updatedItem.productTitle, updatedItem.optionLabel),
         status: dto.status,
-        trackingNumber: trackingNumber ?? undefined
+        courier: courier ?? undefined,
+        trackingNumber: trackingNumber ?? undefined,
+        trackingPage: trackingPage(courier, trackingNumber, deliverTo) ?? undefined
       });
     }
 
@@ -251,7 +270,9 @@ const sellerOrderItemListSelect = {
   quantity: true,
   totalCents: true,
   sellerFulfillmentStatus: true,
+  courier: true,
   trackingNumber: true,
+  ...stepDatesSelect,
   createdAt: true,
   updatedAt: true,
   product: {
@@ -331,7 +352,7 @@ const sellerOrderItemDetailSelect = {
   }
 } as const;
 
-type SellerOrderItemListRecord = {
+type SellerOrderItemListRecord = StepDates & {
   id: string;
   storeId: string;
   productId: string;
@@ -342,6 +363,7 @@ type SellerOrderItemListRecord = {
   quantity: number;
   totalCents: number;
   sellerFulfillmentStatus: OrderStatus;
+  courier: string | null;
   trackingNumber: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -395,7 +417,11 @@ function formatSellerOrderItem(item: SellerOrderItemListRecord) {
     quantity: item.quantity,
     totalCents: item.totalCents,
     sellerFulfillmentStatus: item.sellerFulfillmentStatus,
+    courier: item.courier,
     trackingNumber: item.trackingNumber,
+    packingAt: item.packingAt,
+    sentAt: item.sentAt,
+    deliveredAt: item.deliveredAt,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     product: item.product,

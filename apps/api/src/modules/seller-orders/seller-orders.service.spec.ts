@@ -101,7 +101,11 @@ describe("SellerOrdersService", () => {
           id: "order_item_1",
           orderId: "order_1",
           sellerFulfillmentStatus: OrderStatus.PAID,
-          trackingNumber: null
+          courier: null,
+          trackingNumber: null,
+          packingAt: null,
+          sentAt: null,
+          deliveredAt: null
         })
       },
       $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx))
@@ -113,6 +117,7 @@ describe("SellerOrdersService", () => {
 
     await service.updateFulfillment("seller_user_1", "order_item_1", {
       status: OrderStatus.SHIPPED,
+      courier: " dhl ",
       trackingNumber: "TRACK123"
     });
 
@@ -128,14 +133,22 @@ describe("SellerOrdersService", () => {
         variantId: true,
         quantity: true,
         sellerFulfillmentStatus: true,
-        trackingNumber: true
+        courier: true,
+        trackingNumber: true,
+        packingAt: true,
+        sentAt: true,
+        deliveredAt: true
       }
     });
     expect(tx.orderItem.update).toHaveBeenCalledWith({
       where: { id: "order_item_1" },
       data: {
         sellerFulfillmentStatus: OrderStatus.SHIPPED,
-        trackingNumber: "TRACK123"
+        courier: "DHL",
+        trackingNumber: "TRACK123",
+        packingAt: undefined,
+        sentAt: expect.any(Date),
+        deliveredAt: null
       }
     });
     expect(tx.order.update).toHaveBeenCalledWith({
@@ -150,7 +163,9 @@ describe("SellerOrdersService", () => {
         orderNumber: "ORD-TEST",
         productTitle: "Seller Product (Size: 42)",
         status: OrderStatus.SHIPPED,
-        trackingNumber: "TRACK123"
+        courier: "DHL",
+        trackingNumber: "TRACK123",
+        trackingPage: expect.stringContaining("tracking-id=TRACK123&")
       })
     );
   });
