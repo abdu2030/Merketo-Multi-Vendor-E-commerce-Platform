@@ -16,6 +16,11 @@ export function placeName(place: string) {
   return names[place] ?? place;
 }
 
+/** Saved addresses hold the name of a country. Empty for one that isn't on our list. */
+export function countryCodeOf(country: string) {
+  return countryCodes.find((code) => code === country || names[code] === country) ?? "";
+}
+
 export function isCountry(code: string | undefined): code is string {
   return Boolean(code && countryCodes.includes(code));
 }

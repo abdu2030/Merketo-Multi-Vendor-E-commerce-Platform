@@ -18,7 +18,7 @@ export type Address = {
   updatedAt: string;
 };
 
-export type CreateAddressInput = {
+export type AddressInput = {
   label: string;
   line1: string;
   line2?: string;
@@ -43,11 +43,27 @@ export function getAddresses(accessToken: string) {
   });
 }
 
-export function createAddress(accessToken: string, input: CreateAddressInput) {
+export function createAddress(accessToken: string, input: AddressInput) {
   return apiRequest<Address>("/users/addresses", {
     method: "POST",
     token: accessToken,
     body: JSON.stringify(input)
+  });
+}
+
+export function updateAddress(accessToken: string, addressId: string, input: AddressInput) {
+  return apiRequest<Address>(`/users/addresses/${addressId}`, {
+    method: "PUT",
+    token: accessToken,
+    body: JSON.stringify(input)
+  });
+}
+
+/** Orders that were already placed keep the address. */
+export function deleteAddress(accessToken: string, addressId: string) {
+  return apiRequest<void>(`/users/addresses/${addressId}`, {
+    method: "DELETE",
+    token: accessToken
   });
 }
 

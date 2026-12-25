@@ -6,7 +6,7 @@ const { database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
 const password = randomUUID();
-const people = { renamed: `account-renamed-${run}@example.invalid`, twice: `account-twice-${run}@example.invalid` };
+const people = { renamed: `account-renamed-${run}@example.invalid`, mover: `account-mover-${run}@example.invalid`, twice: `account-twice-${run}@example.invalid` };
 const ids: Record<string, string> = {};
 
 test.beforeAll(async () => {
@@ -19,6 +19,7 @@ test.afterAll(() => db.$disconnect());
 
 const field = (page: Page, name: string) => page.getByRole("dialog").locator(`[name="${name}"]`);
 const save = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+const addresses = (page: Page) => page.getByRole("region").or(page.getByRole("main")).getByRole("listitem").filter({ has: page.getByRole("button", { name: /^Delete/ }) });
 
 /** The same as going to another window and coming back. */
 const comeBack = (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event("focus")));
@@ -75,6 +76,80 @@ test("someone changes their name and phone number, and the whole site knows", as
   expect([email, fullName, phone]).toEqual([people.renamed, "Hana Tesfaye", null]);
 });
 
+test("addresses can be added, changed, made the usual one and deleted", async ({ page }) => {
+  await openDetails(page, people.mover);
+  await expect(page.getByText("You haven’t saved an address yet.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Add an address" }).click();
+  await field(page, "country").selectOption("ET");
+  await save(page);
+  await expect(field(page, "line1")).toBeFocused();
+  await expect(field(page, "phone")).toHaveValue("+251 911 000 000");
+  await field(page, "line1").fill("12 Demo Street");
+  await field(page, "city").fill("Addis Ababa");
+  await expectToFit(page);
+  await save(page);
+  await expect(page.getByText("Home is saved.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add an address" })).toBeFocused();
+  await expect(addresses(page)).toHaveCount(1);
+  await expect(addresses(page)).toContainText("Home, your usual address");
+
+  await page.getByRole("button", { name: "Add an address" }).click();
+  await field(page, "label").fill("Work");
+  await field(page, "country").selectOption("KE");
+  await field(page, "line1").fill("7 Office Road");
+  await field(page, "line2").fill("Floor 3");
+  await field(page, "city").fill("Nairobi");
+  await save(page);
+  await expect(addresses(page)).toHaveCount(2);
+  await expect(addresses(page).last()).toContainText("7 Office Road, Floor 3, Nairobi, Kenya");
+
+  await page.getByRole("button", { name: "Make this the usual one: Work" }).click();
+  await expect(page.getByText("Work is your usual address now.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your addresses" })).toBeFocused();
+  await expect(addresses(page).first()).toContainText("Work, your usual address");
+
+  await page.getByRole("button", { name: "Change Work" }).click();
+  await expect(field(page, "country")).toHaveValue("KE");
+  await field(page, "line2").fill("");
+  await field(page, "city").fill("Mombasa");
+  await save(page);
+  await expect(addresses(page).first()).toContainText("7 Office Road, Mombasa, Kenya");
+  await expectToFit(page);
+
+  await page.goto("/cart");
+  await page.goBack();
+  await page.getByRole("button", { name: "Delete Work" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Orders you already placed still go there.");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Delete Work" })).toBeFocused();
+  await expect(addresses(page)).toHaveCount(2);
+  await page.getByRole("button", { name: "Delete Work" }).click();
+  await page.getByRole("button", { name: "Yes, delete it" }).click();
+  await expect(page.getByText("Work is deleted.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your addresses" })).toBeFocused();
+  await expect(addresses(page)).toHaveCount(1);
+  await expect(addresses(page)).toContainText("Home, your usual address");
+});
+
+test("a list that doesn't load can be tried again, and an address that another tab deleted is no problem", async ({ page }) => {
+  await db.address.deleteMany({ where: { userId: ids.mover } });
+  const { id } = await db.address.create({ data: { userId: ids.mover, label: "Parents", line1: "1 Family Lane", city: "Adama", country: "Ethiopia", isDefault: true } });
+  let isBroken = true;
+  await page.route("**/api/users/addresses", (route) => (isBroken ? route.fulfill({ status: 500, json: { message: "Internal server error" } }) : route.fallback()));
+  await openDetails(page, people.mover);
+  await expect(page.getByText("We couldn’t load your addresses. Please try again.")).toBeVisible();
+  isBroken = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(addresses(page)).toContainText("Parents, your usual address");
+
+  await db.address.delete({ where: { id } });
+  await page.getByRole("button", { name: "Delete Parents" }).click();
+  await page.getByRole("button", { name: "Yes, delete it" }).click();
+  await expect(page.getByText("Parents is deleted.")).toBeVisible();
+  await expect(page.getByText("You haven’t saved an address yet.")).toBeVisible();
+});
+
 test("what changed in another window shows up, so nothing old is saved over it", async ({ page }) => {
   await openDetails(page, people.twice);
   await expect(page.getByText("+251 911 000 000")).toBeVisible();
@@ -86,6 +161,31 @@ test("what changed in another window shows up, so nothing old is saved over it",
   await save(page);
   await expect(page.getByText("Your details are saved.")).toBeVisible();
   expect((await db.user.findUniqueOrThrow({ where: { id: ids.twice } })).phone).toBe("+251 922 000 000");
+});
+
+test("an address that changed or went in another window is no problem", async ({ page }) => {
+  const { id } = await db.address.create({ data: { userId: ids.twice, label: "Parents", line1: "1 Family Lane", city: "Adama", country: "Ethiopia", isDefault: true } });
+  await openDetails(page, people.twice);
+  await expect(addresses(page)).toContainText("1 Family Lane");
+  await db.address.update({ where: { id }, data: { line1: "2 New Lane" } });
+  await comeBack(page);
+  await expect(addresses(page)).toContainText("2 New Lane");
+
+  await page.getByRole("button", { name: "Change Parents" }).click();
+  await db.address.delete({ where: { id } });
+  await save(page);
+  await expect(page.getByRole("dialog").getByText("Address was not found.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("You haven’t saved an address yet.")).toBeVisible();
+});
+
+test("a phone number that couldn't be used isn't filled in for a new address", async ({ page }) => {
+  // Signing up takes any phone number.
+  await db.user.update({ where: { id: ids.twice }, data: { phone: "none yet" } });
+  await openDetails(page, people.twice);
+  await expect(page.getByText("none yet")).toBeVisible();
+  await page.getByRole("button", { name: "Add an address" }).click();
+  await expect(field(page, "phone")).toHaveValue("");
 });
 
 test("a name that was still being saved isn't kept for someone who signed out", async ({ page }) => {
