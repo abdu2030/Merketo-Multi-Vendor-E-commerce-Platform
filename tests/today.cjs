@@ -6,12 +6,14 @@ const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
 
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { SellerDashboardService } = require("../apps/api/dist/modules/seller-dashboard/seller-dashboard.service");
 const { SellerTodayService } = require("../apps/api/dist/modules/seller-dashboard/seller-today.service");
 const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
 const today = new SellerTodayService(prisma);
+const dashboard = new SellerDashboardService(prisma);
 const NOW = new Date("2026-12-25T21:30:00Z");
 
 let categoryId;
@@ -66,6 +68,7 @@ test("a stall with very many orders gets the most urgent ones, and hears how man
   const { count, orders } = (await see(stall)).toSend;
 
   assert.deepEqual([count, orders.length, orders[0].sendBy, orders.at(-1).sendBy], [53, 50, "2027-01-01", "2027-01-25"]);
+  assert.deepEqual((await dashboard.getDashboard(stall.userId)).waiting, { orders: 53, returns: 0 });
 });
 
 test("sales are added up for the seller's own days", async () => {
@@ -136,6 +139,16 @@ test("the rating is the one that shoppers see", async () => {
   }));
 
   assert.deepEqual((await see(stall)).rating, { average: 4.33, reviews: 3 });
+});
+
+test("the menu counts orders, and the returns that wait for the seller", async () => {
+  const [stall, other] = [await createStall(), await createStall()];
+  const { id: orderId } = await order(stall, { things: [{}, {}, other] });
+  await order(stall, { things: [{ sellerFulfillmentStatus: "SHIPPED" }] });
+  await db.orderReturn.createMany({ data: ["ASKED", "ACCEPTED", "SENT", "REFUNDED", "REFUSED", "WITHDRAWN"].map((status) => ({ orderId, storeId: stall.storeId, reason: "FAULTY", status })) });
+
+  assert.deepEqual((await dashboard.getDashboard(stall.userId)).waiting, { orders: 1, returns: 2 });
+  assert.deepEqual((await dashboard.getDashboard(other.userId)).waiting, { orders: 1, returns: 0 });
 });
 
 test("a stall that isn't open yet, or was closed, has no such page", async () => {
