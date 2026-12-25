@@ -47,7 +47,7 @@ export function Figures({ children }: { children: ReactNode }) {
   return <dl className="grid grid-cols-2 gap-x-4 gap-y-6 sm:gap-x-0 sm:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]">{children}</dl>;
 }
 
-export function Figure({ label, note, value }: { label: string; note?: string; value: string }) {
+export function Figure({ label, note, value }: { label: string; note?: ReactNode; value: string }) {
   return (
     <div className="min-w-0 sm:border-l sm:border-line sm:pl-6 sm:first:border-l-0 sm:first:pl-0">
       <dt className="text-sm text-muted">{label}</dt>
