@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateAddressDto } from "./dto/create-address.dto";
+import { UpdateProfileDto } from "./dto/update-profile.dto";
 
 @Injectable()
 export class UsersService {
@@ -26,6 +27,12 @@ export class UsersService {
     }
 
     return user;
+  }
+
+  async updateProfile(userId: string, { fullName, phone }: UpdateProfileDto) {
+    await this.prisma.user.update({ where: { id: userId }, data: { fullName, phone: phone ?? null } });
+
+    return this.getProfile(userId);
   }
 
   getAddresses(userId: string) {

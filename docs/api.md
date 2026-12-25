@@ -78,6 +78,7 @@ Errors use:
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | GET | `/users/profile` | Yes | Buyer/seller/admin profile |
+| PUT | `/users/profile` | Yes | Change name and phone number; without a phone number, the old one goes away |
 | GET | `/users/addresses` | Yes | List addresses |
 | POST | `/users/addresses` | Yes | Create address |
 | PATCH | `/users/addresses/:addressId/default` | Yes | Set default address |
