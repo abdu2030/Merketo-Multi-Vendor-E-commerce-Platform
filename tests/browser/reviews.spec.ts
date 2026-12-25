@@ -117,6 +117,7 @@ test("a buyer reviews what they got with the keyboard, and everyone sees it with
   await expectToFit(page);
   await page.keyboard.press("Escape");
   await expect(photos).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Photo 2 from Bethel B., larger" })).toBeFocused();
   await expectToFit(page);
 });
 

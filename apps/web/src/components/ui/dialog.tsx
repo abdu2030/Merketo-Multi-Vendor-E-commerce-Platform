@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useEffect, useId, useRef } from "react";
+import { ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { Close } from "@/components/ui/icons";
 
 /**
@@ -11,7 +11,8 @@ export function Dialog({ children, isBusy = false, onClose, title }: { children:
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
-  useEffect(() => {
+  // An ordinary effect would close it after it has left the page, too late to give the focus back to the button that opened it.
+  useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
 
