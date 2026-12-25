@@ -18,6 +18,11 @@ export function SellerProducts() {
   const { data: products, error: loadError, isLoading, reload } = useOwnData(getSellerProducts, "We couldn’t load your products. Please try again.");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const addButton = (
+    <Link className="btn btn-small" href={`${PRODUCTS}/new`}>
+      Add a product
+    </Link>
+  );
 
   async function archive(product: SellerProduct) {
     setError("");
@@ -36,9 +41,14 @@ export function SellerProducts() {
     <>
       <PageHead
         actions={
-          <Link className="btn btn-small" href={`${PRODUCTS}/new`}>
-            Add a product
-          </Link>
+          <>
+            {products?.length ? (
+              <Link className="btn btn-outline btn-small" href={`${PRODUCTS}/stock`}>
+                Change stock
+              </Link>
+            ) : null}
+            {addButton}
+          </>
         }
         title="Products"
       />

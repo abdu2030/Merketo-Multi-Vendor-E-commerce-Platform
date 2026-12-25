@@ -87,6 +87,17 @@ export type SellerProductChanges = {
   removedPhotoIds?: string[];
 };
 
+/** What a stall has left of one product. */
+export type ProductStock = {
+  id: string;
+  title: string;
+  status: ProductStatus;
+  stockQuantity: number;
+  optionNames: string[];
+  images: { url: string }[];
+  variants: { id: string; optionValues: string[]; stockQuantity: number }[];
+};
+
 let lastSave: Promise<unknown> = Promise.resolve();
 
 const LONGEST_WAIT_MS = 5000;
@@ -101,6 +112,8 @@ export function whileSaving<Saved>(save: Promise<Saved>) {
 export function afterSaving() {
   return Promise.race([lastSave, new Promise((resolve) => setTimeout(resolve, LONGEST_WAIT_MS))]);
 }
+
+export type StockChange = { productId: string; variantId?: string; seen: number; stockQuantity: number };
 
 export async function getSellerProducts(accessToken: string) {
   await afterSaving();
@@ -131,6 +144,17 @@ export function updateSellerProduct(productId: string, changes: SellerProductCha
 
 export function deleteProductDraft(productId: string, accessToken: string) {
   return apiRequest<{ id: string }>(`/seller/products/${productId}`, { method: "DELETE", token: accessToken });
+}
+
+export async function getStock(accessToken: string) {
+  await afterSaving();
+
+  return apiRequest<ProductStock[]>("/seller/products/stock", { token: accessToken });
+}
+
+/** Saves all of the numbers or none, and answers with the products that have changed. */
+export function changeStock(changes: StockChange[], accessToken: string) {
+  return apiRequest<ProductStock[]>("/seller/products/stock", { method: "PATCH", token: accessToken, body: JSON.stringify({ changes }) });
 }
 
 export function archiveSellerProduct(productId: string, accessToken: string) {
