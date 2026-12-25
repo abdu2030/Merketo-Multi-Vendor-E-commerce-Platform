@@ -18,7 +18,7 @@ const { OrdersService } = require("../apps/api/dist/modules/orders/orders.servic
 const { RefundSender } = require("../apps/api/dist/modules/refunds/refund-sender.service");
 const { RefundsService } = require("../apps/api/dist/modules/refunds/refunds.service");
 const { ReturnsService } = require("../apps/api/dist/modules/returns/returns.service");
-const { ReviewsService } = require("../apps/api/dist/modules/reviews/reviews.service");
+const { BuyerReviewsService } = require("../apps/api/dist/modules/reviews/buyer-reviews.service");
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { TaxRatesService } = require("../apps/api/dist/modules/tax/tax-rates.service");
@@ -1241,9 +1241,10 @@ test("what was sent can't be cancelled, and the rest doesn't get its delivery ba
   await assert.rejects(refunds.cancel(theirs, { storeId: pot.storeId, amountCents: 2600 }), { message: /too late/ });
 
   // Only what they kept can be reviewed.
-  const reviews = new ReviewsService(prisma, { create: async () => {} });
-  await assert.rejects(reviews.createVerifiedPurchaseReview(buyer.id, vase.id, { rating: 1, comment: "Never came" }), { status: 403 });
-  await reviews.createVerifiedPurchaseReview(buyer.id, pot.id, { rating: 5, comment: "Lovely" });
+  const reviews = new BuyerReviewsService(prisma, new AuditLogsService(prisma, { log: () => {} }), {}, { create: async () => {} });
+  const review = (product, rating, comment) => reviews.write(theirs, { itemId: orderItem(order, product).id, rating, comment, photoIds: [] });
+  await assert.rejects(review(vase, 1, "Never came"), { status: 409 });
+  await review(pot, 5, "Lovely");
 });
 
 test("when a buyer cancels while the seller sends it, only one of them gets their way", async () => {

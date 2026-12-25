@@ -56,6 +56,7 @@ test("a buyer reviews what they got, with photos and how the size fits", async (
     bought: "Blue, EU 42", name: "Sara K.", reply: null, takenDownFor: null
   });
   assert.deepEqual(await starsOf(shoe), [4, 1]);
+  assert.deepEqual((await db.auditLog.findMany({ where: { entityId: review.id } })).map(({ action, actorUserId }) => [action, actorUserId]), [["BUYER_REVIEW_CREATED", buyer.id]]);
   assert.deepEqual(news.map(({ message, title, userId }) => [userId, title, message]), [[stall.sellerId, "Sara K. reviewed Shoe", "They gave it 4 of 5 stars."]]);
 });
 
