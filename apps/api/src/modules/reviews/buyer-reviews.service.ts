@@ -1,5 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { NotificationType, Prisma } from "@prisma/client";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { NotificationType, Prisma, ReviewStatus } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -14,6 +14,8 @@ const MOST_PHOTOS_OF_A_THING = 12;
 /** What people write about the things they bought, from the order that these are in. */
 @Injectable()
 export class BuyerReviewsService {
+  private readonly logger = new Logger(BuyerReviewsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLogs: AuditLogsService,
@@ -81,6 +83,41 @@ export class BuyerReviewsService {
       // Once, or someone who deletes and writes it again could fill the stall's inbox.
       idempotencyKey: `review-created-${itemId}`
     });
+  }
+
+  /** Takes the photos away too. What an administrator took down stays, or the same words could come straight back. */
+  async remove(theirs: Theirs, reviewId: string) {
+    const photos = await this.prisma.$transaction(async (tx) => {
+      const where = "buyerId" in theirs ? { buyerId: theirs.buyerId } : { buyerId: null, orderItem: { order: theirs } };
+      const review = await tx.review.findFirst({ where: { id: reviewId, ...where }, select: { buyerId: true, productId: true, rating: true, photos: { select: { publicId: true } } } });
+
+      if (!review) {
+        throw new NotFoundException("Review was not found.");
+      }
+
+      await lockReviews(tx, review.productId);
+
+      if (!(await tx.review.deleteMany({ where: { id: reviewId, status: ReviewStatus.APPROVED } })).count) {
+        throw new ConflictException("This review can’t be deleted any more.");
+      }
+
+      await countStars(tx, review.productId);
+      await this.auditLogs.create({
+        actorUserId: review.buyerId,
+        action: "BUYER_REVIEW_DELETED",
+        entity: "Review",
+        entityId: reviewId,
+        metadata: { productId: review.productId, rating: review.rating }
+      }, tx);
+
+      return review.photos;
+    });
+
+    for (const { status } of await Promise.allSettled(photos.map(({ publicId }) => this.cloudinary.deleteImage(publicId)))) {
+      if (status === "rejected") {
+        this.logger.warn(`A photo of the deleted review ${reviewId} is still at Cloudinary.`);
+      }
+    }
   }
 }
 
