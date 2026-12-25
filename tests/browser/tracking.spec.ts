@@ -21,7 +21,7 @@ test.beforeAll(async () => {
   const list = (title: string) => ({ title, slug: title.toLowerCase().replace(" ", "-") + "-" + run, description: "Fixture", priceCents: 2500, stockQuantity: 9, status: "APPROVED" as const, categoryId });
   const { sellerProfile } = await db.user.create({ data: { email: seller, fullName: "Tigist Sender", passwordHash: await hash(password, 8), role: "SELLER", sellerProfile: { create: { status: "APPROVED",
     store: { create: { name: "Tracked Pots", slug: "tracked-" + run, description: "Fixture", status: "APPROVED", products: { create: [list("Sent mug"), list("Sent bowl")] } } } } } },
-    include: { sellerProfile: { include: { store: { include: { products: true } } } } } });
+    include: { sellerProfile: { include: { store: { include: { products: { orderBy: { id: "asc" } } } } } } } });
   const { id: storeId, products } = sellerProfile!.store!;
   const order = (orderNumber: string, key: string, placedAt: Date) => db.order.create({ data: { orderNumber, linkKey: key, placedAt, status: "PAID", contactName: "Vera Visitor", contactEmail: visitor, subtotalCents: 5000, totalCents: 5000,
     shippingAddress: { line1: "Visitor Street 1", city: "Addis Ababa", country: "ET" },
