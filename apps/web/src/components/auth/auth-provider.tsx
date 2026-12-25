@@ -42,6 +42,8 @@ type AuthState = {
   signUp: (input: RegisterInput) => Promise<void>;
   signOut: () => Promise<void>;
   refreshCurrentSession: () => Promise<AuthSession | null>;
+  /** For someone who changed their own details. */
+  keepUser: (user: AuthUser) => void;
 };
 
 /** One sign-in. Pages only ever see `token`, because many of them load their data again when it changes. */
@@ -221,6 +223,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await checkSession();
   }, [checkSession, replaceToken]);
 
+  const keepUser = useCallback((changed: AuthUser) => {
+    // They may have signed out while it was being saved.
+    if (signedIn.current?.userId === changed.id) {
+      localStorage.setItem(USER_KEY, JSON.stringify(changed));
+      setUser(changed);
+    }
+  }, []);
+
   const renewSignIn = useCallback(async (current: SignedIn) => {
     // Another tab couldn’t finish signing out, so this one must not keep the session going.
     if (localStorage.getItem(SIGNING_OUT_KEY) !== null) {
@@ -298,7 +308,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       signOut,
-      refreshCurrentSession
+      refreshCurrentSession,
+      keepUser
     }),
     [
       accessToken,
@@ -306,6 +317,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       isSessionUnknown,
       isSigningOut,
+      keepUser,
       refreshCurrentSession,
       retrySession,
       signIn,

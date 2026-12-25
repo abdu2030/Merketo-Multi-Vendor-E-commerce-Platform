@@ -49,6 +49,19 @@ export function refreshSession() {
   });
 }
 
+export function getProfile(accessToken: string) {
+  return apiRequest<AuthUser>("/users/profile", { token: accessToken });
+}
+
+/** An empty phone number takes the old one away. */
+export function updateProfile(accessToken: string, changed: { fullName: string; phone: string }) {
+  return apiRequest<AuthUser>("/users/profile", {
+    method: "PUT",
+    token: accessToken,
+    body: JSON.stringify(changed)
+  });
+}
+
 const RETRY_PAUSES_MS = [1000, 4000];
 const LONGEST_PAUSE_MS = 10_000;
 
