@@ -120,7 +120,22 @@ enum PayoutStatus {
 enum ReviewStatus {
   PENDING
   APPROVED
+  /// An administrator took it down.
   REJECTED
+}
+
+enum ReviewFit {
+  SMALL
+  AS_EXPECTED
+  LARGE
+}
+
+enum ReportReason {
+  FAKE
+  RUDE
+  PRIVATE_DETAILS
+  NOT_ABOUT_IT
+  OTHER
 }
 
 enum NotificationType {
@@ -155,6 +170,7 @@ model User {
   orders              Order[]
   payments            Payment[]
   reviews             Review[]
+  reviewReports       ReviewReport[]
   notifications       Notification[]
   auditLogs           AuditLog[]          @relation("AuditActor")
   inventoryLogs       InventoryLog[]      @relation("InventoryActor")
@@ -616,6 +632,8 @@ model OrderItem {
   variant                 ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
   refundLines             RefundLine[]
   returnItems             OrderReturnItem[]
+  review                  Review?
+  reviewPhotos            ReviewPhoto[]
 
   @@index([orderId])
   @@index([productId])
@@ -802,22 +820,71 @@ model Payout {
   @@map("payouts")
 }
 
+/// Written by an account, or by someone who bought without one. The database checks that it belongs to one of the two.
 model Review {
-  id        String       @id @default(cuid())
-  productId String
-  buyerId   String
-  rating    Int
-  comment   String
-  images    String[]     @default([])
-  status    ReviewStatus @default(APPROVED)
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
-  product   Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
-  buyer     User         @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  id           String         @id @default(cuid())
+  productId    String
+  /// Null for someone who bought without an account. Their name is on the order.
+  buyerId      String?
+  /// What they bought. Null on reviews older than this column.
+  orderItemId  String?        @unique
+  rating       Int
+  comment      String
+  fit          ReviewFit?
+  /// The size that this person usually wears, in their own words.
+  usualSize    String?
+  /// Web addresses, from before people could add their own photos.
+  images       String[]       @default([])
+  status       ReviewStatus   @default(APPROVED)
+  /// For the buyer to read: why an administrator took it down.
+  takenDownFor String?
+  /// What the stall says to it.
+  reply        String?
+  repliedAt    DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  product      Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  buyer        User?          @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  orderItem    OrderItem?     @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  photos       ReviewPhoto[]
+  reports      ReviewReport[]
 
   @@unique([productId, buyerId])
   @@index([status])
   @@map("reviews")
+}
+
+/// A buyer adds these one by one, before they post their review. Until then they belong to no review.
+model ReviewPhoto {
+  id          String    @id @default(cuid())
+  orderItemId String
+  reviewId    String?
+  url         String
+  publicId    String
+  createdAt   DateTime  @default(now())
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  review      Review?   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@index([orderItemId])
+  @@index([reviewId])
+  @@map("review_photos")
+}
+
+/// Someone thinks that a review, or the stall's reply to it, shouldn't be here. It goes away when an administrator decides.
+model ReviewReport {
+  id        String       @id @default(cuid())
+  reviewId  String
+  /// Null for someone who wasn't signed in.
+  userId    String?
+  reason    ReportReason
+  note      String?
+  createdAt DateTime     @default(now())
+  review    Review       @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  user      User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([reviewId, userId])
+  @@index([userId])
+  @@map("review_reports")
 }
 
 model WebhookEvent {
