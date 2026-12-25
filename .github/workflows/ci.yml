@@ -92,6 +92,7 @@ jobs:
       - run: npm run build
       - run: node --test tests/shared-limit.cjs
       - run: node --test tests/product-options.cjs
+      - run: node --test tests/account.cjs
       - run: node --test tests/reviews.cjs
       - run: node --test tests/checkout-payments.cjs
       - run: npx playwright install --with-deps chromium
