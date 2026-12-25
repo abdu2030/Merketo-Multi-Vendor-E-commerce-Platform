@@ -29,8 +29,8 @@ export function AccountShell({ children }: { children: ReactNode }) {
 
   return (
     <ShopFrame>
-      <div className="page grid grid-cols-[minmax(0,1fr)] gap-6 pt-5 lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-14 lg:pt-10">
-        <div>
+      <div className="page grid grid-cols-[minmax(0,1fr)] gap-6 pt-5 lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-14 lg:pt-10 print:block print:p-0">
+        <div className="print:hidden">
           <p className="hidden truncate border-b border-line pb-4 lg:block">
             <span className="block truncate font-semibold">{user?.fullName}</span>
             <span className="block truncate text-sm text-muted">{user?.email}</span>

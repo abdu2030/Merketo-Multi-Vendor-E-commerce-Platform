@@ -1,16 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { OrderItem, OrderView } from "@/components/orders/order-view";
 import { BuyerReturns } from "@/components/orders/buyer-returns";
+import { OrderItem, OrderView } from "@/components/orders/order-view";
 import { HOW_LONG_BANKS_TAKE } from "@/components/orders/refund-list";
 import { ReturnDialog } from "@/components/orders/return-dialog";
 import { YourReview } from "@/components/reviews/your-review";
 import { Dialog } from "@/components/ui/dialog";
+import Link from "@/components/ui/link";
 import { Notice } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
 import { formatDays, formatMoney, messageFrom } from "@/lib/format";
-import { BuyerOrderDetail, Cancellable, cancelOrder, getOrder, OrderAccess } from "@/lib/orders";
+import { BuyerOrderDetail, Cancellable, cancelOrder, getOrder, OrderAccess, wasPaid } from "@/lib/orders";
 import { addReturnPhoto, askForReturn } from "@/lib/returns";
 
 /** An order for the person who bought it, who can cancel whatever a stall hasn't sent yet, and return or review what it has. */
@@ -49,6 +50,15 @@ export function BuyerOrder({ access, onChange, order }: { access: OrderAccess; o
   return (
     <>
       <OrderView
+        actions={
+          wasPaid(order) ? (
+            <div>
+              <Link className="btn btn-outline" href={`${access.page}/receipt`}>
+                Receipt
+              </Link>
+            </div>
+          ) : null
+        }
         order={order}
         renderBelowItem={(item) => <YourReview access={access} item={item} onChange={change} order={order} />}
         renderParcelAction={(items) => {

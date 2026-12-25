@@ -12,6 +12,7 @@ import type { Refund } from "@/lib/refunds";
 
 /** One order, for whoever may see it. */
 export function OrderView({
+  actions,
   children,
   heading,
   order,
@@ -20,6 +21,8 @@ export function OrderView({
   renderRefundAction,
   viewer = "buyer"
 }: {
+  /** Below the parcels. */
+  actions?: ReactNode;
   /** What just happened, above the parcels. */
   children?: ReactNode;
   /** Instead of telling the buyer how far it is. */
@@ -89,6 +92,7 @@ export function OrderView({
               </section>
             );
           })}
+          {actions}
         </div>
 
         <aside className="grid gap-7 bg-linen p-5 sm:p-6">

@@ -56,7 +56,7 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
   }, [menuOpen]);
 
   return (
-    <header>
+    <header className="print:hidden">
       <div className="on-dark hidden bg-ink text-sm text-paper lg:block">
         <div className="page flex items-center justify-between py-2">
           <div className="flex gap-7">

@@ -31,7 +31,7 @@ const columns = [
 
 export function ShopFooter() {
   return (
-    <footer className="on-dark mt-20 bg-green text-paper lg:mt-24">
+    <footer className="on-dark mt-20 bg-green text-paper lg:mt-24 print:hidden">
       <div className="page grid gap-10 py-12 sm:grid-cols-3 lg:grid-cols-[2fr_1fr_1fr_1fr] lg:gap-12 lg:py-14">
         <div className="sm:col-span-3 lg:col-span-1">
           <h2 className="max-w-[420px] text-4xl">Make something good? Open a stall.</h2>

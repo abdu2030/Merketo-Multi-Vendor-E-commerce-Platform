@@ -3,13 +3,14 @@
 import Link from "@/components/ui/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BuyerOrder } from "@/components/orders/buyer-order";
+import { Receipt } from "@/components/orders/receipt";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { Empty, Loading } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
 import { BuyerOrderDetail, getOrder, orderWithLink } from "@/lib/orders";
 
 /** An order that was paid for without an account, opened from the link in its emails. */
-export function VisitorOrderClient({ linkKey }: { linkKey: string }) {
+export function VisitorOrderClient({ isReceipt = false, linkKey }: { isReceipt?: boolean; linkKey: string }) {
   const access = useMemo(() => orderWithLink(linkKey), [linkKey]);
   const [order, setOrder] = useState<BuyerOrderDetail | null>(null);
   const [problem, setProblem] = useState<"" | "unknown" | "unreachable">("");
@@ -30,8 +31,10 @@ export function VisitorOrderClient({ linkKey }: { linkKey: string }) {
 
   return (
     <ShopFrame>
-      <div className="page pt-7 lg:pt-10">
-        {order ? (
+      <div className="page pt-7 lg:pt-10 print:p-0">
+        {order && isReceipt ? (
+          <Receipt access={access} order={order} />
+        ) : order ? (
           <BuyerOrder access={access} onChange={setOrder} order={order} />
         ) : problem === "unknown" ? (
           <Empty
