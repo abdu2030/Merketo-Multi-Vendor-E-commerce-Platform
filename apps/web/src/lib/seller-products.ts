@@ -61,7 +61,7 @@ export type SellerProductDetail = SellerProduct & {
 
 export type VariantInput = {
   optionValues: string[];
-  imageId?: string | null;
+  imageId: string | null;
   priceCents: number;
   /** Leave it out to keep it as it is. With a number, say how many there were when it was typed. */
   stockQuantity?: number;
