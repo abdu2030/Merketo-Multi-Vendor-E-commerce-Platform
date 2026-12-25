@@ -1,4 +1,5 @@
 import { keepCartKey, requestAsCartOwner } from "./cart-owner";
+import type { OrderKey } from "./orders";
 
 export const CART_UPDATED_EVENT = "marketplace:cart-updated";
 
@@ -83,7 +84,7 @@ export type CartSummary = {
 // Everything below takes an access token, or null for a visitor.
 
 /** The header shows how many things are in the cart, so tell it when that changes. */
-async function announceCart(request: Promise<CartSummary>) {
+async function announceCart<Cart extends CartSummary>(request: Promise<Cart>) {
   const cart = await request;
   window.dispatchEvent(new CustomEvent(CART_UPDATED_EVENT, { detail: cart.totals.totalQuantity }));
 
@@ -96,24 +97,36 @@ export function getCartCount(accessToken: string | null) {
 
 let lastAdded: Promise<unknown> = Promise.resolve();
 
-export function addCartItem(accessToken: string | null, item: { productId: string; variantId?: string; quantity: number }) {
+function addToCart<Answer extends CartSummary>(accessToken: string | null, path: string, what: object) {
   // One after the other. A visitor who adds two things quickly would otherwise start two carts.
   const added = lastAdded.then(async () => {
-    const { visitorKey, ...cart } = await requestAsCartOwner<CartSummary & { visitorKey?: string }>(accessToken, "/cart/items", {
+    const { visitorKey, ...cart } = await requestAsCartOwner<Answer & { visitorKey?: string }>(accessToken, path, {
       method: "POST",
-      body: JSON.stringify(item),
+      body: JSON.stringify(what),
     });
 
     if (visitorKey) {
       keepCartKey(visitorKey);
     }
 
-    return cart;
+    return cart as unknown as Answer;
   });
 
   lastAdded = added.catch(() => undefined);
 
   return announceCart(added);
+}
+
+export function addCartItem(accessToken: string | null, item: { productId: string; variantId?: string; quantity: number }) {
+  return addToCart(accessToken, "/cart/items", item);
+}
+
+/** Something from an order that isn't in the cart again, or not as many of it. CHOICE means that it comes in options now. */
+export type MissingItem = { itemId: string; reason: "GONE" | "CHOICE" | "SOLD_OUT" | "FEWER"; available: number };
+
+/** Puts whatever an order had, and is still for sale, into the cart. Doing it twice changes nothing. */
+export function buyAgain(accessToken: string | null, order: OrderKey) {
+  return addToCart<CartSummary & { missing: MissingItem[] }>(accessToken, "/cart/again", order);
 }
 
 export function getCartSummary(accessToken: string | null) {

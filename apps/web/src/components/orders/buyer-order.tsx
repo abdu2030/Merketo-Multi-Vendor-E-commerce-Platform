@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { BuyAgain } from "@/components/orders/buy-again";
 import { BuyerReturns } from "@/components/orders/buyer-returns";
 import { OrderItem, OrderView } from "@/components/orders/order-view";
 import { HOW_LONG_BANKS_TAKE } from "@/components/orders/refund-list";
@@ -51,13 +52,14 @@ export function BuyerOrder({ access, onChange, order }: { access: OrderAccess; o
     <>
       <OrderView
         actions={
-          wasPaid(order) ? (
-            <div>
+          <div className="flex flex-wrap items-start gap-3">
+            {wasPaid(order) ? (
               <Link className="btn btn-outline" href={`${access.page}/receipt`}>
                 Receipt
               </Link>
-            </div>
-          ) : null
+            ) : null}
+            <BuyAgain items={order.items} order={access.key} />
+          </div>
         }
         order={order}
         renderBelowItem={(item) => <YourReview access={access} item={item} onChange={change} order={order} />}
