@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { OrderStatus, PaymentStatus } from "@prisma/client";
+import { OrderStatus, PaymentStatus, Prisma } from "@prisma/client";
 import { toDay } from "../delivery/delivery";
 import { PrismaService } from "../prisma/prisma.service";
 import { cancellableAt, RefundableOrder, refundableSelect, RefundRecord } from "../refunds/what-is-left";
@@ -50,6 +50,9 @@ export class OrdersService {
   }
 }
 
+/** Everything in an order is saved at the same moment, so the time alone doesn't keep things in their place. */
+const inOrder: Prisma.OrderItemOrderByWithRelationInput[] = [{ createdAt: "asc" }, { id: "asc" }];
+
 const orderListSelect = {
   id: true,
   orderNumber: true,
@@ -62,7 +65,7 @@ const orderListSelect = {
   placedAt: true,
   createdAt: true,
   items: {
-    orderBy: { createdAt: "asc" },
+    orderBy: inOrder,
     take: 3,
     select: {
       id: true,
@@ -116,7 +119,7 @@ export const orderDetailSelect = {
     select: { items: true }
   },
   items: {
-    orderBy: { createdAt: "asc" },
+    orderBy: inOrder,
     select: {
       ...refundableSelect.items.select,
       productId: true,
