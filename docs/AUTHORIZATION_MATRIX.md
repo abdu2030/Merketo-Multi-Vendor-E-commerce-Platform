@@ -65,6 +65,7 @@ Principles applied:
 | POST | `/seller-applications` | Yes | Any authenticated user | Application created for `user.id` | Own application data |
 | GET | `/seller-applications/me` | Yes | Any authenticated user | Application lookup by `user.id` | Own seller application |
 | GET | `/seller/dashboard` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own store metrics only |
+| GET | `/seller/today` | Yes | SELLER | Approved store resolved by `user.id` | Own orders to send with the city, without the buyer's name or address; own sales, rating and stock |
 | GET | `/seller/store/settings` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own store settings |
 | PATCH | `/seller/store/settings` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; protected ids/status not accepted | Own store settings |
 | GET | `/seller/store/delivery` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own delivery prices |
