@@ -1,5 +1,5 @@
 import { apiRequest } from "./api";
-import type { BuyerOrderDetail, OrderStatus, OrderTotals } from "./orders";
+import type { OrderDetail, OrderStatus, OrderTotals } from "./orders";
 import type { MoneyLeft } from "./refunds";
 import type { StaffReturn } from "./returns";
 
@@ -25,7 +25,7 @@ export type AdminReturn = StaffReturn & {
   sendBackTo: string | null;
 };
 
-export type AdminOrder = Omit<BuyerOrderDetail, "returns"> & {
+export type AdminOrder = Omit<OrderDetail, "returns"> & {
   returns: AdminReturn[];
   buyer: Buyer;
   /** Each stall's part of the order. */

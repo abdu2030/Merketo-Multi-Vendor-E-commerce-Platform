@@ -8,7 +8,6 @@ import { ProductData } from "@/components/products/product-data";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
 import { RecentlyViewed } from "@/components/products/recently-viewed";
 import { SaveButton } from "@/components/saved/save-button";
-import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
 import { WhatBuyersSay } from "@/components/reviews/what-buyers-say";
 import { ProductRow } from "@/components/shop/product-row";
 import { ShopFrame } from "@/components/shop/shop-frame";
@@ -168,7 +167,6 @@ export default async function ProductPage({ params }: ProductPageProps) {
               </p>
             ) : null}
           </WhatBuyersSay>
-          <ProductReviewsPanel productId={id} productTitle={title} />
         </div>
 
         {more.length ? (

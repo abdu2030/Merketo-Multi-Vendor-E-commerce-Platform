@@ -1,4 +1,5 @@
 import { apiRequest } from "./api";
+import { type BuyerOrderDetail, changeOrder, type OrderAccess } from "./orders";
 
 export type ReviewFit = "SMALL" | "AS_EXPECTED" | "LARGE";
 
@@ -29,10 +30,20 @@ export type ReviewPage<One extends Review = Review> = { items: One[]; hasMore: b
 /** How it fits most people. Null when they don't agree, or when only a few said so. */
 export type ProductReviewPage = ReviewPage & { fit: ReviewFit | null };
 
-export type CreateReviewInput = {
+/** What a buyer wrote, in the order that has the thing. */
+export type OwnReview = Review & {
+  itemId: string;
+  /** Why we took it down. Null while everyone can read it. */
+  takenDownFor: string | null;
+};
+
+export type NewReview = {
+  itemId: string;
   rating: number;
   comment: string;
-  images?: string[];
+  fit?: ReviewFit;
+  usualSize?: string;
+  photoIds: string[];
 };
 
 export function getProductReviews(productId: string, page = 1) {
@@ -43,10 +54,9 @@ export function getStallReviews(slug: string, page = 1) {
   return apiRequest<ReviewPage<StallReview>>(`/stalls/${encodeURIComponent(slug)}/reviews?page=${page}`);
 }
 
-export function createProductReview(accessToken: string, productId: string, input: CreateReviewInput) {
-  return apiRequest<{ id: string }>(`/products/${encodeURIComponent(productId)}/reviews`, {
-    method: "POST",
-    token: accessToken,
-    body: JSON.stringify(input)
-  });
+export const addReviewPhoto = (access: OrderAccess, itemId: string, file: string) => changeOrder<{ id: string; url: string }>(access, "reviews/photos", { itemId, file });
+export const postReview = (access: OrderAccess, review: NewReview) => changeOrder(access, "reviews", review);
+
+export function deleteReview({ path, token }: OrderAccess, reviewId: string) {
+  return apiRequest<BuyerOrderDetail>(`${path}/reviews/${reviewId}`, { method: "DELETE", token });
 }

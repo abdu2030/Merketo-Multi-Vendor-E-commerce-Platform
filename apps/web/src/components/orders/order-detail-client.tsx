@@ -4,7 +4,6 @@ import Link from "@/components/ui/link";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { BuyerOrder } from "@/components/orders/buyer-order";
-import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
 import { Empty, Loading } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
 import { BuyerOrderDetail, getOrder, orderInAccount } from "@/lib/orders";
@@ -74,18 +73,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
       <Link className="mb-2 inline-block py-1 text-sm text-muted underline underline-offset-4 hover:text-ink" href="/dashboard/orders">
         Your orders
       </Link>
-      <BuyerOrder
-        access={orderInAccount(accessToken, orderId)}
-        onChange={setOrder}
-        order={order}
-        renderBelowItem={(item) =>
-          ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"].includes(item.sellerFulfillmentStatus) ? (
-            <div className="mt-4">
-              <ProductReviewsPanel compact productId={item.productId} productTitle={item.productTitle} />
-            </div>
-          ) : null
-        }
-      />
+      <BuyerOrder access={orderInAccount(accessToken, orderId)} onChange={setOrder} order={order} />
     </>
   );
 }

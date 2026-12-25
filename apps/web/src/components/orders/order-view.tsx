@@ -7,7 +7,7 @@ import { Photo } from "@/components/ui/photo";
 import { SummaryRow } from "@/components/ui/states";
 import { addressLines } from "@/lib/addresses";
 import { formatDate, formatMoney } from "@/lib/format";
-import type { BuyerOrderDetail } from "@/lib/orders";
+import type { OrderDetail } from "@/lib/orders";
 import type { Refund } from "@/lib/refunds";
 
 /** One order, for whoever may see it. */
@@ -24,7 +24,7 @@ export function OrderView({
   children?: ReactNode;
   /** Instead of telling the buyer how far it is. */
   heading?: string;
-  order: BuyerOrderDetail;
+  order: OrderDetail;
   renderBelowItem?: (item: OrderItem) => ReactNode;
   renderParcelAction?: (items: OrderItem[]) => ReactNode;
   renderRefundAction?: (refund: Refund) => ReactNode;
@@ -126,7 +126,7 @@ export function OrderView({
   );
 }
 
-export type OrderItem = BuyerOrderDetail["items"][number];
+export type OrderItem = OrderDetail["items"][number];
 
 /** A stall can send its things separately, so a parcel is what shares a stall, a stage, a courier and a tracking number. */
 function groupByParcel(items: OrderItem[]) {
@@ -140,7 +140,7 @@ function groupByParcel(items: OrderItem[]) {
   return [...parcels.values()];
 }
 
-function headingFor(orderStatus: BuyerOrderDetail["status"], parcels: OrderItem[][]) {
+function headingFor(orderStatus: OrderDetail["status"], parcels: OrderItem[][]) {
   if (orderStatus === "CANCELLED") return "This order was cancelled";
   if (orderStatus === "REFUNDED") return "This order was refunded";
 

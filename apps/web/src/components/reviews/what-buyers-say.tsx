@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
+import { useAuth } from "@/components/auth/auth-provider";
 import { ReviewCard } from "@/components/reviews/review-card";
 import Link from "@/components/ui/link";
 import { Notice } from "@/components/ui/states";
@@ -26,6 +27,7 @@ export function WhatBuyersSay({
   reviewCount: number;
   stall: string;
 }) {
+  const { user } = useAuth();
   const [reviews, setReviews] = useState(first?.items ?? []);
   const [pagesShown, setPagesShown] = useState(first ? 1 : 0);
   const [hasMore, setHasMore] = useState(first?.hasMore ?? true);
@@ -66,6 +68,12 @@ export function WhatBuyersSay({
           </div>
         ) : null}
         {children}
+        <p className="mt-4 text-sm text-muted">
+          Only people who bought {"productId" in about ? "this" : "something here"} can review it.{" "}
+          <Link className="link text-ink" href={user ? "/dashboard/orders" : "/track"}>
+            Review it from your order
+          </Link>
+        </p>
       </div>
       <div>
         {reviews.length ? (

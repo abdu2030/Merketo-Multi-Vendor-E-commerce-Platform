@@ -1,10 +1,11 @@
 "use client";
 
-import { ReactNode, useState } from "react";
+import { useState } from "react";
 import { OrderItem, OrderView } from "@/components/orders/order-view";
 import { BuyerReturns } from "@/components/orders/buyer-returns";
 import { HOW_LONG_BANKS_TAKE } from "@/components/orders/refund-list";
 import { ReturnDialog } from "@/components/orders/return-dialog";
+import { YourReview } from "@/components/reviews/your-review";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
@@ -12,18 +13,8 @@ import { formatDays, formatMoney, messageFrom } from "@/lib/format";
 import { BuyerOrderDetail, Cancellable, cancelOrder, getOrder, OrderAccess } from "@/lib/orders";
 import { addReturnPhoto, askForReturn } from "@/lib/returns";
 
-/** An order for the person who bought it, who can cancel whatever a stall hasn't sent yet, and return what it has. */
-export function BuyerOrder({
-  access,
-  onChange,
-  order,
-  renderBelowItem
-}: {
-  access: OrderAccess;
-  onChange: (order: BuyerOrderDetail) => void;
-  order: BuyerOrderDetail;
-  renderBelowItem?: (item: OrderItem) => ReactNode;
-}) {
+/** An order for the person who bought it, who can cancel whatever a stall hasn't sent yet, and return or review what it has. */
+export function BuyerOrder({ access, onChange, order }: { access: OrderAccess; onChange: (order: BuyerOrderDetail) => void; order: BuyerOrderDetail }) {
   const [cancelling, setCancelling] = useState<Cancellable | null>(null);
   const [returning, setReturning] = useState<OrderItem[] | null>(null);
   const [news, setNews] = useState<{ text: string; tone: "good" | "problem" } | null>(null);
@@ -59,7 +50,7 @@ export function BuyerOrder({
     <>
       <OrderView
         order={order}
-        renderBelowItem={renderBelowItem}
+        renderBelowItem={(item) => <YourReview access={access} item={item} onChange={change} order={order} />}
         renderParcelAction={(items) => {
           const offer = order.cancellable.find(({ itemIds }) => items.some(({ id }) => itemIds.includes(id)));
 

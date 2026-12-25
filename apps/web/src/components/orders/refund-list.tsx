@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { formatDate, formatMoney } from "@/lib/format";
-import type { BuyerOrderDetail } from "@/lib/orders";
+import type { OrderDetail } from "@/lib/orders";
 import type { Refund } from "@/lib/refunds";
 
 export const HOW_LONG_BANKS_TAKE = "Banks usually take 5 to 10 working days to show it.";
@@ -21,7 +21,7 @@ const words = {
 };
 
 /** The money that goes back to the buyer, and why. */
-export function RefundList({ order, renderAction, viewer }: { order: BuyerOrderDetail; renderAction?: (refund: Refund) => ReactNode; viewer: "admin" | "buyer" }) {
+export function RefundList({ order, renderAction, viewer }: { order: OrderDetail; renderAction?: (refund: Refund) => ReactNode; viewer: "admin" | "buyer" }) {
   if (!order.refunds.length) {
     return null;
   }

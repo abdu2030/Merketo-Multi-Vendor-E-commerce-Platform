@@ -2,6 +2,7 @@ import type { DeliveryAddress } from "./addresses";
 import { apiRequest } from "./api";
 import type { Refund } from "./refunds";
 import type { OrderReturn, Returnable } from "./returns";
+import type { OwnReview } from "./reviews";
 
 export type OrderStatus = "PENDING" | "PAID" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED" | "REFUNDED";
 
@@ -50,7 +51,8 @@ export type BuyerOrderSummary = {
   payment: OrderPayment;
 };
 
-export type BuyerOrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
+/** An order, for whoever may see it. */
+export type OrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
   /** What the buyer typed to get the discount. */
   discountCode: string | null;
   /** The percentage behind the tax, in hundredths of a percent. Null when there was none. */
@@ -98,6 +100,13 @@ export type BuyerOrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
       slug: string;
     };
   }>;
+};
+
+export type BuyerOrderDetail = OrderDetail & {
+  /** What the buyer wrote about these things. */
+  reviews: OwnReview[];
+  /** What the buyer can review now, and whether it was bought in a size. */
+  reviewable: { itemId: string; asksFit: boolean }[];
 };
 
 export type Cancellable = { storeId: string; amountCents: number; itemIds: string[] };
