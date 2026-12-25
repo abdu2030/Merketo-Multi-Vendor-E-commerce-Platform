@@ -14,6 +14,11 @@ export function IsText(min: number, max: number, message: string) {
   );
 }
 
+/** Someone's own name. We print it in emails, and anyone can sign up with someone else's address. */
+export function IsFullName() {
+  return applyDecorators(IsText(2, 80, "Enter your full name, in 2 to 80 characters."), Matches(WITHOUT_LINKS, { message: NO_LINKS }));
+}
+
 /** Text that may be left out. An empty field counts as left out. */
 export function IsOptionalText(max: number, message: string) {
   return applyDecorators(
