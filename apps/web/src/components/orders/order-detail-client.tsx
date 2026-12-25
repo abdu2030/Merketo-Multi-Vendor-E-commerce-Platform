@@ -4,11 +4,12 @@ import Link from "@/components/ui/link";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { BuyerOrder } from "@/components/orders/buyer-order";
+import { Receipt } from "@/components/orders/receipt";
 import { Empty, Loading } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
 import { BuyerOrderDetail, getOrder, orderInAccount } from "@/lib/orders";
 
-export function OrderDetailClient({ orderId }: { orderId: string }) {
+export function OrderDetailClient({ isReceipt = false, orderId }: { isReceipt?: boolean; orderId: string }) {
   const { accessToken, isLoading: authLoading } = useAuth();
   const [order, setOrder] = useState<BuyerOrderDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -66,6 +67,10 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
         {error}
       </Empty>
     );
+  }
+
+  if (isReceipt) {
+    return <Receipt access={orderInAccount(accessToken, orderId)} order={order} />;
   }
 
   return (

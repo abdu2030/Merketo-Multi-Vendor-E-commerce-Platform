@@ -103,6 +103,8 @@ export type OrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
 };
 
 export type BuyerOrderDetail = OrderDetail & {
+  /** For the receipt. */
+  buyerName: string | null;
   /** What the buyer wrote about these things. */
   reviews: OwnReview[];
   /** What the buyer can review now, and whether it was bought in a size. */
@@ -123,12 +125,27 @@ export function getBuyerOrders(accessToken: string) {
 }
 
 /** An order of someone with an account, or of whoever has the link from its emails. */
-export type OrderAccess = { path: string; token?: string | null };
+export type OrderAccess = {
+  /** Its page on this site. */
+  page: string;
+  path: string;
+  token?: string | null;
+};
 
-export const orderInAccount = (token: string | null, orderId: string): OrderAccess => ({ path: `/orders/${orderId}`, token });
+export const orderInAccount = (token: string | null, orderId: string): OrderAccess => ({
+  page: `/dashboard/orders/${orderId}`,
+  path: `/orders/${orderId}`,
+  token
+});
 
 /** The key is the secret part of the link in a visitor's emails. */
-export const orderWithLink = (linkKey: string): OrderAccess => ({ path: `/visitor-orders/${encodeURIComponent(linkKey)}` });
+export const orderWithLink = (linkKey: string): OrderAccess => ({
+  page: `/orders/${encodeURIComponent(linkKey)}`,
+  path: `/visitor-orders/${encodeURIComponent(linkKey)}`
+});
+
+/** Also when the money went back later. */
+export const wasPaid = ({ payment }: OrderDetail) => payment?.status === "PAID" || payment?.status === "REFUNDED";
 
 export function getOrder({ path, token }: OrderAccess) {
   return apiRequest<BuyerOrderDetail>(path, { token });
