@@ -9,6 +9,7 @@ import { ProductPurchaseActions } from "@/components/products/product-purchase-a
 import { RecentlyViewed } from "@/components/products/recently-viewed";
 import { SaveButton } from "@/components/saved/save-button";
 import { ProductReviewsPanel } from "@/components/reviews/product-reviews-panel";
+import { WhatBuyersSay } from "@/components/reviews/what-buyers-say";
 import { ProductRow } from "@/components/shop/product-row";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { StallName } from "@/components/ui/awning";
@@ -19,6 +20,7 @@ import { getCategories } from "@/lib/categories";
 import { getDeliverTo } from "@/lib/deliver-to-server";
 import { formatMoney, plural } from "@/lib/format";
 import { getPublicProduct, getPublicProducts, type PublicProduct } from "@/lib/public-products";
+import { fitWords, getProductReviews } from "@/lib/reviews";
 import { describePage } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
@@ -40,9 +42,10 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
 
 export default async function ProductPage({ params }: ProductPageProps) {
   const product = await findProduct((await params).slug);
-  const [country, categories, sameStall] = await Promise.all([
+  const [country, categories, reviews, sameStall] = await Promise.all([
     getDeliverTo(),
     getCategories().catch(() => []),
+    getProductReviews(product.id).catch(() => null),
     getPublicProducts({ storeSlug: product.store.slug, inStock: true, limit: 24 }).catch(() => null)
   ]);
   const { category, currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, store, title, variants } = product;
@@ -150,6 +153,21 @@ export default async function ProductPage({ params }: ProductPageProps) {
         </ProductChoice>
 
         <div className="mt-14 scroll-mt-4 border-t border-line pt-10 lg:mt-[72px]" id="reviews">
+          <WhatBuyersSay
+            about={{ productId: id }}
+            averageRating={product.averageRating}
+            empty="No reviews yet. If you buy this, yours could be the first."
+            first={reviews}
+            key={id}
+            reviewCount={product.reviewCount}
+            stall={store.name}
+          >
+            {reviews?.fit ? (
+              <p className="mt-4">
+                Fit: <strong className="font-semibold">{fitWords[reviews.fit].toLowerCase()}</strong>
+              </p>
+            ) : null}
+          </WhatBuyersSay>
           <ProductReviewsPanel productId={id} productTitle={title} />
         </div>
 

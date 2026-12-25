@@ -1,23 +1,30 @@
 "use client";
 
-import Link from "@/components/ui/link";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ReviewCard } from "@/components/reviews/review-card";
+import Link from "@/components/ui/link";
 import { Notice } from "@/components/ui/states";
 import { formatCount, messageFrom } from "@/lib/format";
-import { getStallReviews, StallReviewPage } from "@/lib/stalls";
+import { getProductReviews, getStallReviews, Review, ReviewPage, StallReview } from "@/lib/reviews";
 
-/** The newest reviews of everything the stall has sold. `first` is null when they couldn't be loaded. */
-export function StallReviews({
+/** The newest reviews of a product, or of everything a stall has sold. `first` is null when they couldn't be loaded. */
+export function WhatBuyersSay({
+  about,
   averageRating,
+  children,
+  empty,
   first,
   reviewCount,
-  slug
+  stall
 }: {
+  about: { productId: string } | { stallSlug: string };
   averageRating: number;
-  first: StallReviewPage | null;
+  /** Under the number of stars. */
+  children?: ReactNode;
+  empty: string;
+  first: ReviewPage<Review | StallReview> | null;
   reviewCount: number;
-  slug: string;
+  stall: string;
 }) {
   const [reviews, setReviews] = useState(first?.items ?? []);
   const [pagesShown, setPagesShown] = useState(first ? 1 : 0);
@@ -30,11 +37,12 @@ export function StallReviews({
     setError("");
 
     try {
-      const next = await getStallReviews(slug, pagesShown + 1);
+      const page = pagesShown + 1;
+      const next: ReviewPage<Review | StallReview> = await ("productId" in about ? getProductReviews(about.productId, page) : getStallReviews(about.stallSlug, page));
 
       // A review posted in the meantime pushes the others along, so one can come back a second time.
       setReviews((current) => [...current, ...next.items.filter(({ id }) => !current.some((review) => review.id === id))]);
-      setPagesShown((current) => current + 1);
+      setPagesShown(page);
       setHasMore(next.hasMore);
     } catch (caught) {
       setError(messageFrom(caught, "We couldn’t load the reviews. Please try again."));
@@ -57,28 +65,17 @@ export function StallReviews({
             </p>
           </div>
         ) : null}
+        {children}
       </div>
       <div>
         {reviews.length ? (
           <div className="grid gap-x-9 gap-y-8 sm:grid-cols-2">
-            {reviews.map(({ product, ...review }) => (
-              <ReviewCard
-                bought={
-                  product ? (
-                    <Link className="text-ink underline underline-offset-4" href={`/products/${product.slug}`}>
-                      {product.title}
-                    </Link>
-                  ) : (
-                    "something that’s no longer on sale"
-                  )
-                }
-                key={review.id}
-                review={review}
-              />
+            {reviews.map((review) => (
+              <ReviewCard key={review.id} review={review} stall={stall} thing={"product" in review ? <Thing product={review.product} /> : undefined} />
             ))}
           </div>
         ) : first ? (
-          <p className="text-lg">No reviews yet. If you buy something here, yours could be the first.</p>
+          <p className="text-lg">{empty}</p>
         ) : null}
         {error ? <Notice className={reviews.length ? "mt-8" : ""}>{error}</Notice> : null}
         {hasMore ? (
@@ -88,5 +85,15 @@ export function StallReviews({
         ) : null}
       </div>
     </div>
+  );
+}
+
+function Thing({ product }: { product: StallReview["product"] }) {
+  return product ? (
+    <Link className="underline underline-offset-4" href={`/products/${product.slug}`}>
+      {product.title}
+    </Link>
+  ) : (
+    "something that’s no longer on sale"
   );
 }

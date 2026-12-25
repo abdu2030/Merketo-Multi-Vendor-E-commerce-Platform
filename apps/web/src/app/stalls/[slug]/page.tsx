@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { StallReviews } from "@/components/reviews/stall-reviews";
+import { WhatBuyersSay } from "@/components/reviews/what-buyers-say";
 import { FollowButton } from "@/components/shop/follow-button";
 import { DeliverTo } from "@/components/shop/deliver-to";
 import { PageLinks } from "@/components/shop/page-links";
@@ -18,8 +18,9 @@ import { getDeliverTo } from "@/lib/deliver-to-server";
 import { formatDate, formatDays, formatMoney, plural } from "@/lib/format";
 import { placeName } from "@/lib/places";
 import { getPublicProducts } from "@/lib/public-products";
+import { getStallReviews } from "@/lib/reviews";
 import { describePage } from "@/lib/site";
-import { getStall, getStallReviews, StallDetail } from "@/lib/stalls";
+import { getStall, StallDetail } from "@/lib/stalls";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -135,7 +136,15 @@ export default async function StallPage({ params, searchParams }: Props) {
         </section>
 
         <section className="mt-14 border-t border-line pt-10 lg:mt-[72px]" id="reviews">
-          <StallReviews averageRating={stall.averageRating} first={reviews} key={slug} reviewCount={stall.reviewCount} slug={slug} />
+          <WhatBuyersSay
+            about={{ stallSlug: slug }}
+            averageRating={stall.averageRating}
+            empty="No reviews yet. If you buy something here, yours could be the first."
+            first={reviews}
+            key={slug}
+            reviewCount={stall.reviewCount}
+            stall={stall.name}
+          />
         </section>
         <About country={country} stall={stall} />
       </div>
