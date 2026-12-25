@@ -136,3 +136,22 @@ test("a page that stays open shows new orders, and a long list can be opened", a
   await page.getByRole("button", { name: "Show fewer" }).click();
   await expect(toSend(page)).toHaveCount(5);
 });
+
+test("sending an order starts at that order, and takes it off the list", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/dashboard/seller");
+  await page.getByRole("link", { name: "Send order LATE-" + run }).click();
+  const row = main(page).getByRole("listitem").filter({ hasText: "LATE-" + run });
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+  await row.getByLabel("Status").selectOption("SHIPPED");
+  await row.getByLabel("Courier").selectOption({ index: 1 });
+  await row.getByLabel("Tracking number").fill("1234567890");
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved. The buyer can see the change to Late mug.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Orders 6", exact: true })).toBeVisible();
+
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  await title(page, "6 orders to send");
+  await expect(toSend(page)).toHaveText([/TODAY/, /TOMORROW/, /MORE-3/, /MORE-4/, /MORE-5/]);
+});
