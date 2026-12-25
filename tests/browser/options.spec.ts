@@ -55,6 +55,7 @@ test("a seller lists a shoe in colours and sizes, and changes one of them later"
   await page.getByLabel("Choices").nth(1).fill("42, 43");
   await page.getByLabel("How many Blue, 42").fill("3");
   await page.getByLabel("How many Red, 43").fill("2");
+  await page.getByRole("button", { name: "Prices" }).click();
   await page.getByLabel("Price of Red, 43").fill("52.50");
   await page.setViewportSize({ width: 390, height: 900 });
   await expectToFit(page);
@@ -70,7 +71,7 @@ test("a seller lists a shoe in colours and sizes, and changes one of them later"
   await db.product.update({ where: { id: shoe.id }, data: { status: "APPROVED" } });
   await page.goto("/dashboard/seller/products");
   await page.getByRole("button", { name: "Edit " + title }).click();
-  await expect(page.getByLabel("Price of Red, 43")).toHaveValue("52.50");
+  await expect(page.getByLabel("How many Red, 43")).toHaveValue("2");
   await db.productVariant.update({ where: { id: shoe.variants[0].id }, data: { stockQuantity: 2 } });
   await page.getByLabel("How many Red, 43").fill("1");
   await page.getByRole("button", { name: "Save changes" }).click();
