@@ -7,6 +7,7 @@ const { PrismaClient } = require("@prisma/client");
 
 const { hashCartKey } = require("../apps/api/dist/modules/cart/cart-owner");
 const { CartService } = require("../apps/api/dist/modules/cart/cart.service");
+const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { database } = require("./browser/fixture.cjs");
 
@@ -14,6 +15,7 @@ const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
 const forgotten = [];
 const cart = new CartService(prisma, { invalidate: async (userId) => void forgotten.push(userId) });
+const orders = new OrdersService(prisma);
 
 let categoryId;
 let storeId;
@@ -149,6 +151,20 @@ test("someone without an account gets a cart and its key, but only when there is
 
   const again = await cart.buyAgain({ visitorKey }, { linkKey: first.linkKey });
   assert.deepEqual([again.id, again.visitorKey, again.items.map(({ quantity }) => quantity)], [id, undefined, [1]]);
+});
+
+test("the receipt has the name of whoever bought it", async () => {
+  const mug = await createProduct();
+  const buyer = await createBuyer();
+  const { id } = await createOrder({ buyerId: buyer.id }, [{ ...mug, quantity: 1 }]);
+  const { linkKey } = await createOrder({ contactName: "Vera Visitor", contactEmail: "vera@example.invalid" }, [{ ...mug, quantity: 1 }]);
+
+  assert.equal((await orders.getBuyerOrder(buyer.id, id)).buyerName, "Bethel Buyer");
+  assert.equal((await orders.getVisitorOrder(linkKey)).buyerName, "Vera Visitor");
+
+  // An order keeps the name it was placed under, also when the account changes it later.
+  await db.order.update({ where: { id }, data: { contactName: "Bethel Before" } });
+  assert.equal((await orders.getBuyerOrder(buyer.id, id)).buyerName, "Bethel Before");
 });
 
 const createBuyer = () => db.user.create({ data: { email: `again-${randomUUID()}@example.invalid`, fullName: "Bethel Buyer", passwordHash: "unused" } });

@@ -7,6 +7,7 @@ import { describeReturn } from "../returns/describe-return";
 import { returnableAt, ReturnRecord, returnsSelect } from "../returns/what-can-come-back";
 import { describeWriting, ownReviewSelect, stallOf, writtenBy } from "../reviews/what-to-review";
 import { trackingPage } from "./couriers";
+import { contactSelect } from "./order-buyer";
 import { hasLeftStall, StepDates, stepDatesSelect } from "./parcel-steps";
 
 @Injectable()
@@ -29,35 +30,36 @@ export class OrdersService {
   async getBuyerOrder(buyerId: string, id: string) {
     const order = await this.prisma.order.findFirst({
       where: { id, buyerId },
-      select: { ...orderDetailSelect, buyer: { select: { email: true } } }
+      select: { ...orderDetailSelect, contactName: true, buyer: { select: { email: true, fullName: true } } }
     });
 
     if (!order) {
       throw new NotFoundException("Order was not found.");
     }
 
-    return this.withReviews(order, order.buyer?.email ?? "", true);
+    // Older orders don't have the name they were placed under.
+    return this.describeForBuyer(order, { email: order.buyer?.email ?? "", name: order.contactName ?? order.buyer?.fullName ?? null }, true);
   }
 
   /** For someone who bought without an account. The key comes from the link in their email. */
   async getVisitorOrder(linkKey: string) {
-    const order = await this.prisma.order.findUnique({ where: { linkKey }, select: { ...orderDetailSelect, contactEmail: true } });
+    const order = await this.prisma.order.findUnique({ where: { linkKey }, select: { ...orderDetailSelect, ...contactSelect } });
 
     if (!order) {
       throw new NotFoundException("Order was not found.");
     }
 
-    return this.withReviews(order, order.contactEmail ?? "", false);
+    return this.describeForBuyer(order, { email: order.contactEmail ?? "", name: order.contactName }, false);
   }
 
-  /** Adds what the buyer wrote about these things, also from another order, and what they can still write about. */
-  private async withReviews(order: OrderDetailRecord, email: string, hasAccount: boolean) {
+  /** Adds their name for the receipt, what they wrote about these things, also from another order, and what they can still write about. */
+  private async describeForBuyer(order: OrderDetailRecord, { email, name }: { email: string; name: string | null }, hasAccount: boolean) {
     const [reviews, ownStall] = await Promise.all([
       this.prisma.review.findMany({ where: { ...writtenBy(email), productId: { in: order.items.map(({ productId }) => productId) } }, select: ownReviewSelect }),
       this.prisma.store.findFirst({ where: stallOf(email), select: { id: true } })
     ]);
 
-    return { ...formatOrderDetail(order), ...describeWriting(order.items, reviews, { hasAccount, ownStoreId: ownStall?.id }) };
+    return { ...formatOrderDetail(order), buyerName: name, ...describeWriting(order.items, reviews, { hasAccount, ownStoreId: ownStall?.id }) };
   }
 }
 
