@@ -19,6 +19,7 @@ import { ShopFrame } from "@/components/shop/shop-frame";
 import { SimpleFrame } from "@/components/shop/simple-frame";
 import Link from "@/components/ui/link";
 import { Empty, Loading, Notice } from "@/components/ui/states";
+import { useOnReturn } from "@/components/ui/use-on-return";
 import { Address, createAddress, getAddresses, setDefaultAddress } from "@/lib/addresses";
 import { signInPath } from "@/lib/after-sign-in";
 import { ApiError } from "@/lib/api";
@@ -74,7 +75,7 @@ function CheckoutPage() {
           return current;
         }
 
-        return nextAddresses.find((address) => address.isDefault)?.id ?? nextAddresses[0]?.id ?? "";
+        return usualOf(nextAddresses);
       });
     } catch (caught) {
       setError(messageFrom(caught, "We couldn’t load your checkout. Please try again."));
@@ -88,6 +89,19 @@ function CheckoutPage() {
       void loadCheckout();
     }
   }, [authLoading, isSessionUnknown, loadCheckout]);
+
+  /** An order goes to the address as it is saved, so this page has to show it as it is. */
+  const refreshAddresses = useCallback(async () => {
+    const saved = accessToken && (await getAddresses(accessToken).catch(() => null));
+
+    if (saved) {
+      setAddresses(saved);
+      // Empty means that they are typing another one.
+      setSelectedAddressId((current) => (!current || saved.some(({ id }) => id === current) ? current : usualOf(saved)));
+    }
+  }, [accessToken]);
+
+  useOnReturn(refreshAddresses);
 
   useEffect(() => {
     setHasComeBack(new URLSearchParams(window.location.search).get("checkout") === "cancelled");
@@ -204,6 +218,10 @@ function CheckoutPage() {
       if (caught instanceof ApiError && caught.status === 409) {
         // Something here isn't true any more, so show what is.
         await getCartSummary(accessToken).then(setCart, () => undefined);
+      }
+
+      if (selectedAddress) {
+        await refreshAddresses();
       }
 
       setIsPaying(false);
@@ -396,6 +414,11 @@ function CheckoutPage() {
       </div>
     </CheckoutFrame>
   );
+}
+
+/** The one that is chosen until someone picks another. */
+function usualOf(addresses: Address[]) {
+  return addresses.find(({ isDefault }) => isDefault)?.id ?? addresses[0]?.id ?? "";
 }
 
 function CheckoutFrame({ children }: { children: React.ReactNode }) {

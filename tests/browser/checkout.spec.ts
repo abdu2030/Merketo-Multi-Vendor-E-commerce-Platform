@@ -187,6 +187,28 @@ test("someone with saved addresses can send one order somewhere else", async ({ 
   expect((await db.payment.findFirstOrThrow({ where: { buyerId: ids.regular } })).checkoutSnapshot).toMatchObject({ shippingAddress: { label: "Mum", line1: "Mum Street 9" } });
 });
 
+test("an address that changes in another window changes here too", async ({ page }) => {
+  await db.cart.deleteMany({ where: { userId: ids.other } });
+  await db.address.deleteMany({ where: { userId: ids.other } });
+  const address = { userId: ids.other, city: "Addis Ababa", country: "Ethiopia" };
+  const { id } = await db.address.create({ data: { ...address, label: "Home", line1: "Old Road 1", isDefault: true } });
+  await db.address.create({ data: { ...address, label: "Work", line1: "Work Road 2" } });
+  await openWithAccount(page, "other");
+  await expect(page.getByText("Old Road 1")).toBeVisible();
+
+  await db.address.update({ where: { id }, data: { line1: "New Road 5" } });
+  await page.evaluate(() => void window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("New Road 5")).toBeVisible();
+
+  await db.address.delete({ where: { id } });
+  await payButton(page).click();
+  await expect(page.getByText("Select a valid shipping address before checkout.")).toBeVisible();
+  await expect(page.getByText("New Road 5")).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Work" })).toBeChecked();
+  await db.cart.deleteMany({ where: { userId: ids.other } });
+  await db.address.deleteMany({ where: { userId: ids.other } });
+});
+
 test("what a visitor typed is never shown to someone who signs in after them", async ({ page }) => {
   await openAsVisitor(page);
   for (const [name, text] of Object.entries({ email: visitor, phone: "+1 555 0100", fullName: "Vera Visitor", line1: "Counter Street 1", city: "Addis Ababa" })) await field(page, name).fill(text);
