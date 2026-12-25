@@ -81,6 +81,8 @@ Errors use:
 | PUT | `/users/profile` | Yes | Change name and phone number; without a phone number, the old one goes away |
 | GET | `/users/addresses` | Yes | List addresses |
 | POST | `/users/addresses` | Yes | Create address |
+| PUT | `/users/addresses/:addressId` | Yes | Change a whole address, with the same body as a new one |
+| DELETE | `/users/addresses/:addressId` | Yes | Delete an address. The newest one left becomes the default if this was it |
 | PATCH | `/users/addresses/:addressId/default` | Yes | Set default address |
 
 ### Create address

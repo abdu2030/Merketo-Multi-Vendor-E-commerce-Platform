@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
-import { CreateAddressDto } from "./dto/create-address.dto";
+import { AddressDto } from "./dto/address.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 
 @Injectable()
@@ -43,29 +44,43 @@ export class UsersService {
     });
   }
 
-  async createAddress(userId: string, dto: CreateAddressDto) {
-    const existingCount = await this.prisma.address.count({ where: { userId } });
-    const shouldSetDefault = dto.isDefault === true || existingCount === 0;
+  createAddress(userId: string, dto: AddressDto) {
+    return this.changeAddresses(userId, async (tx) => {
+      const isFirst = !(await tx.address.count({ where: { userId } }));
+      const address = await tx.address.create({ data: { ...toAddressData(dto), userId, isDefault: isFirst }, select: addressSelect });
 
-    if (!shouldSetDefault) {
-      return this.prisma.address.create({
-        data: toAddressData(userId, dto, false),
-        select: addressSelect
-      });
-    }
+      return dto.isDefault ? this.makeUsual(tx, userId, address.id) : address;
+    });
+  }
 
-    const [, address] = await this.prisma.$transaction([
-      this.prisma.address.updateMany({
-        where: { userId },
-        data: { isDefault: false }
-      }),
-      this.prisma.address.create({
-        data: toAddressData(userId, dto, true),
-        select: addressSelect
-      })
-    ]);
+  /** Orders keep the address that they were sent to, whatever happens here. */
+  updateAddress(userId: string, addressId: string, dto: AddressDto) {
+    return this.changeAddresses(userId, async (tx) => {
+      const { count } = await tx.address.updateMany({ where: { id: addressId, userId }, data: toAddressData(dto) });
 
-    return address;
+      if (!count) {
+        throw addressNotFound();
+      }
+
+      return dto.isDefault ? this.makeUsual(tx, userId, addressId) : tx.address.findUniqueOrThrow({ where: { id: addressId }, select: addressSelect });
+    });
+  }
+
+  /** When the usual address goes, the newest one takes its place. */
+  async deleteAddress(userId: string, addressId: string) {
+    await this.changeAddresses(userId, async (tx) => {
+      const { count } = await tx.address.deleteMany({ where: { id: addressId, userId } });
+
+      if (!count) {
+        throw addressNotFound();
+      }
+
+      const next = await tx.address.findFirst({ where: { userId }, orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }], select: { id: true, isDefault: true } });
+
+      if (next && !next.isDefault) {
+        await this.makeUsual(tx, userId, next.id);
+      }
+    });
   }
 
   async setDefaultAddress(userId: string, addressId: string) {
@@ -75,24 +90,35 @@ export class UsersService {
     });
 
     if (!address) {
-      throw new NotFoundException("Address was not found.");
+      throw addressNotFound();
     }
 
-    const [, defaultAddress] = await this.prisma.$transaction([
-      this.prisma.address.updateMany({
-        where: { userId },
-        data: { isDefault: false }
-      }),
-      this.prisma.address.update({
-        where: { id: addressId },
-        data: { isDefault: true },
-        select: addressSelect
-      })
-    ]);
+    return this.changeAddresses(userId, (tx) => this.makeUsual(tx, userId, addressId));
+  }
 
-    return defaultAddress;
+  /** One change to someone's addresses at a time, so that exactly one of them is the usual one. */
+  private changeAddresses<Result>(userId: string, change: (tx: Prisma.TransactionClient) => Promise<Result>) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+
+      return change(tx);
+    });
+  }
+
+  private async makeUsual(tx: Prisma.TransactionClient, userId: string, addressId: string) {
+    const [address] = await tx.address.updateManyAndReturn({ where: { id: addressId, userId }, data: { isDefault: true }, select: addressSelect });
+
+    if (!address) {
+      throw addressNotFound();
+    }
+
+    await tx.address.updateMany({ where: { userId, isDefault: true, id: { not: addressId } }, data: { isDefault: false } });
+
+    return address;
   }
 }
+
+const addressNotFound = () => new NotFoundException("Address was not found.");
 
 const addressSelect = {
   id: true,
@@ -109,17 +135,15 @@ const addressSelect = {
   updatedAt: true
 } as const;
 
-function toAddressData(userId: string, dto: CreateAddressDto, isDefault: boolean) {
+function toAddressData(dto: AddressDto) {
   return {
-    userId,
-    label: dto.label.trim(),
-    line1: dto.line1.trim(),
-    line2: dto.line2?.trim() || null,
-    city: dto.city.trim(),
-    state: dto.state?.trim() || null,
-    country: dto.country.trim(),
-    postalCode: dto.postalCode?.trim() || null,
-    phone: dto.phone || null,
-    isDefault
+    label: dto.label,
+    line1: dto.line1,
+    line2: dto.line2 ?? null,
+    city: dto.city,
+    state: dto.state ?? null,
+    country: dto.country,
+    postalCode: dto.postalCode ?? null,
+    phone: dto.phone ?? null
   };
 }

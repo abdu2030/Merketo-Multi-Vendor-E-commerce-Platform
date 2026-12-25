@@ -24,6 +24,8 @@ Principles applied:
 | PUT | `/users/profile` | Yes | Any authenticated user | `user.id` from verified token | Own name and phone number; email, role and status not accepted |
 | GET | `/users/addresses` | Yes | Any authenticated user | `Address.userId = user.id` | Own addresses only |
 | POST | `/users/addresses` | Yes | Any authenticated user | Created with `user.id`; body userId ignored/not accepted | Own address fields |
+| PUT | `/users/addresses/:addressId` | Yes | Any authenticated user | `Address.id + userId`; returns 404 if not owned | Own address fields |
+| DELETE | `/users/addresses/:addressId` | Yes | Any authenticated user | `Address.id + userId`; returns 404 if not owned | None |
 | PATCH | `/users/addresses/:addressId/default` | Yes | Any authenticated user | `Address.id + userId`; returns 404 if not owned | Own address fields |
 | GET | `/cart` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart only |
 | GET | `/cart/summary` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart summary |
