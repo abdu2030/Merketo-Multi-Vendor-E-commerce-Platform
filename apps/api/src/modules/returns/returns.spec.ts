@@ -5,7 +5,8 @@ import { ROLES_KEY } from "../../common/decorators/roles.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { createValidationException } from "../../common/validation/validation-errors";
-import { AnswerReturnDto, AskForReturnDto, ReturnPhotoDto, SendBackDto } from "./dto/return.dto";
+import { PhotoDto } from "../../common/validation/photo.dto";
+import { AnswerReturnDto, AskForReturnDto, SendBackDto } from "./dto/return.dto";
 import { AdminReturnsController, BuyerReturnsController, SellerReturnsController, VisitorReturnsController } from "./returns.controller";
 
 const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, exceptionFactory: createValidationException });
@@ -54,10 +55,10 @@ describe("Returns", () => {
   });
 
   it("takes a photo itself, and never an address to fetch one from", async () => {
-    expect(await problemsWith(ReturnPhotoDto, { file: "data:image/png;base64,iVBORw0KGgo=" })).toEqual([]);
+    expect(await problemsWith(PhotoDto, { file: "data:image/png;base64,iVBORw0KGgo=" })).toEqual([]);
 
     for (const file of ["https://example.com/a.png", "http://169.254.169.254/a.png", "data:image/svg+xml;base64,PHN2Zz4=", "data:text/html;base64,PGI+", ""]) {
-      expect(await problemsWith(ReturnPhotoDto, { file })).toEqual(["file"]);
+      expect(await problemsWith(PhotoDto, { file })).toEqual(["file"]);
     }
   });
 });

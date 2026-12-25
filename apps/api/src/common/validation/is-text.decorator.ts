@@ -4,6 +4,7 @@ import { IsOptional, Length, Matches } from "class-validator";
 
 /** For text that we print in emails, where many mail apps turn a web address into a link. */
 export const WITHOUT_LINKS = /^(?!.*(?:\/\/|[\\@]|\.\p{L}{2}))/su;
+export const NO_LINKS = "Leave out web and email addresses, and put a space after each full stop.";
 
 /** Text that someone typed, without the spaces around it. The message is shown beside their field. */
 export function IsText(min: number, max: number, message: string) {
