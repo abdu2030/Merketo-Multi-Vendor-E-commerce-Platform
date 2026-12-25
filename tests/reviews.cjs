@@ -8,6 +8,7 @@ const { PrismaClient } = require("@prisma/client");
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { ReviewsService } = require("../apps/api/dist/modules/reviews/reviews.service");
 const { BuyerReviewsService } = require("../apps/api/dist/modules/reviews/buyer-reviews.service");
 const { database } = require("./browser/fixture.cjs");
 
@@ -22,6 +23,7 @@ const cloudinary = {
   deleteImage: async (publicId) => void deleted.push(publicId)
 };
 const reviews = new BuyerReviewsService(prisma, auditLogs, cloudinary, { create: async (one) => void news.push(one) });
+const shop = new ReviewsService(prisma);
 const words = "It pours well and never drips.";
 
 let categoryId;
@@ -204,6 +206,25 @@ test("a photo that Cloudinary keeps doesn't keep the review, and nobody uploads 
   await service.remove(theirs, id);
 
   assert.deepEqual((await see(theirs)).reviews, []);
+});
+
+test("everyone sees the newest reviews first, six at a time, and none that we took down", async () => {
+  const shoe = await createProduct();
+  const people = ["Abel A", "Bethel B", "Chala C", "Dawit D", "Eden E", "Feven F", "Girma G", "Hana H"];
+  for (const [index, name] of people.entries()) {
+    const { items, theirs } = await createOrder(await createBuyer(name), [{ ...shoe, optionLabel: "Size: 42" }]);
+    await write(theirs, items[0], { fit: index % 4 ? "SMALL" : "LARGE" });
+  }
+  const names = async (page) => (await shop.listForProduct(shoe.id, page)).items.map(({ name }) => name[0]).join("");
+  assert.deepEqual([await names(), await names(2), await names(3)], ["HGFEDC", "BA", ""]);
+  const { fit, hasMore, items: [newest] } = await shop.listForProduct(shoe.id);
+  assert.deepEqual([fit, hasMore, (await shop.listForProduct(shoe.id, 2)).hasMore], ["SMALL", true, false]);
+  assert.deepEqual(Object.keys(newest).sort(), ["bought", "comment", "createdAt", "fit", "id", "name", "photos", "rating", "reply", "usualSize"]);
+
+  await db.review.update({ where: { id: newest.id }, data: { status: "REJECTED" } });
+  assert.deepEqual([await names(), await names(2)], ["GFEDCB", "A"]);
+  await db.product.update({ where: { id: shoe.id }, data: { status: "ARCHIVED" } });
+  await assert.rejects(shop.listForProduct(shoe.id), { status: 404 });
 });
 
 const see = (theirs) => ("buyerId" in theirs ? orders.getBuyerOrder(theirs.buyerId, theirs.id) : orders.getVisitorOrder(theirs.linkKey));

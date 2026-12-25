@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
+import { PageQueryDto } from "../stalls/dto/page-query.dto";
 import { CreateReviewDto } from "./dto/create-review.dto";
 import { ReviewsService } from "./reviews.service";
 
@@ -11,8 +12,8 @@ export class ReviewsController {
   constructor(private readonly reviewsService: ReviewsService) {}
 
   @Get()
-  listForProduct(@Param("productId", ParseCuidPipe) productId: string) {
-    return this.reviewsService.listForProduct(productId);
+  listForProduct(@Param("productId", ParseCuidPipe) productId: string, @Query() { page }: PageQueryDto) {
+    return this.reviewsService.listForProduct(productId, page);
   }
 
   @Post()

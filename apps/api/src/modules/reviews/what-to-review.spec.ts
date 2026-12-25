@@ -4,7 +4,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { createValidationException } from "../../common/validation/validation-errors";
 import { BuyerReviewsController } from "./buyer-reviews.controller";
 import { ReviewPhotoDto, WriteReviewDto } from "./dto/write-review.dto";
-import { describeReview, hasSize, publicName } from "./what-to-review";
+import { commonFit, describeReview, hasSize, publicName } from "./what-to-review";
 
 const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, exceptionFactory: createValidationException });
 const problemsWith = (metatype: new () => object, value: object) =>
@@ -31,6 +31,15 @@ describe("what a review says", () => {
       bought: "Blue, UK 8 (wide)", name: "Vera V.", photos: ["https://example.com/old.jpg", "https://example.com/new.jpg"], reply: { text: "Thank you!", writtenAt: new Date(1) }
     });
     expect(describeReview({ ...review, buyer: { fullName: "Sara Kebede" }, orderItem: null, reply: null })).toMatchObject({ bought: null, name: "Sara K.", reply: null });
+  });
+});
+
+describe("how it fits", () => {
+  const fitOf = (SMALL: number, AS_EXPECTED: number, LARGE: number) =>
+    commonFit([{ fit: null, count: 50 }, { fit: "SMALL", count: SMALL }, { fit: "AS_EXPECTED", count: AS_EXPECTED }, { fit: "LARGE", count: LARGE }]);
+
+  it("is what more than half of the people say, once three of them said something", () => {
+    expect([fitOf(0, 2, 0), fitOf(0, 3, 0), fitOf(2, 1, 0), fitOf(1, 2, 4), fitOf(2, 2, 0), fitOf(1, 1, 1), commonFit([])]).toEqual([null, "AS_EXPECTED", "SMALL", "LARGE", null, null, null]);
   });
 });
 
