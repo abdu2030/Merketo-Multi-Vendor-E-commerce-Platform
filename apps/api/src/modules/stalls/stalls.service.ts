@@ -109,6 +109,6 @@ export class StallsService {
 }
 
 /** Also those of products that have gone, so a stall can't lose a bad review by hiding what it was about. */
-function reviewsOf(storeId: string): Prisma.ReviewWhereInput {
+export function reviewsOf(storeId: string): Prisma.ReviewWhereInput {
   return { status: ReviewStatus.APPROVED, product: { storeId } };
 }
