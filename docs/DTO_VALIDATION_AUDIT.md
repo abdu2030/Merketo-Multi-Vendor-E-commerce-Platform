@@ -20,7 +20,9 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /auth/refresh` | `RefreshTokenDto` or HTTP-only cookie | Explicit refresh-session rotation fields inside transaction |
 | `POST /auth/logout` | `RefreshTokenDto` or HTTP-only cookie | Explicit `revokedAt` update for the token family found by hash |
 | `PUT /users/profile` | `UpdateProfileDto` | Name without links, and phone number; explicit fields, with the user from the token |
-| `POST /users/addresses` | `CreateAddressDto` | Explicit address field mapping with `userId` from token |
+| `POST /users/addresses` | `AddressDto` | Explicit address field mapping with `userId` from token |
+| `PUT /users/addresses/:addressId` | `AddressDto` + `ParseCuidPipe` | Explicit address field mapping, only where the id and the user from the token match |
+| `DELETE /users/addresses/:addressId` | `ParseCuidPipe` route param | Owner-scoped delete by address id and user id |
 | `PATCH /users/addresses/:addressId/default` | `ParseCuidPipe` route param | Explicit owner-scoped update flow |
 | `POST /cart/items` | `AddCartItemDto` | Explicit cart item fields with cart from token user or cart key |
 | `PATCH /cart/items/:itemId` | `UpdateCartItemDto` + `ParseCuidPipe` | Explicit quantity update after cart ownership check |
