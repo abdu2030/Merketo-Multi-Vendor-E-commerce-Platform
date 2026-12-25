@@ -65,7 +65,11 @@ export function ProductReview() {
     }
 
     const { decision, product } = deciding;
-    await decideAdminProduct(product.id, decision, accessToken, reason);
+    await decideAdminProduct(product, decision, accessToken, reason).catch((caught: unknown) => {
+      // The stall may have changed it, so get what it looks like now.
+      void load();
+      throw caught;
+    });
     setProducts((current) => current?.filter(({ id }) => id !== product.id) ?? null);
     setDeciding(null);
     setDone(decision === "approve" ? `${product.title} is on sale.` : `${product.title} wasn’t accepted.`);
@@ -148,6 +152,7 @@ export function ProductReview() {
               ["Category", opened.category.name],
               ["Stall", opened.store.name],
               ["Owner", `${opened.store.sellerProfile.user.fullName}\n${opened.store.sellerProfile.user.email}`],
+              ...(opened.tags.length ? [["Search words", opened.tags.join(", ")] as [string, string]] : []),
               ...(opened.optionNames ?? []).map((name, index) => [name, listValues(opened.variants ?? [], index).join(", ")] as [string, string])
             ]}
           />

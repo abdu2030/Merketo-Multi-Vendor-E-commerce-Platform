@@ -63,15 +63,11 @@ export function getAdminProduct(productId: string, accessToken: string) {
   });
 }
 
-export function decideAdminProduct(
-  productId: string,
-  decision: ProductDecision,
-  accessToken: string,
-  reason?: string
-) {
-  return apiRequest<AdminProduct>(`/admin/products/${productId}/${decision}`, {
+/** An approval is only for the product as it was seen, because the stall can still change it. */
+export function decideAdminProduct({ id, updatedAt }: AdminProduct, decision: ProductDecision, accessToken: string, reason?: string) {
+  return apiRequest<AdminProduct>(`/admin/products/${id}/${decision}`, {
     method: "PATCH",
     token: accessToken,
-    body: decision === "reject" ? JSON.stringify({ reason }) : undefined
+    body: JSON.stringify(decision === "reject" ? { reason } : { seenAt: updatedAt })
   });
 }

@@ -65,7 +65,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `PATCH /admin/orders/:id/status` | `UpdateAdminOrderStatusDto` + `ParseCuidPipe` | Explicit status update and audit record |
 | `POST /admin/orders/:orderId/refunds` | `AdminGiveBackDto` + `ParseCuidPipe` | As for sellers, with the stall's id |
 | `POST /admin/orders/:orderId/refunds/:refundId/settle` | `SettleRefundDto` + `ParseCuidPipe` | One of two answers, only for a refund that didn't get through |
-| `PATCH /admin/products/:id/approve` | `ParseCuidPipe` route param | Explicit product status update and audit record |
+| `PATCH /admin/products/:id/approve` | `ApproveProductDto` + `ParseCuidPipe` | Explicit product status update and audit record; only as it was seen |
 | `PATCH /admin/products/:id/reject` | `RejectProductDto` + `ParseCuidPipe` | Explicit product status update and audit record |
 | `PATCH /admin/seller-applications/:id/approve` | `ParseCuidPipe` route param | Explicit seller/store/user status updates and audit records |
 | `PATCH /admin/seller-applications/:id/reject` | `RejectSellerApplicationDto` + `ParseCuidPipe` | Explicit rejection/status updates and audit records |

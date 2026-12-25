@@ -320,7 +320,7 @@ Admin routes require an authenticated `ADMIN` user.
 | PATCH | `/admin/seller-applications/:id/suspend` | Suspend seller |
 | GET | `/admin/products/pending` | Pending product moderation |
 | GET | `/admin/products/:id` | Product moderation detail |
-| PATCH | `/admin/products/:id/approve` | Approve product |
+| PATCH | `/admin/products/:id/approve` | Approve product. With `seenAt`, the `updatedAt` of what the administrator saw, the answer is 409 if the seller changed it since |
 | PATCH | `/admin/products/:id/reject` | Reject product. The seller can read the reason |
 | GET | `/admin/categories` | Category list |
 | GET | `/admin/categories/tree` | Category tree |

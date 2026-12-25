@@ -31,34 +31,42 @@ export class AdminProductsService {
     return product;
   }
 
-  async approve(productId: string, adminUserId: string) {
+  /** Only what the administrator has seen goes on sale. The seller can still change it while they look. */
+  async approve(productId: string, adminUserId: string, seenAt?: string) {
     const product = await this.findProductOrThrow(productId);
 
     if (product.status !== ProductStatus.PENDING_REVIEW) {
       throw new ConflictException("Only pending review products can be approved.");
     }
 
-    const [approvedProduct] = await this.prisma.$transaction([
-      this.prisma.product.update({
-        where: { id: product.id },
-        data: { status: ProductStatus.APPROVED },
-        select: adminProductDetailSelect
-      }),
-      this.auditLogs.create({
-        actorUserId: adminUserId,
-        action: "PRODUCT_APPROVED",
-        entity: "Product",
-        entityId: product.id,
-        metadata: {
-          previousStatus: product.status,
-          newStatus: ProductStatus.APPROVED,
-          storeId: product.storeId,
-          sellerUserId: product.store.sellerProfile.userId
-        }
-      })
-    ]);
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.product.updateMany({
+        where: { id: product.id, status: ProductStatus.PENDING_REVIEW, updatedAt: seenAt ? new Date(seenAt) : undefined },
+        data: { status: ProductStatus.APPROVED }
+      });
 
-    return approvedProduct;
+      if (!count) {
+        throw new ConflictException("The stall has changed this product since you opened it. Look at it again first.");
+      }
+
+      await this.auditLogs.create(
+        {
+          actorUserId: adminUserId,
+          action: "PRODUCT_APPROVED",
+          entity: "Product",
+          entityId: product.id,
+          metadata: {
+            previousStatus: product.status,
+            newStatus: ProductStatus.APPROVED,
+            storeId: product.storeId,
+            sellerUserId: product.store.sellerProfile.userId
+          }
+        },
+        tx
+      );
+
+      return tx.product.findUniqueOrThrow({ where: { id: product.id }, select: adminProductDetailSelect });
+    });
   }
 
   async reject(productId: string, adminUserId: string, reason: string) {
