@@ -151,6 +151,16 @@ describe("DTO validation and mass-assignment protection", () => {
     });
   });
 
+  it("only takes a currency that browsers can show", async () => {
+    await expect(validate(UpdateSellerProductDto, { currency: "USD" })).resolves.toMatchObject({ currency: "USD" });
+
+    for (const currency of ["!!!", "US", "DOLLAR"]) {
+      await expect(validate(UpdateSellerProductDto, { currency })).rejects.toMatchObject({
+        response: { errors: expect.arrayContaining([expect.objectContaining({ field: "currency" })]) }
+      });
+    }
+  });
+
   it("prevents users from updating protected fields", async () => {
     await expect(validate(UpdateStoreSettingsDto, {
       name: "Updated Store",

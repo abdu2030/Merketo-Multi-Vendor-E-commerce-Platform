@@ -1,4 +1,4 @@
-// A seller's products: nobody sees what hasn't been checked.
+// A seller's products: drafts can wait half finished, and nobody sees what hasn't been checked.
 // These tests run the compiled code against a real PostgreSQL database.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -6,6 +6,8 @@ const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
 
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { AdminProductsService } = require("../apps/api/dist/modules/admin-products/admin-products.service");
+const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
 const { SellerProductsService } = require("../apps/api/dist/modules/seller-products/seller-products.service");
 const { SellerUploadsService } = require("../apps/api/dist/modules/seller-uploads/seller-uploads.service");
 const { database } = require("./browser/fixture.cjs");
@@ -17,18 +19,70 @@ const cloudinary = {
 };
 const products = new SellerProductsService(prisma);
 const uploads = new SellerUploadsService(cloudinary, prisma, { log() {} });
+const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }));
 const description = "Thrown by hand, and fired twice in a small kiln.";
 
 let categoryId;
 let otherCategoryId;
 let maker;
+let neighbour;
 
 before(async () => {
   [categoryId, otherCategoryId] = (await Promise.all([0, 1].map(() => db.category.create({ data: { name: "Products fixture", slug: randomUUID() } })))).map(({ id }) => id);
-  maker = await createSeller();
+  [maker, neighbour] = [await createSeller(), await createSeller()];
 });
 
 after(() => Promise.all([db.$disconnect(), prisma.$disconnect()]));
+
+test("a draft starts with a name and a category, and asking twice gives the same one", async () => {
+  const title = "Mug " + randomUUID();
+  const draft = await products.startDraft(maker, { categoryId, title });
+
+  assert.deepEqual([draft.status, draft.title, draft.description, draft.priceCents, draft.stockQuantity], ["DRAFT", title, "", 0, 0]);
+  assert.equal((await products.startDraft(maker, { categoryId, title })).id, draft.id);
+  assert.notEqual((await products.startDraft(neighbour, { categoryId, title })).id, draft.id);
+
+  await products.update(maker, draft.id, { description: "Half a sen" });
+  assert.notEqual((await products.startDraft(maker, { categoryId, title })).id, draft.id);
+});
+
+test("a draft can be unfinished, but it can't go to an administrator like that", async () => {
+  const { id } = await products.startDraft(maker, { categoryId, title: "Jug " + randomUUID() });
+  const send = () => products.update(maker, id, { status: "PENDING_REVIEW" });
+
+  await assert.rejects(send(), { status: 400, message: "Add at least one photo. Write at least 20 characters about it. Enter a price above zero." });
+  await uploads.uploadProductImage(maker, id, { file: "photo" });
+  await products.update(maker, id, { description, priceCents: 1900 });
+  await assert.rejects(products.update(maker, id, { status: "PENDING_REVIEW", title: "Ju" }), { status: 400, message: "Give it a name of at least 3 characters." });
+  assert.equal((await read(id)).status, "DRAFT");
+  assert.equal((await send()).status, "PENDING_REVIEW");
+  // It can't become unfinished again while someone looks at it.
+  await assert.rejects(products.update(maker, id, { description: "" }), { status: 400 });
+  await assert.rejects(products.update(maker, id, { priceCents: 0 }), { status: 400 });
+});
+
+test("a draft's web address follows its last name, until people may have the address", async () => {
+  const key = randomUUID();
+  const { id, slug } = await products.startDraft(maker, { categoryId, title: "First " + key });
+  await uploads.uploadProductImage(maker, id, { file: "photo" });
+
+  const sent = await products.update(maker, id, { description, priceCents: 1900, status: "PENDING_REVIEW", title: "Second " + key });
+  assert.deepEqual([slug, sent.slug], ["first-" + key, "second-" + key]);
+
+  await admin.approve(id, maker);
+  await products.update(maker, id, { status: "DRAFT", title: "Third " + key });
+  assert.equal((await products.update(maker, id, { status: "PENDING_REVIEW" })).slug, "second-" + key);
+});
+
+test("saving a draft leaves no record behind each time, but sending it does", async () => {
+  const { id } = await createProduct({ status: "DRAFT" });
+  const count = () => db.auditLog.count({ where: { entityId: id, action: "SELLER_PRODUCT_UPDATED" } });
+
+  await products.update(maker, id, { description: description + " More." });
+  assert.equal(await count(), 0);
+  await products.update(maker, id, { status: "PENDING_REVIEW" });
+  assert.equal(await count(), 1);
+});
 
 test("new words or photos take a product off sale until they are checked, whoever asks", async () => {
   const words = [{ title: "Something else" }, { description: description + " Ask me on another site." }, { categoryId: otherCategoryId }, { tags: ["free"] }, { slug: "x-" + randomUUID() },

@@ -9,6 +9,7 @@ import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { lockProducts } from "../products/product-stock";
 import { CreateSellerProductDto } from "./dto/create-seller-product.dto";
+import { StartDraftDto } from "./dto/start-draft.dto";
 import { UpdateSellerProductDto } from "./dto/update-seller-product.dto";
 import { optionKey, readOptions, SellerOptions } from "./option-input";
 import { assertFinished, hasNewWords, isOutOfDraft } from "./product-check";
@@ -45,6 +46,18 @@ export class SellerProductsService {
 
   async getOne(userId: string, productId: string) {
     return formatSellerProduct(await this.findOwnedProduct(userId, productId));
+  }
+
+  /** A name and a category are enough to begin. Asking twice, after a bad connection, gives the same draft. */
+  async startDraft(userId: string, { categoryId, title }: StartDraftDto) {
+    const store = await this.findApprovedStore(userId);
+    const begun = await this.prisma.product.findFirst({
+      where: { storeId: store.id, categoryId, title, description: "", priceCents: 0, status: ProductStatus.DRAFT, images: { none: {} } },
+      orderBy: { createdAt: "desc" },
+      select: productDetailSelect
+    });
+
+    return begun ? formatSellerProduct(begun) : this.create(userId, { categoryId, title, description: "", priceCents: 0, stockQuantity: 0 });
   }
 
   async create(userId: string, dto: CreateSellerProductDto) {
@@ -122,7 +135,7 @@ export class SellerProductsService {
   }
 
   async update(userId: string, productId: string, dto: UpdateSellerProductDto) {
-    await this.findOwnedProduct(userId, productId);
+    const product = await this.findOwnedProduct(userId, productId);
 
     if (dto.categoryId) {
       await this.findActiveCategory(dto.categoryId);
@@ -133,7 +146,7 @@ export class SellerProductsService {
     }
 
     const options = readOptions(dto);
-    const slug = dto.slug === undefined ? undefined : await this.createUniqueProductSlug(dto.slug.trim(), productId);
+    const slug = dto.slug === undefined ? await this.findNewSlug(product, dto) : await this.createUniqueProductSlug(dto.slug.trim(), productId);
 
     const saved = await this.prisma.$transaction(async (tx) => {
       await lockProducts(tx, [productId]);
@@ -192,15 +205,18 @@ export class SellerProductsService {
         });
       }
 
-      await tx.auditLog.create({
-        data: {
-          actorUserId: userId,
-          action: "SELLER_PRODUCT_UPDATED",
-          entity: "Product",
-          entityId: productId,
-          metadata: { changes: listChanges(before, saved) }
-        }
-      });
+      // Drafts are saved every few words, and nobody else sees them.
+      if (isOutOfDraft(before.status) || saved.status !== before.status) {
+        await tx.auditLog.create({
+          data: {
+            actorUserId: userId,
+            action: "SELLER_PRODUCT_UPDATED",
+            entity: "Product",
+            entityId: productId,
+            metadata: { changes: listChanges(before, saved) }
+          }
+        });
+      }
 
       return saved;
     });
@@ -232,6 +248,24 @@ export class SellerProductsService {
 
       return formatSellerProduct(product);
     });
+  }
+
+  private async wasOnSale(productId: string) {
+    const approval = await this.prisma.auditLog.findFirst({ where: { entity: "Product", entityId: productId, action: "PRODUCT_APPROVED" }, select: { id: true } });
+
+    return Boolean(approval ?? (await this.prisma.orderItem.findFirst({ where: { productId }, select: { id: true } })));
+  }
+
+  /** A draft may get another name before anyone sees it. Once it has been on sale, people may have its web address. */
+  private async findNewSlug({ id, slug, status, title }: SavedProduct, dto: UpdateSellerProductDto) {
+    const wanted = slugify(dto.title?.trim() ?? title);
+    const isSent = dto.status === ProductStatus.PENDING_REVIEW && !isOutOfDraft(status);
+
+    if (!isSent || slug === wanted || slug.replace(/-\d+$/, "") === wanted) {
+      return undefined;
+    }
+
+    return (await this.wasOnSale(id)) ? undefined : this.createUniqueProductSlug(wanted, id);
   }
 
   private async findApprovedStore(userId: string) {
