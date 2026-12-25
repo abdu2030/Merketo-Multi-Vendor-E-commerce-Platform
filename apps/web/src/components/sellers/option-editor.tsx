@@ -3,7 +3,7 @@
 import { Field } from "@/components/ui/field";
 import { Photo } from "@/components/ui/photo";
 import { listValues } from "@/lib/options";
-import type { SellerProduct, SellerProductInput } from "@/lib/seller-products";
+import type { SellerProduct, SellerProductChanges } from "@/lib/seller-products";
 
 const MOST_OPTIONS = 2;
 const MOST_CHOICES = 100;
@@ -206,7 +206,7 @@ export function findOptionsProblem(form: OptionsForm) {
 }
 
 /** What to save. Stock the seller didn’t touch is left out, so that saving doesn’t undo a sale made in the meantime. */
-export function toOptionsInput(form: OptionsForm, usualPriceCents: number, saved?: SellerProduct | null): Pick<SellerProductInput, "optionNames" | "variants"> {
+export function toOptionsInput(form: OptionsForm, usualPriceCents: number, saved?: SellerProduct | null): Pick<SellerProductChanges, "optionNames" | "variants"> {
   const savedStock = saved ? readOptionsForm(saved).stock : {};
 
   return {
