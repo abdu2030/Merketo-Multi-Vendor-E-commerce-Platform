@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import Link from "@/components/ui/link";
-import { RefundList } from "@/components/orders/refund-list";
 import { ParcelProgress } from "@/components/orders/parcel-progress";
+import { PaymentRows } from "@/components/orders/payment-rows";
+import { RefundList } from "@/components/orders/refund-list";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
-import { SummaryRow } from "@/components/ui/states";
 import { addressLines } from "@/lib/addresses";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { OrderDetail } from "@/lib/orders";
@@ -30,7 +30,7 @@ export function OrderView({
   renderRefundAction?: (refund: Refund) => ReactNode;
   viewer?: "admin" | "buyer";
 }) {
-  const { currency, discountCents, shippingCents, subtotalCents, taxCents, totalCents } = order.totals;
+  const { currency } = order.totals;
   const parcels = groupByParcel(order.items);
   const { label, phone } = order.shippingAddress ?? {};
   const lines = [label, ...addressLines(order.shippingAddress ?? {}), phone].flatMap((line) => line || []);
@@ -94,18 +94,7 @@ export function OrderView({
         <aside className="grid gap-7 bg-linen p-5 sm:p-6">
           <section>
             <h2 className="text-xl">Payment</h2>
-            <dl className="mt-3">
-              <SummaryRow label="Items" value={formatMoney(subtotalCents, currency)} />
-              {shippingCents ? <SummaryRow label="Delivery" value={formatMoney(shippingCents, currency)} /> : null}
-              {discountCents ? (
-                <SummaryRow label={order.discountCode ? `Discount, ${order.discountCode}` : "Discount"} value={`−${formatMoney(discountCents, currency)}`} />
-              ) : null}
-              {taxCents ? <SummaryRow label={order.taxBasisPoints ? `Tax, ${order.taxBasisPoints / 100}%` : "Tax"} value={formatMoney(taxCents, currency)} /> : null}
-            </dl>
-            <p className="figure mt-3 flex justify-between border-t border-edge pt-3 text-2xl">
-              <span>Total</span>
-              <span>{formatMoney(totalCents, currency)}</span>
-            </p>
+            <PaymentRows order={order} />
           </section>
           <RefundList order={order} renderAction={renderRefundAction} viewer={viewer} />
           <section>
