@@ -142,16 +142,17 @@ async function main() {
     request("POST", "/checkout/sessions", { addressId: address.id }, buyerSession.accessToken)
   );
 
+  // A review belongs to something in an order, and there is no order until it is paid.
   await check(result, "review blocked before paid order", async () => {
     try {
       await request(
         "POST",
-        `/products/${product.id}/reviews`,
-        { rating: 5, comment: "This review should be blocked before a paid order exists." },
+        `/orders/${product.id}/reviews`,
+        { itemId: product.id, rating: 5, comment: "This review should be blocked before a paid order exists.", photoIds: [] },
         buyerSession.accessToken
       );
     } catch (error) {
-      if (error.statusCode === 403) {
+      if (error.statusCode === 404) {
         return { blocked: true, message: error.message };
       }
 
@@ -165,8 +166,8 @@ async function main() {
     "Open the checkout session URL and complete Stripe test payment.",
     "Confirm Stripe sends checkout.session.completed to /api/checkout/webhooks/stripe.",
     "Log in as buyer and verify /orders shows the new paid order.",
-    "Submit a review for the QA product; verify rating/review count updates.",
-    "Optionally update the order to DELIVERED from the admin dashboard."
+    "Update the order to DELIVERED from the admin dashboard.",
+    "Submit a review for the QA product from the order; verify rating/review count updates."
   ];
   result.qaAccounts = {
     sellerEmail,
