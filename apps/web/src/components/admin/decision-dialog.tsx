@@ -15,6 +15,7 @@ export function DecisionDialog({
   onClose,
   onDecide,
   reasonLabel = "Reason",
+  startWith = "",
   text,
   title
 }: {
@@ -23,10 +24,12 @@ export function DecisionDialog({
   onClose: () => void;
   onDecide: (reason?: string) => Promise<void>;
   reasonLabel?: string;
+  /** The reason as it is now, to change it. */
+  startWith?: string;
   text: string;
   title: string;
 }) {
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(startWith);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 

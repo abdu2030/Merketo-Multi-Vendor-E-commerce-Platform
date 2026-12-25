@@ -133,6 +133,42 @@ test("someone without an account reviews from their link, and can take it back",
   await expect(dialog).toBeVisible();
 });
 
+test("the stall finds the review, and replies to it", async ({ page }) => {
+  await signIn(page, seller);
+  await page.goto("/dashboard/seller/reviews");
+  await page.getByRole("button", { name: "Without a reply (1)" }).click();
+  const review = main(page).getByRole("article");
+  await expect(review).toContainText("Bought Review shoe, Blue, EU 42, usually wears EU 41. Runs small.");
+  await expect(main(page)).not.toContainText(buyer);
+  await review.getByRole("button", { name: "Reply to Bethel B." }).click();
+  const dialog = page.getByRole("dialog", { name: "Reply to Bethel B." });
+  await expect(dialog).toContainText(`Bethel B. gave it 4 stars: “${words}”`);
+  await dialog.getByLabel("Your reply").fill("Write to shoes@example.com");
+  await dialog.getByRole("button", { name: "Post your reply" }).click();
+  await expect(dialog.getByText("Leave out web and email addresses, and put a space after each full stop.")).toBeVisible();
+  await expectToFit(page);
+  await dialog.getByLabel("Your reply").fill("Thank you, Bethel!");
+  await dialog.getByRole("button", { name: "Post your reply" }).click();
+  await expect(page.getByText("Posted. Everyone can read it now.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You’ve replied to all of them" })).toBeVisible();
+
+  await page.getByRole("button", { name: "All" }).click();
+  await review.getByRole("button", { name: "Change your reply to Bethel B." }).click();
+  await expect(dialog.getByLabel("Your reply")).toHaveValue("Thank you, Bethel!");
+  await dialog.getByLabel("Your reply").fill("Thank you! The next ones are wider.");
+  await dialog.getByRole("button", { name: "Save your reply" }).click();
+  await expect(review).toContainText("Review Shoes repliedThank you! The next ones are wider.");
+  await expectToFit(page);
+  await page.goto(shoe);
+  await expect(reviewsOf(page)).toContainText("Review Shoes repliedThank you! The next ones are wider.");
+
+  await page.goto("/dashboard/seller/reviews");
+  await review.getByRole("button", { name: "Delete your reply to Bethel B." }).click();
+  await page.getByRole("dialog", { name: "Delete your reply?" }).getByRole("button", { name: "Yes, delete it" }).click();
+  await expect(page.getByRole("button", { name: "Without a reply (1)" })).toBeVisible();
+  await expect(review).not.toContainText("replied");
+});
+
 test("a review that we took down says so to its writer, and to nobody else", async ({ page }) => {
   await db.review.updateMany({ where: { orderItem: { orderId } }, data: { status: "REJECTED", takenDownFor: "It names someone." } });
   await page.goto(shoe);
