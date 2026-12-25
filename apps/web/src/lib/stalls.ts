@@ -22,26 +22,9 @@ export type StallDetail = {
   categories: { name: string; slug: string }[];
 };
 
-export type StallReview = {
-  id: string;
-  rating: number;
-  comment: string;
-  images: string[];
-  createdAt: string;
-  buyer: { fullName: string };
-  /** Null once the product is no longer on sale. */
-  product: { title: string; slug: string } | null;
-};
-
-export type StallReviewPage = { items: StallReview[]; hasMore: boolean };
-
 /** Null when there is no such stall, or it isn't open. */
 export function getStall(slug: string, deliverTo: string) {
   return orNull(apiRequest<StallDetail>(`/stalls/${encodeURIComponent(slug)}?deliverTo=${deliverTo}`));
-}
-
-export function getStallReviews(slug: string, page = 1) {
-  return apiRequest<StallReviewPage>(`/stalls/${encodeURIComponent(slug)}/reviews?page=${page}`);
 }
 
 export function getStalls(page = 1) {

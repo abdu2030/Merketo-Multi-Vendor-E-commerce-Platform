@@ -1,20 +1,18 @@
 "use client";
 
 import Link from "@/components/ui/link";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { ReviewCard } from "@/components/reviews/review-card";
 import { Field } from "@/components/ui/field";
 import { Star } from "@/components/ui/icons";
 import { Notice } from "@/components/ui/states";
-import { formatCount, messageFrom, plural } from "@/lib/format";
-import { createProductReview, getProductReviews, ProductReview } from "@/lib/reviews";
+import { messageFrom, plural } from "@/lib/format";
+import { createProductReview } from "@/lib/reviews";
 
 type ProductReviewsPanelProps = {
   productId: string;
   productTitle: string;
   compact?: boolean;
-  showList?: boolean;
 };
 
 type FormState = {
@@ -32,43 +30,13 @@ const initialForm: FormState = {
 export function ProductReviewsPanel({
   productId,
   productTitle,
-  compact = false,
-  showList = true
+  compact = false
 }: ProductReviewsPanelProps) {
   const { accessToken, isLoading: authLoading, isSessionUnknown, retrySession } = useAuth();
-  const [reviews, setReviews] = useState<ProductReview[]>([]);
-  const [averageRating, setAverageRating] = useState(0);
-  const [reviewCount, setReviewCount] = useState(0);
-  const [isLoading, setIsLoading] = useState(showList);
-  const [loadError, setLoadError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [form, setForm] = useState<FormState>(initialForm);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-
-  const loadReviews = useCallback(async () => {
-    if (!showList) {
-      return;
-    }
-
-    setIsLoading(true);
-    setLoadError("");
-
-    try {
-      const response = await getProductReviews(productId);
-      setReviews(response.reviews);
-      setAverageRating(response.product.averageRating);
-      setReviewCount(response.product.reviewCount);
-    } catch (caught) {
-      setLoadError(messageFrom(caught, "We couldn’t load the reviews."));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [productId, showList]);
-
-  useEffect(() => {
-    void loadReviews();
-  }, [loadReviews]);
 
   const imageUrls = useMemo(() => parseImageUrls(form.imageUrls), [form.imageUrls]);
   const validationError = validateReviewForm(form.comment, imageUrls);
@@ -91,7 +59,7 @@ export function ProductReviewsPanel({
     setMessage(null);
 
     try {
-      const created = await createProductReview(accessToken, productId, {
+      await createProductReview(accessToken, productId, {
         rating: form.rating,
         comment: form.comment.trim(),
         images: imageUrls
@@ -99,15 +67,6 @@ export function ProductReviewsPanel({
 
       setForm(initialForm);
       setMessage("Thanks. Your review is posted.");
-
-      if (showList) {
-        setReviews((current) => [created, ...current.filter((review) => review.id !== created.id)]);
-        setReviewCount((current) => current + 1);
-        setAverageRating((current) => {
-          const total = current * reviewCount + created.rating;
-          return Number((total / (reviewCount + 1)).toFixed(2));
-        });
-      }
     } catch (caught) {
       setError(messageFrom(caught, "We couldn’t post your review. Please try again."));
     } finally {
@@ -140,49 +99,10 @@ export function ProductReviewsPanel({
   }
 
   return (
-    <section className="grid gap-10 lg:grid-cols-[300px_1fr] lg:gap-14">
-      <div>
-        <h2 className="text-4xl">What buyers say</h2>
-        {reviewCount ? (
-          <div className="mt-3.5 flex items-center gap-3">
-            <p className="figure text-6xl">{averageRating.toFixed(1)}</p>
-            <p className="text-muted">
-              from {formatCount(reviewCount)} verified
-              <br />
-              {reviewCount === 1 ? "purchase" : "purchases"}
-            </p>
-          </div>
-        ) : null}
-      </div>
-      <div>
-        {showList ? (
-          isLoading ? (
-            <p className="text-muted" role="status">
-              Loading reviews...
-            </p>
-          ) : loadError ? (
-            <Notice>
-              {loadError}{" "}
-              <button className="link" onClick={() => void loadReviews()} type="button">
-                Load the reviews again
-              </button>
-            </Notice>
-          ) : reviews.length ? (
-            <div className="grid gap-x-9 gap-y-8 sm:grid-cols-2">
-              {reviews.map((review) => (
-                <ReviewCard key={review.id} review={review} />
-              ))}
-            </div>
-          ) : (
-            <p className="text-lg">No reviews yet. If you buy this, yours could be the first.</p>
-          )
-        ) : null}
-        <div className="mt-10 max-w-xl border-t border-line pt-6">
-          <h3 className="mb-3 text-xl">Write a review</h3>
-          {reviewForm}
-        </div>
-      </div>
-    </section>
+    <div className="mt-10 max-w-xl border-t border-line pt-6">
+      <h3 className="mb-3 text-xl">Write a review</h3>
+      {reviewForm}
+    </div>
   );
 }
 

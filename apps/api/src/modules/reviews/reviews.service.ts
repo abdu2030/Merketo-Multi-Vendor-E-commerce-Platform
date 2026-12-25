@@ -3,6 +3,7 @@ import { NotificationType, OrderStatus, Prisma, ProductStatus, ReviewStatus, Sel
 import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateReviewDto } from "./dto/create-review.dto";
+import { commonFit, describeReview, REVIEWS_ON_A_PAGE, reviewSelect as publicReviewSelect } from "./what-to-review";
 
 const reviewableOrderStatuses = [
   OrderStatus.PAID,
@@ -18,27 +19,26 @@ export class ReviewsService {
     private readonly notifications: NotificationsService
   ) {}
 
-  async listForProduct(productId: string) {
-    const product = await this.findPublicProduct(productId);
-    const reviews = await this.prisma.review.findMany({
-      where: {
-        productId: product.id,
-        status: ReviewStatus.APPROVED
-      },
-      orderBy: { createdAt: "desc" },
-      select: reviewSelect
-    });
+  /** The newest first. */
+  async listForProduct(productId: string, page = 1) {
+    const { id } = await this.findPublicProduct(productId);
+    const where = { productId: id, status: ReviewStatus.APPROVED };
+    const [reviews, fits] = await Promise.all([
+      this.prisma.review.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        skip: (page - 1) * REVIEWS_ON_A_PAGE,
+        // One more than fits, to know whether there is another page.
+        take: REVIEWS_ON_A_PAGE + 1,
+        select: publicReviewSelect
+      }),
+      this.prisma.review.groupBy({ by: ["fit"], where, _count: { _all: true } })
+    ]);
 
     return {
-      product: {
-        id: product.id,
-        title: product.title,
-        slug: product.slug,
-        averageRating: Number(product.averageRating),
-        reviewCount: product.reviewCount
-      },
-      reviews: reviews.map(formatReview),
-      total: reviews.length
+      items: reviews.slice(0, REVIEWS_ON_A_PAGE).map(describeReview),
+      hasMore: reviews.length > REVIEWS_ON_A_PAGE,
+      fit: commonFit(fits.map(({ _count, fit }) => ({ fit, count: _count._all })))
     };
   }
 

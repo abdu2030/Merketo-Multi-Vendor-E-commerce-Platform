@@ -1,4 +1,4 @@
-import { OrderStatus, Prisma, ReviewStatus } from "@prisma/client";
+import { OrderStatus, Prisma, ReviewFit, ReviewStatus } from "@prisma/client";
 import { WITHOUT_LINKS } from "../../common/validation/is-text.decorator";
 import { hasLeftStall } from "../orders/parcel-steps";
 import { isSize } from "../products/product-filters";
@@ -20,6 +20,11 @@ export const reviewSelect = {
 
 /** With what only the person who wrote it needs to know. */
 export const ownReviewSelect = { ...reviewSelect, buyerId: true, productId: true, orderItemId: true, status: true, takenDownFor: true } satisfies Prisma.ReviewSelect;
+
+export const REVIEWS_ON_A_PAGE = 6;
+
+/** Fewer people than this can't speak for everyone. */
+const FEWEST_TO_TRUST = 3;
 
 type Review = Prisma.ReviewGetPayload<{ select: typeof reviewSelect }>;
 type OwnReview = Prisma.ReviewGetPayload<{ select: typeof ownReviewSelect }>;
@@ -74,6 +79,14 @@ export function describeWriting(items: Bought[], reviews: OwnReview[], { hasAcco
       )
       .map(({ id, optionLabel }) => ({ itemId: id, asksFit: hasSize(optionLabel) }))
   };
+}
+
+/** How it fits most of the people who said so. Null when they don't agree, or when there are too few of them. */
+export function commonFit(answers: { fit: ReviewFit | null; count: number }[]) {
+  const known = answers.filter(({ fit }) => fit);
+  const total = known.reduce((sum, { count }) => sum + count, 0);
+
+  return total >= FEWEST_TO_TRUST ? (known.find(({ count }) => count > total / 2)?.fit ?? null) : null;
 }
 
 /** Whether it makes sense to ask how it fits. */

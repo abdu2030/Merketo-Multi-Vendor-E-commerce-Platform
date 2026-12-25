@@ -4,9 +4,9 @@ import { deliveryTermsSelect, quoteDelivery } from "../delivery/delivery";
 import { findCountry } from "../delivery/places";
 import { PrismaService } from "../prisma/prisma.service";
 import { ProductsService, buildPublicVisibilityWhere, openStallWhere } from "../products/products.service";
+import { describeReview, REVIEWS_ON_A_PAGE, reviewSelect } from "../reviews/what-to-review";
 
 const STALLS_ON_A_PAGE = 12;
-const REVIEWS_ON_A_PAGE = 6;
 
 /** What shoppers see of a stall. The seller's phone number, email and application stay out of it. */
 @Injectable()
@@ -70,20 +70,12 @@ export class StallsService {
       skip: (page - 1) * REVIEWS_ON_A_PAGE,
       // One more than fits, to know whether there is another page.
       take: REVIEWS_ON_A_PAGE + 1,
-      select: {
-        id: true,
-        rating: true,
-        comment: true,
-        images: true,
-        createdAt: true,
-        buyer: { select: { fullName: true } },
-        product: { select: { title: true, slug: true, status: true, category: { select: { isActive: true } } } }
-      }
+      select: { ...reviewSelect, product: { select: { title: true, slug: true, status: true, category: { select: { isActive: true } } } } }
     });
 
     return {
       items: reviews.slice(0, REVIEWS_ON_A_PAGE).map(({ product, ...review }) => ({
-        ...review,
+        ...describeReview(review),
         // A product that isn't on sale has no page to open, and its new title may not have been checked yet.
         product: product.status === ProductStatus.APPROVED && product.category.isActive ? { title: product.title, slug: product.slug } : null
       })),

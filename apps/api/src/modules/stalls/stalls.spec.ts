@@ -37,7 +37,13 @@ function review(id: number, product: object = {}) {
     id: `creview${id}`,
     rating: 5,
     comment: "Lovely glaze.",
+    fit: null,
+    usualSize: null,
     images: [],
+    photos: [],
+    reply: null,
+    repliedAt: null,
+    orderItem: null,
     createdAt: openedAt,
     buyer: { fullName: "Hana Buyer" },
     product: { title: "Tumbler", slug: "tumbler", status: ProductStatus.APPROVED, category: { isActive: true }, ...product }
@@ -96,6 +102,7 @@ describe("a stall's own page", () => {
 
     const { hasMore, items } = await stalls.getReviews("fern-clay");
 
+    expect(items[0].name).toBe("Hana B.");
     expect(items.map(({ product }) => product)).toEqual([{ title: "Tumbler", slug: "tumbler" }, null, null]);
     expect(hasMore).toBe(false);
     await stalls.getOne("fern-clay");

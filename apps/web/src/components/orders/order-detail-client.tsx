@@ -81,7 +81,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
         renderBelowItem={(item) =>
           ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"].includes(item.sellerFulfillmentStatus) ? (
             <div className="mt-4">
-              <ProductReviewsPanel compact productId={item.productId} productTitle={item.productTitle} showList={false} />
+              <ProductReviewsPanel compact productId={item.productId} productTitle={item.productTitle} />
             </div>
           ) : null
         }
