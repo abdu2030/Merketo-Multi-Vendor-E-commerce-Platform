@@ -1203,6 +1203,27 @@ test("cancelling at one stall leaves the other alone, and together it is what wa
   assert.equal(stripe.sent.reduce((total, { amount }) => total + amount, 0), stripe.sessions.get(session.sessionId).amount_total);
 });
 
+test("the things in an order stay in the same place when one of them changes", async () => {
+  const [pot, vase] = await createTwoAtOneStall();
+  const buyer = await createBuyer([[pot, 1], [vase, 1]]);
+  await payAndNotify(await startCheckout(buyer));
+  const orders = new OrdersService(prisma);
+  const sellerOrders = new SellerOrdersService(prisma, {});
+  const [{ id, items }] = await ordersOf(buyer);
+  const places = async () => {
+    const [seller, page, { orders: [listed] }] = [await sellerOrders.getAll(await sellerOf(pot), {}), await orders.getBuyerOrder(buyer.id, id), await orders.listBuyerOrders(buyer.id)];
+    return [seller.items, page.items, listed.previewItems].map((list) => list.map((item) => item.id));
+  };
+  // They were saved in one go, so only their ids say which one was first.
+  const inOrder = items.map((item) => item.id).sort();
+  assert.deepEqual(await places(), [inOrder, inOrder, inOrder]);
+
+  // A change can put it behind the other one in the table. The database decides when, so this always does.
+  const first = await db.orderItem.delete({ where: { id: inOrder[0] } });
+  await db.orderItem.create({ data: first });
+  assert.deepEqual(await places(), [inOrder, inOrder, inOrder]);
+});
+
 test("what was sent can't be cancelled, and the rest doesn't get its delivery back", async () => {
   const pot = await createProduct({ priceCents: 2000, stock: 5 });
   const vase = await db.product.create({ data: { ...pot, id: undefined, slug: randomUUID(), priceCents: 1000 } });

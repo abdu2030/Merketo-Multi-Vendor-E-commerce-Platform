@@ -51,7 +51,7 @@ export class SellerOrdersService {
         storeId: store.id,
         ...(status ? { sellerFulfillmentStatus: status } : {})
       },
-      orderBy: [{ order: { placedAt: "desc" } }, { createdAt: "desc" }],
+      orderBy: [{ order: { placedAt: "desc" } }, { createdAt: "desc" }, { id: "asc" }],
       select: sellerOrderItemListSelect
     });
     const totalCents = items.reduce((sum, item) => sum + item.totalCents, 0);
