@@ -95,7 +95,7 @@ test("sales, the rating and what is running low are there in plain numbers", asy
   const low = main(page).getByRole("listitem").filter({ hasText: "Restock" });
   await expect(low).toHaveText([/Runner42 Sold out43 1 left/, /Last mug2 left/]);
   await low.first().getByRole("link", { name: "Restock Runner" }).click();
-  await expect(page).toHaveURL(new RegExp("/dashboard/seller/products\\?edit=" + shoeId));
+  await expect(page).toHaveURL(new RegExp("/dashboard/seller/products/" + shoeId + "$"));
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Runner");
 });
 
