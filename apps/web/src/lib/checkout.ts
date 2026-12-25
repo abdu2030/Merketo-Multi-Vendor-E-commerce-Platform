@@ -1,4 +1,4 @@
-import type { CreateAddressInput } from "./addresses";
+import type { AddressInput } from "./addresses";
 import { apiRequest } from "./api";
 import { requestAsCartOwner } from "./cart-owner";
 
@@ -21,7 +21,7 @@ export type ExpectedPayment = { totalCents: number; arrivals: string[] };
 /** How the order is paid for. The discount code has to be the one that the expected total counts with. */
 export type PaymentTerms = { discountCode?: string; expected: ExpectedPayment };
 
-export type VisitorCheckoutInput = Omit<CreateAddressInput, "label" | "isDefault"> & PaymentTerms & { email: string; fullName: string };
+export type VisitorCheckoutInput = Omit<AddressInput, "label" | "isDefault"> & PaymentTerms & { email: string; fullName: string };
 
 /** Without a token, this only finds what was paid for from this browser. */
 export function getCheckoutStatus(accessToken: string | null, sessionId: string) {

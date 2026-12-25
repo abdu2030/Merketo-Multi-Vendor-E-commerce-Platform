@@ -1,4 +1,4 @@
-import type { CreateAddressInput } from "@/lib/addresses";
+import type { AddressInput } from "@/lib/addresses";
 import { ApiError } from "@/lib/api";
 
 /** Everything that someone can type at checkout. */
@@ -70,7 +70,7 @@ export function readProblems(error: unknown): Problems {
 }
 
 /** The API wants the optional parts left out rather than empty. */
-export function toAddressInput({ city, country, line1, line2, phone, postalCode, state }: Details): Omit<CreateAddressInput, "label"> {
+export function toAddressInput({ city, country, line1, line2, phone, postalCode, state }: Details): Omit<AddressInput, "label"> {
   return {
     line1,
     line2: line2 || undefined,
