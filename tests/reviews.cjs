@@ -16,8 +16,10 @@ const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? datab
 const auditLogs = new AuditLogsService(prisma, { log: () => {} });
 const orders = new OrdersService(prisma);
 const news = [];
+const deleted = [];
 const cloudinary = {
-  uploadImage: async (file, folder) => ({ url: "https://photos.example.test/" + randomUUID() + ".jpg", publicId: folder + "/" + randomUUID() })
+  uploadImage: async (file, folder) => ({ url: "https://photos.example.test/" + randomUUID() + ".jpg", publicId: folder + "/" + randomUUID() }),
+  deleteImage: async (publicId) => void deleted.push(publicId)
 };
 const reviews = new BuyerReviewsService(prisma, auditLogs, cloudinary, { create: async (one) => void news.push(one) });
 const words = "It pours well and never drips.";
@@ -31,7 +33,7 @@ before(async () => {
 });
 
 beforeEach(() => {
-  news.length = 0;
+  news.length = deleted.length = 0;
 });
 
 after(() => Promise.all([db.$disconnect(), prisma.$disconnect()]));
@@ -68,8 +70,12 @@ test("someone who bought without an account does the same, once for their email 
   assert.deepEqual([name, fit, usualSize], ["Vera", null, null]);
   await assert.rejects(write(second.theirs, second.items[0]), { status: 409 });
   assert.deepEqual((await see(second.theirs)).reviewable, []);
+  // Someone else with the same address can buy it too, so the other order can't delete it.
+  const { id } = await db.review.findFirst({ where: { productId: mug.id } });
   assert.deepEqual((await see(second.theirs)).reviews, []);
-  assert.deepEqual(await starsOf(mug), [5, 1]);
+  await assert.rejects(reviews.remove(second.theirs, id), { status: 404 });
+  await reviews.remove(first.theirs, id);
+  assert.deepEqual(await starsOf(mug), [0, 0]);
 });
 
 test("only what was sent can be reviewed, also when it went back", async () => {
@@ -102,6 +108,8 @@ test("nobody reviews what someone else bought, or their own things", async () =>
   assert.deepEqual(await starsOf(pot), [0, 0]);
 
   await write(theirs, item);
+  const { id } = await db.review.findFirst({ where: { productId: pot.id } });
+  await assert.rejects(reviews.remove(elsewhere.theirs, id), { status: 404 });
 
   const { email } = await db.user.findUnique({ where: { id: stall.sellerId } });
   for (const seller of [{ id: stall.sellerId }, { contactName: "Not me", contactEmail: email }]) {
@@ -130,19 +138,20 @@ test("one review for a product, whatever the size, the order and the moment", as
 });
 
 test("someone who buys it with an account and without one is still one person", async () => {
+  const pot = await createProduct();
   const buyer = await createBuyer();
+  const orders = [await createOrder(buyer, [pot]), await createOrder({ contactName: "Bethel", contactEmail: buyer.email }, [pot])];
 
-  for (const accountIsFirst of [true, false]) {
-    const pot = await createProduct();
-    const orders = [await createOrder(buyer, [pot]), await createOrder({ contactName: "Bethel", contactEmail: buyer.email }, [pot])];
-    const [mine, elsewhere] = accountIsFirst ? orders : orders.reverse();
-
+  for (const [mine, elsewhere] of [orders, [...orders].reverse()]) {
     await write(mine.theirs, mine.items[0]);
     const { reviewable, reviews: written } = await see(elsewhere.theirs);
     assert.deepEqual([reviewable, written, (await see(mine.theirs)).reviews.length], [[], [], 1]);
     await assert.rejects(write(elsewhere.theirs, elsewhere.items[0]), { status: 409 });
-    assert.deepEqual(await starsOf(pot), [5, 1]);
+    const { id } = await db.review.findFirst({ where: { productId: pot.id } });
+    await assert.rejects(reviews.remove(elsewhere.theirs, id), { status: 404 });
+    await reviews.remove(mine.theirs, id);
   }
+  assert.deepEqual(await starsOf(pot), [0, 0]);
 });
 
 test("every star counts when many people review at the same moment", async () => {
@@ -151,12 +160,50 @@ test("every star counts when many people review at the same moment", async () =>
 
   await Promise.all(bought.map(({ items, rating, theirs }) => write(theirs, items[0], { rating })));
   assert.deepEqual(await starsOf(pot), [3.75, 8]);
+
+  const written = await db.review.findMany({ where: { productId: pot.id, rating: { lt: 5 } } });
+  await Promise.all(written.map(({ buyerId, id }) => reviews.remove({ id: "any", buyerId }, id)));
+  assert.deepEqual(await starsOf(pot), [5, 4]);
 });
 
-test("nobody uploads without end", async () => {
+test("a deleted review takes its photos along and leaves room for another, but one that we took down stays", async () => {
+  const pot = await createProduct();
+  const { items: [item], theirs } = await createOrder(await createBuyer(), [pot]);
+  const photo = await reviews.addPhoto(theirs, item.id, "photo");
+  await write(theirs, item, { rating: 1, photoIds: [photo.id] });
+  const [{ id }] = (await see(theirs)).reviews;
+  const { publicId } = await db.reviewPhoto.findUnique({ where: { id: photo.id } });
+
+  await reviews.remove(theirs, id);
+
+  assert.deepEqual([deleted, await db.reviewPhoto.count({ where: { orderItemId: item.id } }), await starsOf(pot)], [[publicId], 0, [0, 0]]);
+  // Everyone can read where a photo is, so that doesn't say which order it came from.
+  assert.equal(publicId.split("/")[0], "reviews");
+
+  await write(theirs, item, { rating: 2 });
+  assert.equal(new Set(news.map(({ idempotencyKey }) => idempotencyKey)).size, 1, "the stall hears about it once");
+  const [again] = (await see(theirs)).reviews;
+  await db.review.update({ where: { id: again.id }, data: { status: "REJECTED", takenDownFor: "It has someone's address." } });
+  await assert.rejects(reviews.remove(theirs, again.id), { status: 409 });
+  await assert.rejects(write(theirs, item), { status: 409 });
+  const { reviewable, reviews: [{ takenDownFor }] } = await see(theirs);
+  assert.deepEqual([reviewable, takenDownFor], [[], "It has someone's address."]);
+});
+
+test("a photo that Cloudinary keeps doesn't keep the review, and nobody uploads without end", async () => {
   const { items: [item], theirs } = await createOrder(await createBuyer(), [await createProduct()]);
-  for (let n = 0; n < 12; n++) await reviews.addPhoto(theirs, item.id, "photo");
+  const photos = [];
+  for (let n = 0; n < 12; n++) photos.push(await reviews.addPhoto(theirs, item.id, "photo"));
   await assert.rejects(reviews.addPhoto(theirs, item.id, "photo"), { status: 409 });
+  await write(theirs, item, { photoIds: [photos[0].id] });
+  const [{ id }] = (await see(theirs)).reviews;
+  const unreachable = { ...cloudinary, deleteImage: async () => { throw new Error("Unreachable"); } };
+  const service = new BuyerReviewsService(prisma, auditLogs, unreachable, { create: async () => {} });
+  service.logger.warn = () => {};
+
+  await service.remove(theirs, id);
+
+  assert.deepEqual((await see(theirs)).reviews, []);
 });
 
 const see = (theirs) => ("buyerId" in theirs ? orders.getBuyerOrder(theirs.buyerId, theirs.id) : orders.getVisitorOrder(theirs.linkKey));
