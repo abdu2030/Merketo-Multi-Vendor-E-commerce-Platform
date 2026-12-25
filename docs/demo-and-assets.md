@@ -38,7 +38,7 @@ Target length: 3-5 minutes.
 7. Add product to cart as buyer.
 8. Complete Stripe test checkout.
 9. Show buyer order history and seller order dashboard.
-10. Submit a review and show updated product rating.
+10. Mark the order as sent as the seller. Then submit a review from the buyer's order, and show the updated product rating.
 11. Show admin dashboard stats and audit-driven moderation pages.
 
 ## Recording guidance

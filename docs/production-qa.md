@@ -45,7 +45,7 @@ The script intentionally stops before completing payment. It prints the Stripe C
 9. Confirm Stripe sends `checkout.session.completed` and `checkout.session.expired` to the production webhook.
 10. Verify the buyer order appears in the dashboard.
 11. Verify the seller sees the new order.
-12. Submit a product review as the buyer.
+12. As the seller, mark the order as sent. Then submit a product review as the buyer, from the order.
 13. Verify product `averageRating` and `reviewCount` update on the product page.
 14. Open the link in the confirmation email from step 1 and check that the page says the email is confirmed.
 15. On the sign-in page, choose **Forgot your password?**, follow the emailed link, and sign in with the new password.
@@ -70,4 +70,4 @@ Any postal code
 - Cart accepts approved, in-stock products only.
 - Checkout returns a Stripe session URL.
 - Orders are created only after a valid Stripe webhook.
-- Reviews are blocked before verified purchase and accepted after paid order exists.
+- Reviews are blocked before verified purchase and accepted once the seller has sent the order.

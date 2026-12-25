@@ -27,7 +27,11 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `DELETE /cart` | No body | Owner-scoped delete by active cart id |
 | `POST /checkout/sessions` | `CreateCheckoutSessionDto` | Address id validated; payment/order fields built server-side; `expected` is only compared, never charged |
 | `POST /checkout/visitor-sessions` | `CreateVisitorCheckoutDto` | Email, name and address; payment/order fields built server-side; `expected` is only compared, never charged |
-| `POST /products/:productId/reviews` | `CreateReviewDto` + `ParseCuidPipe` | Explicit review fields with `userId` from token |
+| `POST /orders/:orderId/reviews`, and the same for visitors | `WriteReviewDto` | Explicit review fields, with the product and the buyer from the order; text without links; ids of photos, never addresses |
+| `POST /orders/:orderId/reviews/photos`, and the same for visitors | `ReviewPhotoDto` | Only the photo itself, so the API never fetches an address from a buyer |
+| `POST /reviews/:reviewId/reports` | `ReportReviewDto` + `ParseCuidPipe` | One of five reasons, and a note that only administrators read |
+| `POST /seller/reviews/:reviewId/reply` | `ReplyDto` + `ParseCuidPipe` | A text without links |
+| `POST /admin/reviews/:reviewId/decision` | `DecideReviewDto` + `ParseCuidPipe` | One of four decisions; a reason is needed when words go away |
 | `POST /seller-applications` | `CreateSellerApplicationDto` | Explicit application fields with `userId` from token |
 | `PATCH /seller/store/settings` | `UpdateStoreSettingsDto` | Explicit seller profile/store update maps |
 | `PUT /seller/store/delivery` | `UpdateDeliveryDto` | Known places only, once each; whole cents and days within limits; store id from the token |
@@ -40,7 +44,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /seller/uploads/products/:productId/images` | `UploadImageDto` + `ParseCuidPipe` | Explicit product image create after product ownership check |
 | `PATCH /seller/orders/:itemId/fulfillment` | `UpdateSellerOrderFulfillmentDto` + `ParseCuidPipe` | Explicit fulfillment fields after store/item ownership check |
 | `POST /orders/:orderId/returns`, `POST /visitor-orders/:linkKey/returns` | `AskForReturnDto` | The amount is only compared, never paid out; a note without links; ids of photos, never addresses |
-| `POST /orders/:orderId/returns/photos`, `POST /visitor-orders/:linkKey/returns/photos` | `ReturnPhotoDto` | Only the photo itself, so the API never fetches an address from a buyer |
+| `POST /orders/:orderId/returns/photos`, `POST /visitor-orders/:linkKey/returns/photos` | `PhotoDto` | Only the photo itself, so the API never fetches an address from a buyer |
 | `POST /orders/:orderId/returns/:returnId/sent`, and the same for visitors | `SendBackDto` | A courier's name and a number, both without a web address |
 | `POST /orders/:orderId/returns/:returnId/help`, and the same for visitors | `AskForHelpDto` | A note that only administrators read |
 | `POST /seller/returns/:returnId/answer`, `POST /admin/returns/:returnId/answer` | `AnswerReturnDto` + `ParseCuidPipe` | One of two answers, and a text without links |
