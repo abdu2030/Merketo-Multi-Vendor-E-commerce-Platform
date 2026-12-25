@@ -25,6 +25,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `DELETE /users/addresses/:addressId` | `ParseCuidPipe` route param | Owner-scoped delete by address id and user id |
 | `PATCH /users/addresses/:addressId/default` | `ParseCuidPipe` route param | Explicit owner-scoped update flow |
 | `POST /cart/items` | `AddCartItemDto` | Explicit cart item fields with cart from token user or cart key |
+| `POST /cart/again` | `BuyAgainDto` | Only says which order; the things and how many come from that order, the cart from the token user or cart key |
 | `PATCH /cart/items/:itemId` | `UpdateCartItemDto` + `ParseCuidPipe` | Explicit quantity update after cart ownership check |
 | `DELETE /cart/items/:itemId` | `ParseCuidPipe` route param | Owner-scoped delete by cart id and item id |
 | `DELETE /cart` | No body | Owner-scoped delete by active cart id |

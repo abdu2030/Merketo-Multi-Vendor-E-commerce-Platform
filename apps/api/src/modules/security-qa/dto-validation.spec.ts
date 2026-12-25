@@ -4,6 +4,7 @@ import { ParseCuidPipe } from "../../common/validation/cuid";
 import { createValidationException } from "../../common/validation/validation-errors";
 import { RegisterDto } from "../auth/dto/register.dto";
 import { AddCartItemDto } from "../cart/dto/add-cart-item.dto";
+import { BuyAgainDto } from "../cart/dto/buy-again.dto";
 import { CreateVisitorCheckoutDto } from "../checkout/dto/create-visitor-checkout.dto";
 import { CreateSellerProductDto } from "../seller-products/dto/create-seller-product.dto";
 import { UpdateSellerProductDto } from "../seller-products/dto/update-seller-product.dto";
@@ -86,6 +87,14 @@ describe("DTO validation and mass-assignment protection", () => {
 
     for (const fullName of ["Dr. J. R. Haile", "ሐና ኃይሌ", "Ana-María O’Neill"]) {
       await expect(validate(RegisterDto, { ...account, fullName })).resolves.toMatchObject({ fullName });
+    }
+  });
+
+  it("takes only plain text to find an order that someone buys again", async () => {
+    await expect(validate(BuyAgainDto, { linkKey: "a-key" })).resolves.toMatchObject({ linkKey: "a-key" });
+
+    for (const [field, value] of [["linkKey", { not: null }], ["linkKey", ["a-key"]], ["linkKey", ""], ["orderId", { not: null }], ["orderId", "1"], ["buyerId", "buyer_1"]] as const) {
+      await expect(validate(BuyAgainDto, { [field]: value })).rejects.toMatchObject({ response: { errors: [expect.objectContaining({ field })] } });
     }
   });
 

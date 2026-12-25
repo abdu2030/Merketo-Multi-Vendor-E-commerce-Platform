@@ -4,12 +4,14 @@ import { readCheckoutSnapshot } from "../checkout/checkout-purchase";
 import { deliveryTermsSelect, deliveryTotalOf, quoteEachStall } from "../delivery/delivery";
 import { findCountry } from "../delivery/places";
 import { findDiscount } from "../discounts/discount";
+import type { Theirs } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
 import { findTaxRate, workOutTax } from "../tax/tax";
 import { CartCacheService } from "./cart-cache.service";
 import { CartOwner, createCartKey, hashCartKey } from "./cart-owner";
 import { AddCartItemDto } from "./dto/add-cart-item.dto";
+import { BuyAgainDto } from "./dto/buy-again.dto";
 import { UpdateCartItemDto } from "./dto/update-cart-item.dto";
 
 @Injectable()
@@ -139,6 +141,42 @@ export class CartService {
     await this.forgetCached(cart);
 
     return { ...(await this.findCartById(cart.id)), visitorKey };
+  }
+
+  /**
+   * Puts what an order had into the cart, as far as it is still for sale. Whoever does it twice doesn't get
+   * everything twice, because this only fills up what the cart has less of.
+   */
+  async buyAgain(owner: CartOwner, dto: BuyAgainDto) {
+    const order = await this.findTheirOrder(owner, dto);
+    const ownCart = await this.findCart(owner);
+    const { lines, missing } = pickWhatIsLeft(order.items, await this.findForSale(order.items), await this.getHeldQuantities(ownCart));
+
+    if (!lines.length) {
+      return { ...(await this.getCart(owner)), visitorKey: undefined, missing };
+    }
+
+    const visitorKey = ownCart ? undefined : createCartKey();
+    const cart = ownCart ?? (await this.createVisitorCart(visitorKey!));
+
+    await this.prisma.$transaction(async (tx) => {
+      // This makes others who change this cart wait their turn.
+      await tx.cart.update({ where: { id: cart.id }, data: { updatedAt: new Date() } });
+
+      for (const { productId, quantity, variantId } of lines) {
+        const inCart = await tx.cartItem.findFirst({ where: { cartId: cart.id, productId, variantId }, select: { id: true, quantity: true } });
+
+        if (!inCart) {
+          await tx.cartItem.create({ data: { cartId: cart.id, productId, variantId, quantity } });
+        } else if (inCart.quantity < quantity) {
+          await tx.cartItem.update({ where: { id: inCart.id }, data: { quantity } });
+        }
+      }
+    });
+
+    await this.forgetCached(cart);
+
+    return { ...(await this.findCartById(cart.id)), visitorKey, missing };
   }
 
   async updateItem(owner: CartOwner, itemId: string, dto: UpdateCartItemDto) {
@@ -321,24 +359,31 @@ export class CartService {
     return held;
   }
 
+  private async findTheirOrder(owner: CartOwner, { linkKey, orderId }: BuyAgainDto) {
+    const theirs: Theirs | null = orderId && "userId" in owner ? { id: orderId, buyerId: owner.userId } : linkKey ? { linkKey } : null;
+    // Without this, asking for no order in particular would find anyone's.
+    const order = theirs && (await this.prisma.order.findFirst({ where: theirs, select: { items: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: orderedItemSelect } } }));
+
+    if (!order) {
+      throw new NotFoundException("Order was not found.");
+    }
+
+    return order;
+  }
+
+  private async findForSale(items: { productId: string }[]) {
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: items.map(({ productId }) => productId) }, ...forSale },
+      select: { ...buyableSelect, variants: { select: chosenVariantSelect } }
+    });
+
+    return new Map(products.map((product) => [product.id, product]));
+  }
+
   private async findPurchasableProduct({ productId, variantId }: AddCartItemDto, held: HeldQuantities) {
     const found = await this.prisma.product.findFirst({
-      where: {
-        id: productId,
-        status: ProductStatus.APPROVED,
-        category: { isActive: true },
-        store: {
-          status: SellerStatus.APPROVED,
-          sellerProfile: { status: SellerStatus.APPROVED }
-        }
-      },
-      select: {
-        id: true,
-        priceCents: true,
-        stockQuantity: true,
-        optionNames: true,
-        variants: { where: { id: variantId ?? "" }, select: chosenVariantSelect }
-      }
+      where: { id: productId, ...forSale },
+      select: { ...buyableSelect, variants: { where: { id: variantId ?? "" }, select: chosenVariantSelect } }
     });
 
     if (!found) {
@@ -431,6 +476,16 @@ const deliveredItemSelect = {
 } as const;
 
 const cartRefSelect = { id: true, userId: true } as const;
+
+const forSale = {
+  status: ProductStatus.APPROVED,
+  category: { isActive: true },
+  store: { status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } }
+} satisfies Prisma.ProductWhereInput;
+
+const buyableSelect = { id: true, priceCents: true, stockQuantity: true, optionNames: true } as const;
+
+const orderedItemSelect = { id: true, productId: true, variantId: true, optionLabel: true, quantity: true } as const;
 
 const cartSelect = {
   ...cartRefSelect,
@@ -532,6 +587,50 @@ type SelectedCart = {
 /** How many the buyer already holds of each variant, or of each product without options. */
 type HeldQuantities = Map<string, number>;
 type FormattedCart = ReturnType<typeof formatCart>;
+
+type OrderedItem = Prisma.OrderItemGetPayload<{ select: typeof orderedItemSelect }>;
+type Buyable = Prisma.ProductGetPayload<{ select: typeof buyableSelect }> & { variants: Prisma.ProductVariantGetPayload<{ select: typeof chosenVariantSelect }>[] };
+
+/** Why something from an order isn't in the cart again, or not as many of it. CHOICE means that it has options now. */
+type Missing = { itemId: string; reason: "GONE" | "CHOICE" | "SOLD_OUT" | "FEWER"; available: number };
+
+/** What can go into the cart again. The same thing twice in an old order becomes one line. */
+function pickWhatIsLeft(items: OrderedItem[], products: Map<string, Buyable>, held: HeldQuantities) {
+  const lines = new Map<string, { productId: string; variantId: string | null; quantity: number }>();
+  const missing: Missing[] = [];
+
+  for (const { id: itemId, optionLabel, productId, quantity, variantId } of items) {
+    const product = products.get(productId);
+    const variant = product?.variants.find(({ id }) => id === variantId) ?? null;
+
+    // The seller took away the option they had, so no other one takes its place.
+    if (!product || (optionLabel && !variant)) {
+      missing.push({ itemId, reason: "GONE", available: 0 });
+      continue;
+    }
+
+    const chosen = withHeldStock(withChosenVariant({ product, variant }), held);
+
+    if (chosen.needsChoice) {
+      missing.push({ itemId, reason: "CHOICE", available: 0 });
+      continue;
+    }
+
+    const key = variant?.id ?? productId;
+    const taken = lines.get(key)?.quantity ?? 0;
+    const available = Math.max(0, Math.min(quantity, chosen.product.stockQuantity - taken));
+
+    if (available < quantity) {
+      missing.push({ itemId, reason: available ? "FEWER" : "SOLD_OUT", available });
+    }
+
+    if (available) {
+      lines.set(key, { productId, variantId: chosen.variantId, quantity: taken + available });
+    }
+  }
+
+  return { lines: [...lines.values()], missing };
+}
 
 /** Payments from before we wrote down their cart only say whose they are. */
 function paymentsForCart({ id, userId }: { id: string; userId: string | null }): Prisma.PaymentWhereInput {

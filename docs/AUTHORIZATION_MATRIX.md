@@ -33,6 +33,7 @@ Principles applied:
 | GET | `/cart/discount` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key`; 300 an hour for each address | What a discount code takes off own cart |
 | GET | `/cart/count` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart count |
 | POST | `/cart/items` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key`; product must be purchasable | Own cart only |
+| POST | `/cart/again` | Optional | Any authenticated user, or a visitor | Order by `Order.id + buyerId`, or by the key of its link; 404 otherwise. Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart, and why something from the order isn't in it |
 | PATCH | `/cart/items/:itemId` | Optional | Any authenticated user, or a visitor | Cart item scoped by active cart id for `user.id`, or by the hash of `X-Cart-Key` | Own cart only |
 | DELETE | `/cart/items/:itemId` | Optional | Any authenticated user, or a visitor | Delete by `itemId + cartId` for `user.id`, or by the hash of `X-Cart-Key` | Own cart only |
 | DELETE | `/cart` | Optional | Any authenticated user, or a visitor | Active cart by `user.id`, or by the hash of `X-Cart-Key` | Own cart only |

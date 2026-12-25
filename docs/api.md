@@ -187,6 +187,7 @@ Errors use:
 | GET | `/cart/delivery?deliverTo=ET` | Buyer or visitor | What each stall charges to deliver its part to a country, and when it arrives |
 | GET | `/cart/count` | Buyer or visitor | Cart item count |
 | POST | `/cart/items` | Buyer or visitor | Add item |
+| POST | `/cart/again` | Buyer or visitor | Put an order's things in the cart again |
 | PATCH | `/cart/items/:itemId` | Buyer or visitor | Update quantity |
 | DELETE | `/cart/items/:itemId` | Buyer or visitor | Remove item |
 | DELETE | `/cart` | Buyer or visitor | Clear cart |
@@ -195,7 +196,9 @@ Errors use:
 | POST | `/checkout/visitor-sessions` | Visitor | Create Stripe Checkout session with an email, a name and an address |
 | GET | `/checkout/sessions/:sessionId` | Buyer or visitor | How a payment ended |
 
-A visitor's cart has a key. `POST /cart/items` returns it as `visitorKey` when it starts a new cart, and only then.
+`POST /cart/again` takes `orderId` from someone who is signed in, or `linkKey` from a visitor's link. It fills the cart up to what the order had, so doing it twice changes nothing. `missing` lists what isn't there, or not as many of it, by `itemId`: `GONE`, `SOLD_OUT`, `FEWER` with how many are `available`, or `CHOICE` when the product has options now.
+
+A visitor's cart has a key. `POST /cart/items` and `POST /cart/again` return it as `visitorKey` when they start a new cart, and only then.
 Send it in the `X-Cart-Key` header from then on. A request with a sign-in always uses the account's cart.
 
 ### Add cart item
