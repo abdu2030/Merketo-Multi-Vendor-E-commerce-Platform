@@ -214,6 +214,19 @@ test("a new product goes straight to an administrator only with real words and a
   assert.equal((await create({})).status, "PENDING_REVIEW");
 });
 
+test("the seller reads why a product was turned down, but not the notes from before that was possible", async () => {
+  const { id } = await createProduct({ status: "PENDING_REVIEW" });
+  const { id: older } = await createProduct({ status: "REJECTED" });
+  await db.auditLog.create({ data: { action: "PRODUCT_REJECTED", entity: "Product", entityId: older, metadata: { reason: "Rude note" } } });
+
+  await admin.reject(id, maker, "  The photo is too dark.  ");
+
+  assert.equal((await products.getOne(maker, id)).turnedDownBecause, "The photo is too dark.");
+  assert.equal((await products.getOne(maker, older)).turnedDownBecause, null);
+  await products.update(maker, id, { status: "PENDING_REVIEW" });
+  assert.equal((await products.getOne(maker, id)).turnedDownBecause, null);
+});
+
 test("new stock for many things is saved together, with a record of each change", async () => {
   const cup = await createProduct({ stockQuantity: 4 });
   const shoe = await createShoe([3, 0]);

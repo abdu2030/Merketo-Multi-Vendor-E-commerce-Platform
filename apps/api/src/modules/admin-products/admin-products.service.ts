@@ -85,6 +85,8 @@ export class AdminProductsService {
           previousStatus: product.status,
           newStatus: ProductStatus.REJECTED,
           reason: cleanReason,
+          // Older reasons were written before sellers could read them.
+          isForSeller: true,
           storeId: product.storeId,
           sellerUserId: product.store.sellerProfile.userId
         }
