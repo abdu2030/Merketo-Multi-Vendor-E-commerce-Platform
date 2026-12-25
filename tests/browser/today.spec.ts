@@ -155,3 +155,14 @@ test("sending an order starts at that order, and takes it off the list", async (
   await title(page, "6 orders to send");
   await expect(toSend(page)).toHaveText([/TODAY/, /TOMORROW/, /MORE-3/, /MORE-4/, /MORE-5/]);
 });
+
+test("the menu counts an order that came in while another page was open", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/dashboard/seller/products");
+  await expect(main(page).getByText("Big pile")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Orders 6", exact: true })).toBeVisible();
+  await sell("NEWEST", { sendIn: 7, things: [{}] });
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  await title(page, "7 orders to send");
+  await expect(page.getByRole("link", { name: "Orders 7", exact: true })).toBeVisible();
+});

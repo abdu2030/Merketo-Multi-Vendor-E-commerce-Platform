@@ -76,12 +76,12 @@ export type SellerOrdersResponse = {
   };
 };
 
-export function getSellerOrders(accessToken: string, status?: SellerFulfillmentStatus) {
-  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+export function needsSending({ sellerFulfillmentStatus: status }: SellerOrderItem) {
+  return status === "PAID" || status === "PROCESSING";
+}
 
-  return apiRequest<SellerOrdersResponse>(`/seller/orders${query}`, {
-    token: accessToken
-  });
+export function getSellerOrders(accessToken: string) {
+  return apiRequest<SellerOrdersResponse>("/seller/orders", { token: accessToken });
 }
 
 export type SellerOrderFulfillmentInput = {

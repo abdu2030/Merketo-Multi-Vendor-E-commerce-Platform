@@ -42,5 +42,5 @@ export function useOwnData<Data>(get: (accessToken: string) => Promise<Data>, pr
     void reload();
   }, [reload]);
 
-  return { data, error, isLoading, reload };
+  return { change: setData, data, error, isLoading, reload };
 }
