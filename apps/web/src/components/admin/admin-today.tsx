@@ -29,8 +29,8 @@ export function AdminToday() {
     );
   }
 
-  const { orders, pendingApprovals, products, revenue, sellers, stuckRefunds, users, waitingReturns } = stats;
-  const waiting = pendingApprovals.total + stuckRefunds + waitingReturns;
+  const { orders, pendingApprovals, products, reportedReviews, revenue, sellers, stuckRefunds, users, waitingReturns } = stats;
+  const waiting = pendingApprovals.total + stuckRefunds + waitingReturns + reportedReviews;
   const otherCurrencies = revenue.byCurrency.filter(({ currency }) => currency !== revenue.currency);
 
   return (
@@ -75,6 +75,13 @@ export function AdminToday() {
           nothing="No return needs you."
           title="Returns to check"
           waiting="The buyer asked for help, or their stall keeps them waiting."
+        />
+        <Task
+          count={reportedReviews}
+          href="/dashboard/admin/reviews"
+          nothing="No review needs you."
+          title="Reviews to check"
+          waiting="Someone reported these. Everyone can still read them."
         />
       </ul>
 

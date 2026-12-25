@@ -133,6 +133,7 @@ test("every page a seller can open follows the design, and a new price keeps a p
   await signIn(page, seller);
   await look(page, "/dashboard/seller", "1 order to send");
   await look(page, "/dashboard/seller/orders", "Orders");
+  await look(page, "/dashboard/seller/reviews", "Reviews");
   await look(page, "/dashboard/seller/products", "Products");
   await look(page, "/dashboard/seller/settings", "Stall settings");
   await look(page, "/dashboard/seller/discounts", "Discount codes");
@@ -152,6 +153,7 @@ test("every page an administrator can open follows the design, and approving a p
   await look(page, "/dashboard/admin", /decisions? waiting/);
   await look(page, "/dashboard/admin/seller-applications", /stall applications?$/);
   await look(page, "/dashboard/admin/products", /products? to review$/);
+  await look(page, "/dashboard/admin/reviews", "Reviews");
   await look(page, "/dashboard/admin/categories", "Categories");
   await look(page, "/dashboard/admin/discounts", "Discount codes");
   await expect(page.getByRole("button", { name: "Make a code" })).toBeVisible();
