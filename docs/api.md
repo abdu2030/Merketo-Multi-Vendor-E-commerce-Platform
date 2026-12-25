@@ -123,7 +123,7 @@ Errors use:
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| GET | `/seller/dashboard` | Seller | Seller overview |
+| GET | `/seller/dashboard` | Seller | The stall, and how many orders and returns wait for the seller |
 | GET | `/seller/today` | Seller | Orders to send by due day, sales of the last 14 days, the rating and what is running low. `timeZone`, such as `Africa/Addis_Ababa`, says when the seller's days begin |
 | GET | `/seller/store/settings` | Seller | Store settings |
 | PATCH | `/seller/store/settings` | Seller | Update store settings |

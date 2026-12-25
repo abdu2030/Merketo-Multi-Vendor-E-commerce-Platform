@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { ReturnStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { UpdateStoreSettingsDto } from "./dto/update-store-settings.dto";
+import { unsentAt } from "./seller-today.service";
 
 @Injectable()
 export class SellerDashboardService {
@@ -9,12 +11,15 @@ export class SellerDashboardService {
   async getDashboard(userId: string) {
     const sellerProfile = await this.findSellerProfile(userId);
     const store = sellerProfile.store;
-    const [productCount, orderItemCount] = store
+    const [productCount, orderItemCount, ordersToSend, returnsToAnswer] = store
       ? await Promise.all([
           this.prisma.product.count({ where: { storeId: store.id } }),
           this.prisma.orderItem.count({ where: { storeId: store.id } }),
+          this.prisma.order.count({ where: { items: { some: unsentAt(store.id) } } }),
+          // The buyer waits for an answer, or for the money.
+          this.prisma.orderReturn.count({ where: { storeId: store.id, status: { in: [ReturnStatus.ASKED, ReturnStatus.SENT] } } }),
         ])
-      : [0, 0];
+      : [0, 0, 0, 0];
 
     return {
       sellerProfile: {
@@ -28,6 +33,8 @@ export class SellerDashboardService {
         products: productCount,
         orderItems: orderItemCount,
       },
+      /** What the seller has to do something about. */
+      waiting: { orders: ordersToSend, returns: returnsToAnswer },
     };
   }
 
