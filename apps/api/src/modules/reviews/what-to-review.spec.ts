@@ -3,11 +3,14 @@ import { GUARDS_METADATA } from "@nestjs/common/constants";
 import { Role } from "@prisma/client";
 import { ROLES_KEY } from "../../common/decorators/roles.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
+import { OptionalAuthGuard } from "../../common/guards/optional-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { createValidationException } from "../../common/validation/validation-errors";
 import { BuyerReviewsController } from "./buyer-reviews.controller";
+import { DecideReviewDto, ReportReviewDto } from "./dto/report-review.dto";
 import { ReplyDto } from "./dto/seller-reviews.dto";
 import { ReviewPhotoDto, WriteReviewDto } from "./dto/write-review.dto";
+import { AdminReviewsController, ReviewReportsController } from "./reported-reviews.controller";
 import { SellerReviewsController } from "./seller-reviews.controller";
 import { commonFit, describeReview, hasSize, publicName } from "./what-to-review";
 
@@ -75,7 +78,19 @@ describe("what someone can send", () => {
     expect(await Promise.all(["Hi", "a".repeat(601), "Order at fern.example.com"].map((text) => problemsWith(ReplyDto, { text })))).toEqual([["text"], ["text"], ["text"]]);
   });
 
-  it("asks people with an account to sign in, and only lets sellers reply", () => {
+  it("takes a report from a list of reasons, and a decision with a reason when words go away", async () => {
+    expect(await problemsWith(ReportReviewDto, { reason: "FAKE", note: "" })).toEqual([]);
+    expect(await problemsWith(ReportReviewDto, { reason: "BORING" })).toEqual(["reason"]);
+    expect(await problemsWith(ReportReviewDto, { reason: "RUDE", note: "a".repeat(501) })).toEqual(["note"]);
+    expect(await Promise.all(["KEEP", "PUT_BACK"].map((decision) => problemsWith(DecideReviewDto, { decision })))).toEqual([[], []]);
+    expect(await Promise.all(["TAKE_DOWN", "REMOVE_REPLY"].map((decision) => problemsWith(DecideReviewDto, { decision, reason: " no " })))).toEqual([["reason"], ["reason"]]);
+    expect(await problemsWith(DecideReviewDto, { decision: "DELETE" })).toEqual(["decision"]);
+  });
+
+  it("asks people with an account to sign in, and only lets sellers reply and administrators decide", () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, ReviewReportsController)).toEqual([OptionalAuthGuard]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, AdminReviewsController)).toEqual([JwtAuthGuard, RolesGuard]);
+    expect(Reflect.getMetadata(ROLES_KEY, AdminReviewsController)).toEqual([Role.ADMIN]);
     expect(Reflect.getMetadata(GUARDS_METADATA, BuyerReviewsController)).toEqual([JwtAuthGuard]);
     expect(Reflect.getMetadata(GUARDS_METADATA, SellerReviewsController)).toEqual([JwtAuthGuard, RolesGuard]);
     expect(Reflect.getMetadata(ROLES_KEY, SellerReviewsController)).toEqual([Role.SELLER]);

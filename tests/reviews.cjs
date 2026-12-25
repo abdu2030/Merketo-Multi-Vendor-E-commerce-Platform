@@ -5,9 +5,11 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
 
+const { AdminDashboardService } = require("../apps/api/dist/modules/admin-dashboard/admin-dashboard.service");
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { ReportedReviewsService } = require("../apps/api/dist/modules/reviews/reported-reviews.service");
 const { ReviewsService } = require("../apps/api/dist/modules/reviews/reviews.service");
 const { SellerReviewsService } = require("../apps/api/dist/modules/reviews/seller-reviews.service");
 const { BuyerReviewsService } = require("../apps/api/dist/modules/reviews/buyer-reviews.service");
@@ -26,7 +28,9 @@ const cloudinary = {
 };
 const reviews = new BuyerReviewsService(prisma, auditLogs, cloudinary, { create: async (one) => void news.push(one) });
 const shop = new ReviewsService(prisma);
-const replies = new SellerReviewsService(prisma, auditLogs, { enqueue: async (id, job) => void emails.push({ id, ...job }) });
+const emailQueue = { enqueue: async (id, job) => void emails.push({ id, ...job }) };
+const replies = new SellerReviewsService(prisma, auditLogs, emailQueue);
+const reports = new ReportedReviewsService(prisma, auditLogs, emailQueue, { create: async (one) => void news.push(one) });
 const words = "It pours well and never drips.";
 
 let categoryId;
@@ -278,6 +282,79 @@ test("a stall can't answer for another, for itself while it's closed, or to what
   await refuses(stall.sellerId);
   assert.equal(emails.length, 0);
 });
+
+test("anyone reports a review, and nobody can fill the list or hide a review that way", async () => {
+  const pot = await createProduct();
+  const { items: [item], theirs } = await createOrder(await createBuyer(), [pot]);
+  await write(theirs, item);
+  const { id } = await db.review.findFirst({ where: { productId: pot.id } });
+  const reader = await createBuyer();
+  await Promise.all([1, 2, 3].map(() => reports.report(reader.id, id, { reason: "FAKE", note: "I know them." })));
+  for (let n = 0; n < 25; n++) await reports.report(null, id, { reason: "RUDE" });
+
+  const [first] = (await reports.list({})).items;
+  assert.deepEqual([first.id, first.orderId, first.store.name, first.reports.length, first.takenDownFor], [id, theirs.id, "Stall", 20, null]);
+  assert.deepEqual(first.reports.filter(({ reason }) => reason === "FAKE").map(({ note }) => note), ["I know them."]);
+  assert.deepEqual([(await shop.listForProduct(pot.id)).items.length, await starsOf(pot)], [1, [5, 1]]);
+
+  await reports.decide(await admin(), id, { decision: "KEEP" });
+  assert.equal((await reports.list({})).items.some((review) => review.id === id), false);
+  assert.deepEqual([(await shop.listForProduct(pot.id)).items.length, emails.length, news.length], [1, 0, 1]);
+
+  // The stall can write something new under it, so the same reader can report it again. It counts from the start.
+  await reports.report(reader.id, id, { reason: "RUDE", note: "Read the reply." });
+  const { items: [mug], theirs: another } = await createOrder(await createBuyer(), [await createProduct()]);
+  await write(another, mug);
+  const [{ id: worse }] = (await see(another)).reviews;
+  await Promise.all([1, 2].map(() => reports.report(null, worse, { reason: "FAKE" })));
+  const both = (await reports.list({})).items.filter((review) => [id, worse].includes(review.id));
+  assert.deepEqual(both.map((review) => [review.id, review.reports.map(({ note }) => note)]), [[worse, [null, null]], [id, ["Read the reply."]]]);
+  for (const one of both) await reports.decide(await admin(), one.id, { decision: "KEEP" });
+  await assert.rejects(reports.report(null, "nothing", { reason: "RUDE" }), { status: 404 });
+});
+
+test("a review that we take down no longer counts, its writer hears why, and it can come back", async () => {
+  const pot = await createProduct({ title: "Pot" });
+  const [{ items: [bad], theirs }, good] = [await createOrder({ contactName: "Vera", contactEmail: "vera@example.invalid" }, [pot]), await createOrder(await createBuyer(), [pot])];
+  await write(theirs, bad, { rating: 1 });
+  await write(good.theirs, good.items[0]);
+  const [{ id }] = (await see(theirs)).reviews;
+  await reports.report(null, id, { reason: "PRIVATE_DETAILS" });
+  const adminId = await admin();
+  const waiting = async () => (await new AdminDashboardService(prisma).getStats()).reportedReviews;
+  const before = await waiting();
+
+  await reports.decide(adminId, id, { decision: "TAKE_DOWN", reason: "It has someone's address." });
+
+  assert.deepEqual([await starsOf(pot), (await shop.listForProduct(pot.id)).items.length, before - (await waiting())], [[5, 1], 1, 1]);
+  assert.equal((await see(theirs)).reviews[0].takenDownFor, "It has someone's address.");
+  assert.deepEqual(emails.map(({ linkKey, news, text, to }) => [news, to, linkKey, text]), [["TAKEN_DOWN", "vera@example.invalid", theirs.linkKey, "It has someone's address."]]);
+  assert.deepEqual((await reports.list({ show: "taken-down" })).items.find((review) => review.id === id).takenDownFor, "It has someone's address.");
+  await assert.rejects(reports.report(null, id, { reason: "RUDE" }), { status: 404 });
+  for (const decision of ["KEEP", "TAKE_DOWN", "REMOVE_REPLY"]) await assert.rejects(reports.decide(adminId, id, { decision, reason: "Again" }), { status: 409 });
+
+  await reports.decide(adminId, id, { decision: "PUT_BACK" });
+  assert.deepEqual([await starsOf(pot), (await see(theirs)).reviews[0].takenDownFor], [[3, 2], null]);
+  await assert.rejects(reports.decide(adminId, id, { decision: "PUT_BACK" }), { status: 409 });
+});
+
+test("only the reply goes when that is what is wrong, and the stall hears why", async () => {
+  const pot = await createProduct({ title: "Pot" });
+  const { items: [item], theirs } = await createOrder(await createBuyer(), [pot]);
+  await write(theirs, item, { rating: 1 });
+  const [{ id }] = (await see(theirs)).reviews;
+  const adminId = await admin();
+  await assert.rejects(reports.decide(adminId, id, { decision: "REMOVE_REPLY", reason: "It's rude." }), { status: 409 });
+  await replies.reply(stall.sellerId, id, "You are wrong, and silly.");
+  news.length = 0;
+
+  await reports.decide(adminId, id, { decision: "REMOVE_REPLY", reason: "It's rude." });
+
+  assert.deepEqual([(await see(theirs)).reviews[0].reply, await starsOf(pot)], [null, [1, 1]]);
+  assert.deepEqual(news.map(({ message, title, userId }) => [userId, title, message]), [[stall.sellerId, "We removed your reply to a review of Pot", "Reason: It's rude. You can write a new one."]]);
+});
+
+const admin = async () => (await createBuyer("Admin")).id;
 
 const see = (theirs) => ("buyerId" in theirs ? orders.getBuyerOrder(theirs.buyerId, theirs.id) : orders.getVisitorOrder(theirs.linkKey));
 

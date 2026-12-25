@@ -21,6 +21,9 @@ export const reviewSelect = {
 /** With what only the person who wrote it needs to know. */
 export const ownReviewSelect = { ...reviewSelect, buyerId: true, productId: true, orderItemId: true, status: true, takenDownFor: true } satisfies Prisma.ReviewSelect;
 
+/** Waits for an administrator. */
+export const reported = { status: ReviewStatus.APPROVED, reports: { some: {} } } satisfies Prisma.ReviewWhereInput;
+
 export const REVIEWS_ON_A_PAGE = 6;
 
 export const REVIEW_IS_GONE = "This review isn’t there any more.";
