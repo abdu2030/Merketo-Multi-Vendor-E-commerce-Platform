@@ -116,6 +116,7 @@ test("the buyer gets the price and address they agreed to", async () => {
   await payAndNotify(session);
 
   const [order] = await ordersOf(buyer);
+  assert.equal(order.contactName, "Buyer");
   assert.equal(order.totalCents, 2000);
   assert.equal(order.items[0].unitPriceCents, 2000);
   assert.deepEqual([order.shippingAddress.line1, order.shippingAddress.phone], ["Test Street", "+1 555 0100"]);

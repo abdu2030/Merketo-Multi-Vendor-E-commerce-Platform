@@ -715,6 +715,7 @@ export class CheckoutService {
         buyerId: true,
         cartId: true,
         cart: { select: { userId: true } },
+        buyer: { select: { fullName: true } },
         amountCents: true,
         currency: true,
         checkoutSnapshot: true,
@@ -811,7 +812,7 @@ export class CheckoutService {
     const order = await tx.order.create({
       data: {
         ...(buyerId
-          ? { buyerId }
+          ? { buyerId, contactName: payment.buyer?.fullName }
           : { contactName: purchase.contact?.fullName, contactEmail: purchase.contact?.email, linkKey: createCartKey() }),
         orderNumber: generateOrderNumber(),
         status: OrderStatus.PAID,
