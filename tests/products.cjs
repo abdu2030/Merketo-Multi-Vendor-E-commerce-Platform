@@ -1,0 +1,89 @@
+// A seller's products: nobody sees what hasn't been checked.
+// These tests run the compiled code against a real PostgreSQL database.
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const { PrismaClient } = require("@prisma/client");
+
+const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { SellerProductsService } = require("../apps/api/dist/modules/seller-products/seller-products.service");
+const { SellerUploadsService } = require("../apps/api/dist/modules/seller-uploads/seller-uploads.service");
+const { database } = require("./browser/fixture.cjs");
+
+const db = new PrismaClient({ datasourceUrl: database });
+const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
+const cloudinary = {
+  uploadImage: async (_file, folder) => ({ publicId: `shop/${folder}/${randomUUID()}`, url: `https://photos.example/${randomUUID()}.jpg` })
+};
+const products = new SellerProductsService(prisma);
+const uploads = new SellerUploadsService(cloudinary, prisma, { log() {} });
+const description = "Thrown by hand, and fired twice in a small kiln.";
+
+let categoryId;
+let otherCategoryId;
+let maker;
+
+before(async () => {
+  [categoryId, otherCategoryId] = (await Promise.all([0, 1].map(() => db.category.create({ data: { name: "Products fixture", slug: randomUUID() } })))).map(({ id }) => id);
+  maker = await createSeller();
+});
+
+after(() => Promise.all([db.$disconnect(), prisma.$disconnect()]));
+
+test("new words or photos take a product off sale until they are checked, whoever asks", async () => {
+  const words = [{ title: "Something else" }, { description: description + " Ask me on another site." }, { categoryId: otherCategoryId }, { tags: ["free"] }, { slug: "x-" + randomUUID() },
+    { optionNames: ["Colour"], variants: [{ optionValues: ["Blue"], priceCents: 2000 }] }];
+
+  for (const change of words) {
+    const { id } = await createProduct();
+    assert.equal((await products.update(maker, id, change)).status, "PENDING_REVIEW", Object.keys(change)[0]);
+  }
+
+  const { id } = await createProduct();
+  await uploads.uploadProductImage(maker, id, { file: "photo" });
+  assert.equal((await read(id)).status, "PENDING_REVIEW");
+});
+
+test("a new price, new stock and fewer words keep a product on sale", async () => {
+  const { id } = await createProduct({ tags: ["mug", "gift"] });
+
+  const saved = await products.update(maker, id, { priceCents: 2500, stockQuantity: 9, tags: ["mug"], title: "Fixture mug" });
+
+  assert.deepEqual([saved.status, saved.priceCents, saved.stockQuantity, saved.tags], ["APPROVED", 2500, 9, ["mug"]]);
+});
+
+test("a product from before today's rules can still get a new price", async () => {
+  const { id } = await createProduct({ description: "Short.", photos: 0 });
+
+  assert.equal((await products.update(maker, id, { priceCents: 2500, description: "Short." })).status, "APPROVED");
+  await assert.rejects(products.update(maker, id, { description: "Shorter" }), { status: 400 });
+});
+
+test("a new product goes straight to an administrator only with real words and a price", async () => {
+  const create = (change) => products.create(maker, { categoryId, title: "Bowl " + randomUUID(), description, priceCents: 1900, stockQuantity: 1, status: "PENDING_REVIEW", ...change });
+
+  await assert.rejects(create({ title: "   " }), { status: 400 });
+  await assert.rejects(create({ description: " ".repeat(30) }), { status: 400 });
+  await assert.rejects(create({ optionNames: ["Size"], variants: [{ optionValues: ["42"], priceCents: 0, stockQuantity: 1 }] }), { status: 400 });
+  assert.equal((await create({})).status, "PENDING_REVIEW");
+});
+
+const read = (id) => db.product.findUniqueOrThrow({ where: { id }, include: { images: true, variants: { orderBy: { sortOrder: "asc" } } } });
+
+async function createSeller() {
+  const user = await db.user.create({ data: { email: `${randomUUID()}@example.invalid`, fullName: "Selam Seller", passwordHash: "not-used", role: "SELLER",
+    sellerProfile: { create: { status: "APPROVED", store: { create: { name: "Stall", slug: randomUUID(), description: "Fixture", status: "APPROVED" } } } } } });
+
+  return user.id;
+}
+
+async function createProduct({ photos = 1, ...data } = {}) {
+  const store = await db.store.findFirstOrThrow({ where: { sellerProfile: { userId: maker } } });
+  const id = "c" + randomUUID().replaceAll("-", "").slice(0, 24);
+  const images = Array.from({ length: photos }, (_, sortOrder) => ({ publicId: `shop/stores/${store.id}/products/${id}/${randomUUID()}`, sortOrder, url: `https://photos.example/${randomUUID()}.jpg` }));
+
+  return db.product.create({
+    data: { id, storeId: store.id, categoryId, title: "Fixture mug", slug: randomUUID(), description, priceCents: 2000, stockQuantity: 5, status: "APPROVED", images: { create: images }, ...data },
+    include: { images: { orderBy: { sortOrder: "asc" } }, variants: { orderBy: { sortOrder: "asc" } } }
+  });
+}

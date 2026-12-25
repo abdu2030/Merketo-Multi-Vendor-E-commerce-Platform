@@ -11,6 +11,7 @@ import { lockProducts } from "../products/product-stock";
 import { CreateSellerProductDto } from "./dto/create-seller-product.dto";
 import { UpdateSellerProductDto } from "./dto/update-seller-product.dto";
 import { optionKey, readOptions, SellerOptions } from "./option-input";
+import { assertFinished, hasNewWords, isOutOfDraft } from "./product-check";
 
 const sellerEditableStatuses = new Set<ProductStatus>([
   ProductStatus.DRAFT,
@@ -59,6 +60,11 @@ export class SellerProductsService {
 
     if (!sellerEditableStatuses.has(status)) {
       throw new ForbiddenException("Sellers can only create draft, pending review, or archived products.");
+    }
+
+    if (isOutOfDraft(status)) {
+      // Photos can only be sent once there is a product, so an administrator may still be the one to miss them.
+      assertFinished({ title, description: dto.description.trim(), priceCents: options?.priceCents ?? dto.priceCents });
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -133,6 +139,7 @@ export class SellerProductsService {
       await lockProducts(tx, [productId]);
       // An administrator or a buyer may have changed it a moment ago, so read it again now that nobody else can.
       const before = await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productDetailSelect });
+      const read = () => tx.product.findUniqueOrThrow({ where: { id: productId }, select: productDetailSelect });
       const hasOptions = (options ? options.optionNames : before.optionNames).length > 0;
 
       if (hasOptions && !options && (dto.priceCents !== undefined || dto.stockQuantity !== undefined)) {
@@ -166,7 +173,24 @@ export class SellerProductsService {
         });
       }
 
-      const saved = await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productDetailSelect });
+      let saved = await read();
+
+      if (before.status === ProductStatus.APPROVED && !dto.status && hasNewWords(before, saved)) {
+        await tx.product.update({ where: { id: productId }, data: { status: ProductStatus.PENDING_REVIEW } });
+        saved = await read();
+      }
+
+      if (isOutOfDraft(saved.status)) {
+        // Something older may miss what we ask for today. That is no reason to refuse a new price for it.
+        const isNew = !isOutOfDraft(before.status);
+
+        assertFinished({
+          title: isNew || saved.title !== before.title ? saved.title : undefined,
+          description: isNew || saved.description !== before.description ? saved.description : undefined,
+          priceCents: isNew || saved.priceCents !== before.priceCents ? saved.priceCents : undefined,
+          photoCount: isNew ? saved.images.length : undefined
+        });
+      }
 
       await tx.auditLog.create({
         data: {
