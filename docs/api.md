@@ -253,14 +253,23 @@ Opening this URL in a browser returns 404 because browser requests use GET. Stri
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| GET | `/products/:productId/reviews` | No | Approved reviews for product |
-| POST | `/products/:productId/reviews` | Buyer | Create verified-purchase review |
+| GET | `/products/:productId/reviews` | No | Reviews of a product, the newest first, 6 on a `page`, and how it fits most people |
+| POST | `/orders/:orderId/reviews/photos` | Buyer | Add a photo (`file`, as a data address) of one thing in the order (`itemId`) to use in a review |
+| POST | `/orders/:orderId/reviews` | Buyer | Review one thing in the order. Answers 409 when it wasn't sent yet, or was reviewed before. See [reviews.md](reviews.md) |
+| DELETE | `/orders/:orderId/reviews/:reviewId` | Buyer | Delete it, with its photos |
+| POST | `/visitor-orders/:linkKey/reviews`, and the others | Whoever has the link | The same three, without an account |
+| POST | `/reviews/:reviewId/reports` | Anyone | Say what is wrong with a review: `reason` is `FAKE`, `RUDE`, `PRIVATE_DETAILS`, `NOT_ABOUT_IT` or `OTHER` |
+| GET | `/seller/reviews` | Seller | Reviews of the stall's things, 6 on a `page`. `show=unanswered` keeps the ones without a reply |
+| POST, DELETE | `/seller/reviews/:reviewId/reply` | Seller | Write, change or delete the reply |
 
 ```json
 {
+  "itemId": "ORDER_ITEM_ID",
   "rating": 5,
-  "comment": "Great product and smooth checkout experience.",
-  "images": []
+  "comment": "Three weeks of daily runs, and they still look new.",
+  "fit": "AS_EXPECTED",
+  "usualSize": "EU 41",
+  "photoIds": []
 }
 ```
 
@@ -304,6 +313,8 @@ Admin routes require an authenticated `ADMIN` user.
 | GET | `/admin/orders` | Admin order list, 30 on a page. `search` looks in order numbers, names and emails, `refunds=stuck` keeps the orders with a refund that didn't get through, and `returns=waiting` those with a return that waits for an administrator |
 | GET | `/admin/orders/:id` | Admin order detail |
 | PATCH | `/admin/orders/:id/status` | Update order status, except to cancelled or refunded |
+| GET | `/admin/reviews` | Reviews with open reports, 6 on a `page`. `show=taken-down` gives the ones that are gone |
+| POST | `/admin/reviews/:reviewId/decision` | `KEEP`, `TAKE_DOWN`, `REMOVE_REPLY` or `PUT_BACK`, with a `reason` when words go away. Answers 409 when it was already decided |
 | POST | `/admin/returns/:returnId/answer` | The same as for a stall, and also after the stall has answered |
 | POST | `/admin/orders/:orderId/refunds` | Give money back for one stall's part (`storeId`) of an order |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | When a refund didn't get through: send it `AGAIN` after a bank refused it, or note that the buyer got it `ANOTHER_WAY` |

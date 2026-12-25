@@ -54,7 +54,10 @@ Principles applied:
 | GET | `/home` | No | Public | Published home page only; never a draft | Public product and stall data |
 | GET | `/home/collections/:slug` | No | Public | Published collections only; 404 otherwise | Public product data |
 | GET | `/products/:productId/reviews` | No | Public | Product reviews only | Public review data |
-| POST | `/products/:productId/reviews` | Yes | Any authenticated user | Review created with `user.id`; product id from route | Own review content |
+| POST | `/orders/:orderId/reviews`, `/orders/:orderId/reviews/photos` | Yes | Any authenticated user | `Order.id + buyerId` and `OrderItem.id + orderId`; 404 if not owned; only what was sent, once for each product, never of their own stall, and only photos of the same thing | Own order detail |
+| DELETE | `/orders/:orderId/reviews/:reviewId` | Yes | Any authenticated user | `Review.id + buyerId`; 404 if not owned; 409 after an administrator took it down | Own order detail |
+| POST, DELETE | `/visitor-orders/:linkKey/reviews`, and the two others | No | Whoever has the link | The same key and the same rules; only reviews from that order can be deleted | One order; processor ref omitted |
+| POST | `/reviews/:reviewId/reports` | No | Public | Only reviews that everyone can see; once for each account until an administrator decides, and at most 20 | None |
 | POST | `/seller-applications` | Yes | Any authenticated user | Application created for `user.id` | Own application data |
 | GET | `/seller-applications/me` | Yes | Any authenticated user | Application lookup by `user.id` | Own seller application |
 | GET | `/seller/dashboard` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own store metrics only |
@@ -78,6 +81,8 @@ Principles applied:
 | GET | `/seller/orders/:itemId` | Yes | SELLER | `OrderItem.id + storeId`; 404 if not owned | Own seller order item; processor ref omitted |
 | PATCH | `/seller/orders/:itemId/fulfillment` | Yes | SELLER | `OrderItem.id + storeId`; 404 if not owned | Own fulfillment result |
 | GET | `/seller/returns` | Yes | SELLER | Approved store resolved by `user.id`; only its own returns | Own returns |
+| GET | `/seller/reviews` | Yes | SELLER | Approved store resolved by `user.id`; only reviews of its own products that everyone can see | Public review data |
+| POST, DELETE | `/seller/reviews/:reviewId/reply` | Yes | SELLER | `Review.id` + own approved store; 404 if not owned | None |
 | POST | `/seller/returns/:returnId/answer` | Yes | SELLER | `OrderReturn.id + storeId`; 404 if not owned; not after an administrator has said no | None |
 | POST | `/seller/orders/:orderId/refunds` | Yes | SELLER | Approved store resolved by `user.id`; only its own items and delivery; 404 if it has none in the order | None |
 | GET | `/notifications` | Yes | Any authenticated user | `Notification.userId = user.id` | Own notifications |
@@ -90,6 +95,8 @@ Principles applied:
 | GET | `/admin/orders` | Yes | ADMIN | Admin role gate | Admin order list with buyer contact/payment status |
 | GET | `/admin/orders/:id` | Yes | ADMIN | Admin role gate; 404 if missing | Admin order detail, includes provider ref |
 | PATCH | `/admin/orders/:id/status` | Yes | ADMIN | Admin role gate; actor from `user.id` | Admin order detail |
+| GET | `/admin/reviews` | Yes | ADMIN | Admin role gate | Reported reviews with their order id; never who reported them |
+| POST | `/admin/reviews/:reviewId/decision` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/returns/:returnId/answer` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | Yes | ADMIN | Admin role gate; `Refund.id + orderId`; only when it didn't get through | None |
