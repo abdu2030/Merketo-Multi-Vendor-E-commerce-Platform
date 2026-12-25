@@ -34,7 +34,41 @@ export type SellerDashboardOverview = {
     products: number;
     orderItems: number;
   };
+  /** Orders to send, and returns to answer or to give money back for. */
+  waiting: { orders: number; returns: number };
 };
+
+/** An order that your stall still has to send, or the part of it that is still there. */
+export type OrderToSend = {
+  orderNumber: string;
+  placedAt: string;
+  /** The last day to send it. Null for orders from before the stall promised one. */
+  sendBy: string | null;
+  city: string | null;
+  isBeingPacked: boolean;
+  items: { id: string; productTitle: string; optionLabel: string | null; productImage: string | null; quantity: number }[];
+};
+
+export type LowProduct = {
+  id: string;
+  title: string;
+  image: string | null;
+  stockQuantity: number;
+  /** The options that are low, the lowest first. Empty for a product without options. */
+  options: { name: string; stockQuantity: number }[];
+};
+
+/** Both lists hold the first 50, and `count` has all of them. */
+export type SellerToday = {
+  toSend: { count: number; orders: OrderToSend[] };
+  /** After your own discounts and refunds, without delivery and tax. */
+  sales: { cents: number; currency: string; orders: number; days: DayOfSales[] };
+  rating: { average: number; reviews: number };
+  runningLow: { onSale: number; count: number; products: LowProduct[] };
+};
+
+/** A day such as "2026-12-28", on the seller's own calendar. */
+export type DayOfSales = { day: string; cents: number };
 
 export type SellerStoreSettings = {
   sellerProfile: SellerProfileSummary;
@@ -55,6 +89,12 @@ export function getSellerDashboard(accessToken: string) {
   return apiRequest<SellerDashboardOverview>("/seller/dashboard", {
     token: accessToken
   });
+}
+
+export function getSellerToday(accessToken: string) {
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+
+  return apiRequest<SellerToday>(`/seller/today?timeZone=${encodeURIComponent(timeZone)}`, { token: accessToken });
 }
 
 export function getStoreSettings(accessToken: string) {

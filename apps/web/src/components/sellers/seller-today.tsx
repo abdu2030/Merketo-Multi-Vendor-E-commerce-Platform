@@ -1,58 +1,51 @@
 "use client";
 
-import Link from "@/components/ui/link";
-import { useEffect, useState } from "react";
-import { useAuth } from "@/components/auth/auth-provider";
+import { ReactNode, useCallback, useState } from "react";
+import { useOwnData } from "@/components/auth/use-own-data";
 import { DueDay } from "@/components/sellers/due-day";
 import { SalesByDay } from "@/components/sellers/sales-by-day";
-import { needsAnswer, useSeller } from "@/components/sellers/seller-shell";
+import { useSeller } from "@/components/sellers/seller-shell";
+import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
-import { formatCount, formatDate, formatMoney, plural } from "@/lib/format";
-import { getSellerProducts, SellerProduct } from "@/lib/seller-products";
+import { useOnReturn } from "@/components/ui/use-on-return";
+import { formatCount, formatDate, formatDays, formatMoney, plural } from "@/lib/format";
+import { getSellerToday, LowProduct, OrderToSend } from "@/lib/seller-dashboard";
 
-const LOW_STOCK = 5;
-const MOST_ROWS = 5;
+const FIRST_ROWS = 5;
+/** Of the things in one order, or of the sizes that one product is low in. */
+const MOST_LINES = 3;
 
+/** What a seller has to do first, and how the stall is doing. */
 export function SellerToday() {
-  const { accessToken } = useAuth();
-  const { error, isLoading, orders, overview, refresh, returns, toSend } = useSeller();
-  const [products, setProducts] = useState<SellerProduct[]>([]);
+  const { error: stallError, overview, refresh } = useSeller();
+  const { data: today, error, isLoading, reload } = useOwnData(getSellerToday, "We couldn’t load your stall. Please try again.");
+  const showNewest = useCallback(() => Promise.all([reload(), refresh()]), [refresh, reload]);
+  const problem = error || stallError;
+  const notice = problem ? (
+    <Notice className="mt-6">
+      {problem}{" "}
+      <button className="link" onClick={() => void showNewest()} type="button">
+        Try again
+      </button>
+    </Notice>
+  ) : null;
 
-  useEffect(() => {
-    if (accessToken) {
-      // Only the "Running low" list needs these. The products page reports any problem with them.
-      getSellerProducts(accessToken).then(setProducts).catch(() => undefined);
-    }
-  }, [accessToken]);
+  // Sellers leave this page open all day.
+  useOnReturn(showNewest);
 
-  if (!orders || !overview) {
+  if (!today) {
     return (
       <>
         <PageHead title="Today" />
-        {isLoading ? (
-          <Loading>Loading your stall...</Loading>
-        ) : (
-          <Notice className="mt-6">
-            {error}{" "}
-            <button className="link" onClick={() => void refresh()} type="button">
-              Try again
-            </button>
-          </Notice>
-        )}
+        {isLoading ? <Loading>Loading your stall...</Loading> : notice}
       </>
     );
   }
 
-  const sold = orders.items.filter(({ sellerFulfillmentStatus: status }) => status !== "CANCELLED" && status !== "REFUNDED");
-  const salesCents = sold.reduce((sum, item) => sum + item.totalCents, 0);
-  // What a buyer really paid is on each order.
-  const notCounted = [sold.some(({ discount }) => discount) && "discounts", sold.some(({ refunds }) => refunds.length) && "refunds"].filter(Boolean).join(" and ");
-  const itemsSold = sold.reduce((sum, item) => sum + item.quantity, 0);
-  const onSale = products.filter(({ status }) => status === "APPROVED");
-  const waitingReturns = returns?.returns.filter(needsAnswer).length ?? 0;
-  const inReview = products.filter(({ status }) => status === "PENDING_REVIEW").length;
-  const runningLow = onSale.filter(({ stockQuantity }) => stockQuantity <= LOW_STOCK).sort((a, b) => a.stockQuantity - b.stockQuantity);
+  const { rating, runningLow, sales, toSend } = today;
+  const waitingReturns = overview?.waiting.returns ?? 0;
+  const lastDays = `last ${sales.days.length} days`;
 
   return (
     <>
@@ -62,10 +55,10 @@ export function SellerToday() {
             Add a product
           </Link>
         }
-        title={toSend.length ? `${plural(toSend.length, "order")} to send` : "Nothing to send right now"}
+        title={toSend.count ? `${plural(toSend.count, "order")} to send` : "Nothing to send right now"}
       />
-      {error ? <Notice className="mt-6">{error}</Notice> : null}
-      {overview.store && overview.store.dispatchDays === null ? (
+      {notice}
+      {overview?.store && overview.store.dispatchDays === null ? (
         <Notice className="mt-6">
           You haven’t set your delivery prices, so buyers pay nothing for delivery.{" "}
           <Link className="link" href="/dashboard/seller/delivery">
@@ -76,88 +69,155 @@ export function SellerToday() {
 
       {waitingReturns ? (
         <p className="mt-6 border-l-[3px] border-marigold bg-linen px-4 py-3">
-          {waitingReturns === 1 ? "1 return is waiting for you." : `${waitingReturns} returns are waiting for you.`}{" "}
+          {waitingReturns === 1 ? "1 return is waiting for you." : `${formatCount(waitingReturns)} returns are waiting for you.`}{" "}
           <Link className="link" href="/dashboard/seller/returns">
             See your returns
           </Link>
         </p>
       ) : null}
 
-      {toSend.length ? (
-        <ul className="mt-6 border-b border-line">
-          {toSend.slice(0, MOST_ROWS).map((item) => (
-            <li className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-line py-3 sm:grid-cols-[52px_minmax(0,1fr)_auto_120px]" key={item.id}>
-              <Photo alt="" className="h-[52px] w-[52px]" src={item.productImage} />
-              <div className="min-w-0">
-                <p className="truncate font-medium">
-                  {item.productTitle}
-                  {item.quantity > 1 ? ` × ${item.quantity}` : ""}
-                </p>
-                {item.optionLabel ? <p className="truncate text-sm font-semibold">{item.optionLabel}</p> : null}
-                <p className="truncate text-sm text-muted">
-                  {item.order.orderNumber}, {item.buyer.fullName}
-                </p>
-              </div>
-              {item.delivery ? (
-                <DueDay className="col-start-2 text-sm font-semibold sm:col-start-auto" sendBy={item.delivery.sendBy} />
-              ) : (
-                <p className="col-start-2 text-sm font-semibold sm:col-start-auto">
-                  {item.sellerFulfillmentStatus === "PROCESSING" ? "Being packed" : `Paid ${formatDate(item.order.placedAt)}`}
-                </p>
-              )}
-              <Link aria-label={`Send ${item.productTitle}`} className="btn btn-outline btn-small col-start-2 w-fit sm:col-start-auto sm:w-full" href="/dashboard/seller/orders">
-                Send
-              </Link>
-            </li>
+      {toSend.count ? (
+        <Rows all={<Link className="link" href="/dashboard/seller/orders">See all your orders</Link>} className="mt-6" count={toSend.count}>
+          {toSend.orders.map((order) => (
+            <OrderRow key={order.orderNumber} order={order} />
           ))}
-        </ul>
+        </Rows>
       ) : (
         <p className="mt-4 max-w-xl text-muted">New orders show up here as soon as they’re paid.</p>
       )}
-      {toSend.length > MOST_ROWS ? (
-        <Link className="link mt-4 inline-block" href="/dashboard/seller/orders">
-          See all {toSend.length} orders to send
-        </Link>
-      ) : null}
 
       <div className="my-10">
         <Figures>
-          <Figure label="Sales" note={`${plural(itemsSold, "item")} sold${notCounted ? `, before ${notCounted}` : ""}`} value={formatMoney(salesCents, orders.metrics.currency)} />
-          <Figure label="Orders" note={`${formatCount(toSend.length)} still to send`} value={formatCount(orders.metrics.orders)} />
           <Figure
-            label="Products on sale"
-            note={inReview ? `${formatCount(inReview)} in review` : `${plural(overview.metrics.products, "product")} in all`}
-            value={formatCount(onSale.length)}
+            label={`Sales, ${lastDays}`}
+            note={formatDays(sales.days[0].day, sales.days[sales.days.length - 1].day)}
+            value={formatMoney(sales.cents, sales.currency)}
+          />
+          <Figure
+            label={`Orders, ${lastDays}`}
+            note={sales.orders ? `${formatMoney(sales.cents / sales.orders, sales.currency)} on average` : undefined}
+            value={formatCount(sales.orders)}
+          />
+          <Figure
+            label="Rating"
+            note={
+              rating.reviews ? (
+                <Link className="link" href="/dashboard/seller/reviews">
+                  {plural(rating.reviews, "review")}
+                </Link>
+              ) : (
+                "Your first review shows up here"
+              )
+            }
+            value={rating.reviews ? rating.average.toFixed(1) : "None yet"}
           />
         </Figures>
       </div>
 
       <div className="grid gap-12 xl:grid-cols-[minmax(0,1fr)_300px] xl:gap-[52px]">
-        <SalesByDay currency={orders.metrics.currency} items={sold} />
+        <SalesByDay currency={sales.currency} sales={sales.days} />
         <section>
           <h2 className="text-[1.375rem]">Running low</h2>
-          {runningLow.length ? (
-            <ul className="mt-3 border-b border-line">
-              {runningLow.slice(0, MOST_ROWS).map((product) => (
-                <li className="flex items-center gap-3.5 border-t border-line py-2.5" key={product.id}>
-                  <Photo alt="" className="h-11 w-11 flex-none" src={product.images[0]?.url} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{product.title}</p>
-                    <p className={`text-sm ${product.stockQuantity ? "text-muted" : "font-semibold text-tomato"}`}>
-                      {product.stockQuantity ? `${product.stockQuantity} left` : "Sold out"}
-                    </p>
-                  </div>
-                  <Link aria-label={`Restock ${product.title}`} className="link py-2 text-sm" href={`/dashboard/seller/products?edit=${product.id}`}>
-                    Restock
-                  </Link>
-                </li>
+          {runningLow.count ? (
+            <Rows all={<Link className="link" href="/dashboard/seller/products">See all your products</Link>} className="mt-3" count={runningLow.count}>
+              {runningLow.products.map((product) => (
+                <LowRow key={product.id} product={product} />
               ))}
-            </ul>
+            </Rows>
           ) : (
-            <p className="mt-3 text-muted">{onSale.length ? "Everything on sale has enough stock." : "Nothing is on sale yet."}</p>
+            <p className="mt-3 text-muted">{runningLow.onSale ? "Everything on sale has enough stock." : "Nothing is on sale yet."}</p>
           )}
         </section>
       </div>
     </>
+  );
+}
+
+/** The first few rows, with the others behind a button. A very long list ends with a way to the rest. */
+function Rows({ all, children, className, count }: { all: ReactNode; children: ReactNode[]; className: string; count: number }) {
+  const [showsMore, setShowsMore] = useState(false);
+  const more = children.length - FIRST_ROWS;
+
+  return (
+    <div className={className}>
+      <ul className="border-b border-line">{showsMore ? children : children.slice(0, FIRST_ROWS)}</ul>
+      {more > 0 ? (
+        <p className="mt-3 flex flex-wrap gap-x-6 gap-y-1">
+          <button aria-expanded={showsMore} className="link py-1" onClick={() => setShowsMore(!showsMore)} type="button">
+            {showsMore ? "Show fewer" : `Show ${more} more`}
+          </button>
+          {showsMore && count > children.length ? (
+            <span className="py-1">
+              These are {formatCount(children.length)} of {formatCount(count)}. {all}
+            </span>
+          ) : null}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function OrderRow({ order: { city, isBeingPacked, items, orderNumber, placedAt, sendBy } }: { order: OrderToSend }) {
+  const more = items.length - MOST_LINES;
+  const quantity = items.reduce((total, item) => total + item.quantity, 0);
+
+  return (
+    <li className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-line py-3 sm:grid-cols-[52px_minmax(0,1fr)_160px_120px]">
+      <Photo alt="" className="h-[52px] w-[52px] self-start" src={items[0].productImage} />
+      <div className="min-w-0">
+        {items.slice(0, MOST_LINES).map(({ id, optionLabel, productTitle, quantity: many }) => (
+          <div key={id}>
+            <p className="flex font-medium">
+              <span className="truncate">{productTitle}</span>
+              {many > 1 ? <span className="flex-none whitespace-pre"> × {many}</span> : null}
+            </p>
+            {optionLabel ? <p className="truncate text-sm font-semibold">{optionLabel}</p> : null}
+          </div>
+        ))}
+        {more > 0 ? <p className="text-sm">and {plural(more, "other thing")}</p> : null}
+        <p className="truncate text-sm text-muted">{[orderNumber, plural(quantity, "item"), city].filter(Boolean).join(", ")}</p>
+      </div>
+      <div className="col-start-2 flex items-center justify-between gap-4 sm:contents">
+        <div className="text-sm">
+          {sendBy ? <DueDay className="font-semibold" sendBy={sendBy} /> : <p className="font-semibold">Paid {formatDate(placedAt)}</p>}
+          {isBeingPacked ? <p className="text-muted">Being packed</p> : null}
+        </div>
+        <Link className="btn btn-outline btn-small flex-none" href="/dashboard/seller/orders">
+          Send<span className="sr-only"> order {orderNumber}</span>
+        </Link>
+      </div>
+    </li>
+  );
+}
+
+function StockLeft({ quantity }: { quantity: number }) {
+  return <span className={`flex-none ${quantity ? "text-muted" : "font-semibold text-tomato"}`}>{quantity ? `${quantity} left` : "Sold out"}</span>;
+}
+
+function LowRow({ product: { id, image, options, stockQuantity, title } }: { product: LowProduct }) {
+  const more = options.length - MOST_LINES;
+
+  return (
+    <li className="flex items-center gap-3.5 border-t border-line py-2.5">
+      <Photo alt="" className="h-11 w-11 flex-none self-start" src={image} />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="truncate text-base font-medium">{title}</p>
+        {options.length ? (
+          options.slice(0, MOST_LINES).map((option) => (
+            <p className="flex gap-2" key={option.name}>
+              <span className="truncate text-muted">{option.name}</span> <StockLeft quantity={option.stockQuantity} />
+            </p>
+          ))
+        ) : (
+          <p>
+            <StockLeft quantity={stockQuantity} />
+          </p>
+        )}
+        {more > 0 ? <p className="text-muted">and {formatCount(more)} more</p> : null}
+      </div>
+      <Link className="link py-2 text-sm" href={`/dashboard/seller/products?edit=${id}`}>
+        Restock<span className="sr-only"> {title}</span>
+      </Link>
+    </li>
   );
 }

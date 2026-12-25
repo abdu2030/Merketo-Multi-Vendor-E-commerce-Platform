@@ -1,19 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { formatMoney } from "@/lib/format";
-import type { SellerOrderItem } from "@/lib/seller-orders";
+import { formatDays, formatMoney } from "@/lib/format";
+import type { DayOfSales } from "@/lib/seller-dashboard";
 
-const DAYS = 14;
 const LABELLED_DAYS = [0, 4, 8, 13];
 
 /** What the stall sold on each of the last two weeks’ days. */
-export function SalesByDay({ currency, items }: { currency: string; items: SellerOrderItem[] }) {
+export function SalesByDay({ currency, sales }: { currency: string; sales: DayOfSales[] }) {
   const [shown, setShown] = useState<number | null>(null);
-  const days = lastDays(items);
+  const days = sales.map(({ cents, day }) => ({ cents, label: formatDays(day, day, "short") }));
   const steps = axisFor(Math.max(...days.map(({ cents }) => cents)));
   const top = steps[steps.length - 1];
-  const total = days.reduce((sum, { cents }) => sum + cents, 0);
   const pointed = shown === null ? null : days[shown];
 
   return (
@@ -26,11 +24,11 @@ export function SalesByDay({ currency, items }: { currency: string; items: Selle
               {pointed.label}: <strong className="font-semibold text-ink">{formatMoney(pointed.cents, currency)}</strong>
             </>
           ) : (
-            `${formatMoney(total, currency)} in the last ${DAYS} days`
+            "After your discounts and refunds, without delivery and tax"
           )}
         </p>
       </div>
-      {total ? (
+      {days.some(({ cents }) => cents) ? (
         <>
           <div aria-hidden="true" className="relative mb-9 ml-12 mt-5 h-[170px] text-sm text-muted" onPointerLeave={() => setShown(null)}>
             {steps.map((step) => (
@@ -78,24 +76,10 @@ export function SalesByDay({ currency, items }: { currency: string; items: Selle
           </details>
         </>
       ) : (
-        <p className="mt-3 text-muted">No sales in the last {DAYS} days.</p>
+        <p className="mt-3 text-muted">No sales in the last {days.length} days.</p>
       )}
     </section>
   );
-}
-
-function lastDays(items: SellerOrderItem[]) {
-  const today = new Date();
-  const dayName = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
-
-  return Array.from({ length: DAYS }, (_, index) => {
-    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (DAYS - 1 - index));
-    const cents = items
-      .filter((item) => new Date(item.order.placedAt).toDateString() === day.toDateString())
-      .reduce((sum, item) => sum + item.totalCents, 0);
-
-    return { cents, label: dayName.format(day) };
-  });
 }
 
 /** Three or four round amounts, from nothing to just above the best day. */
