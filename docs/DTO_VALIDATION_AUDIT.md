@@ -46,7 +46,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `DELETE /seller/products/:id` | `ParseCuidPipe` route param | Deletes only what isn't on sale, in review or being paid for, and was never ordered |
 | `POST /seller/uploads/store/logo` | `UploadImageDto` | Explicit store logo URL update after store ownership check |
 | `POST /seller/uploads/store/banner` | `UploadImageDto` | Explicit store banner URL update after store ownership check |
-| `POST /seller/uploads/products/:productId/images` | `UploadImageDto` + `ParseCuidPipe` | Explicit product image create after product ownership check |
+| `POST /seller/uploads/products/:productId/images` | `UploadProductImageDto` + `ParseCuidPipe` | Explicit product image create after product ownership check |
 | `PATCH /seller/orders/:itemId/fulfillment` | `UpdateSellerOrderFulfillmentDto` + `ParseCuidPipe` | Explicit fulfillment fields after store/item ownership check |
 | `POST /orders/:orderId/returns`, `POST /visitor-orders/:linkKey/returns` | `AskForReturnDto` | The amount is only compared, never paid out; a note without links; ids of photos, never addresses |
 | `POST /orders/:orderId/returns/photos`, `POST /visitor-orders/:linkKey/returns/photos` | `PhotoDto` | Only the photo itself, so the API never fetches an address from a buyer |

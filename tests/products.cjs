@@ -1,4 +1,4 @@
-// A seller's products: drafts can wait half finished, and nobody sees what hasn't been checked.
+// A seller's products: drafts can wait half finished, nobody sees what hasn't been checked, and new stock never undoes a sale.
 // These tests run the compiled code against a real PostgreSQL database.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -8,6 +8,7 @@ const { PrismaClient } = require("@prisma/client");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { AdminProductsService } = require("../apps/api/dist/modules/admin-products/admin-products.service");
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
+const { takeStock } = require("../apps/api/dist/modules/products/product-stock");
 const { SellerProductsService } = require("../apps/api/dist/modules/seller-products/seller-products.service");
 const { SellerUploadsService } = require("../apps/api/dist/modules/seller-uploads/seller-uploads.service");
 const { database } = require("./browser/fixture.cjs");
@@ -189,6 +190,19 @@ test("something can't be deleted while a shopper is paying for it", async () => 
   await products.deleteDraft(maker, product.id);
 });
 
+test("a page that was opened before the product went on sale can't take it off again", async () => {
+  const { id } = await createProduct({ status: "DRAFT" });
+  await products.update(maker, id, { status: "PENDING_REVIEW", statusSeen: "DRAFT" });
+  await admin.approve(id, maker);
+  const { images, title } = await read(id);
+
+  await assert.rejects(products.update(maker, id, { statusSeen: "DRAFT", title: "Half a na" }), { status: 409 });
+  await assert.rejects(uploads.uploadProductImage(maker, id, { file: "photo", statusSeen: "DRAFT" }), { status: 409 });
+  const now = await read(id);
+  assert.deepEqual([now.status, now.title, now.images.length], ["APPROVED", title, images.length]);
+  assert.equal((await uploads.uploadProductImage(maker, id, { file: "photo", statusSeen: "APPROVED" })).status, "PENDING_REVIEW");
+});
+
 test("a new product goes straight to an administrator only with real words and a price", async () => {
   const create = (change) => products.create(maker, { categoryId, title: "Bowl " + randomUUID(), description, priceCents: 1900, stockQuantity: 1, status: "PENDING_REVIEW", ...change });
 
@@ -196,6 +210,28 @@ test("a new product goes straight to an administrator only with real words and a
   await assert.rejects(create({ description: " ".repeat(30) }), { status: 400 });
   await assert.rejects(create({ optionNames: ["Size"], variants: [{ optionValues: ["42"], priceCents: 0, stockQuantity: 1 }] }), { status: 400 });
   assert.equal((await create({})).status, "PENDING_REVIEW");
+});
+
+test("the product page refuses such a number as well", async () => {
+  const cup = await createProduct({ stockQuantity: 5 });
+  const shoe = await createShoe([3, 2]);
+  const choices = shoe.variants.map(({ optionValues }, index) => ({ optionValues, priceCents: 2000, stockQuantity: 9, stockSeen: [3, 2][index] }));
+  await db.$transaction((tx) => takeStock(tx, [{ productId: cup.id, quantity: 1 }, { productId: shoe.id, variantId: shoe.variants[1].id, quantity: 1 }]));
+
+  await assert.rejects(products.update(maker, cup.id, { stockQuantity: 6, stockSeen: 5 }), { status: 409 });
+  await assert.rejects(products.update(maker, shoe.id, { optionNames: ["Size"], variants: choices }), { status: 409 });
+  assert.equal((await products.update(maker, cup.id, { stockQuantity: 6, stockSeen: 4 })).stockQuantity, 6);
+});
+
+test("new or fewer options don't bring back what was sold while the seller was typing", async () => {
+  const [shoe, twice] = [await createShoe([3, 5]), await createShoe([3, 5])];
+  await db.$transaction((tx) => takeStock(tx, [shoe, twice].map(({ id, variants }) => ({ productId: id, variantId: variants[0].id, quantity: 1 }))));
+  const both = twice.variants.map(({ optionValues, stockQuantity }) => ({ optionValues: [...optionValues, "Blue"], priceCents: 2000, stockQuantity }));
+
+  await assert.rejects(products.update(maker, shoe.id, { optionNames: [], variants: [], priceCents: 2000, stockQuantity: 8, stockSeen: 8 }), { status: 409 });
+  await assert.rejects(products.update(maker, twice.id, { optionNames: ["Size", "Colour"], variants: both, stockSeen: 8 }), { status: 409 });
+  assert.deepEqual([(await read(shoe.id)).stockQuantity, (await read(twice.id)).stockQuantity], [7, 7]);
+  assert.equal((await products.update(maker, twice.id, { optionNames: ["Size", "Colour"], variants: both, stockSeen: 7 })).stockQuantity, 8);
 });
 
 const read = (id) => db.product.findUniqueOrThrow({ where: { id }, include: { images: true, variants: { orderBy: { sortOrder: "asc" } } } });
@@ -217,6 +253,9 @@ async function createProduct({ photos = 1, ...data } = {}) {
     include: { images: { orderBy: { sortOrder: "asc" } }, variants: { orderBy: { sortOrder: "asc" } } }
   });
 }
+
+const createShoe = ([small, large]) => createProduct({ stockQuantity: small + large, optionNames: ["Size"],
+  variants: { create: [{ optionValues: ["42"], sortOrder: 0, stockQuantity: small }, { optionValues: ["43"], sortOrder: 1, stockQuantity: large }] } });
 
 async function order(productId, productImage) {
   const { storeId } = await db.product.findUniqueOrThrow({ where: { id: productId } });

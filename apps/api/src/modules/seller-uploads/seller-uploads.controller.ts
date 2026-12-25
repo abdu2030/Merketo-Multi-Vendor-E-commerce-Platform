@@ -6,7 +6,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
-import { UploadImageDto } from "./dto/upload-image.dto";
+import { UploadImageDto, UploadProductImageDto } from "./dto/upload-image.dto";
 import { SellerUploadsService } from "./seller-uploads.service";
 
 @Controller("seller/uploads")
@@ -29,7 +29,7 @@ export class SellerUploadsController {
   uploadProductImage(
     @CurrentUser() user: AuthenticatedUser,
     @Param("productId", ParseCuidPipe) productId: string,
-    @Body() dto: UploadImageDto
+    @Body() dto: UploadProductImageDto
   ) {
     return this.sellerUploadsService.uploadProductImage(user.id, productId, dto);
   }

@@ -59,9 +59,20 @@ export class UpdateSellerProductDto {
   @Max(MOST_IN_STOCK, { message: TOO_MANY_IN_STOCK })
   stockQuantity?: number;
 
+  /** How many there were when the seller typed that number. If some have been sold since, they are asked to look again. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  stockSeen?: number;
+
   @IsOptional()
   @IsEnum(ProductStatus)
   status?: ProductStatus;
+
+  /** What the seller's page says it is now. If that isn't true any more, nothing is saved. */
+  @IsOptional()
+  @IsEnum(ProductStatus)
+  statusSeen?: ProductStatus;
 
   @IsOptional()
   @IsArray()

@@ -158,6 +158,8 @@ Send only what changes. A draft can be unfinished. Before it goes to review it n
 
 - An approved product goes back to review by itself when its words, category, web address or photos are new. A new price, new stock, another order of photos and fewer words keep it on sale.
 - `photoOrder` lists the ids of the photos in order, and `removedPhotoIds` the ones to take away. A photo in neither list stays, after the others.
+- `stockSeen` says how many there were when the seller typed `stockQuantity`, for the product or for each variant. If some have been sold since, the answer is 409 and nothing is saved. When options are added or removed, the product's own `stockSeen` is about all of its variants together.
+- `statusSeen` says what the product's status was when the seller's page was opened. If it has another one by now, the answer is 409 and nothing is saved. Uploading a photo takes it too.
 
 ## Uploads
 

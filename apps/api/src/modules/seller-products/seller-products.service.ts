@@ -9,12 +9,12 @@ import {
 import { Prisma, ProductStatus, SellerStatus, StockHoldStatus } from "@prisma/client";
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { PrismaService } from "../prisma/prisma.service";
-import { lockProducts } from "../products/product-stock";
+import { assertNoneSold, lockProducts } from "../products/product-stock";
 import { CreateSellerProductDto } from "./dto/create-seller-product.dto";
 import { StartDraftDto } from "./dto/start-draft.dto";
 import { UpdateSellerProductDto } from "./dto/update-seller-product.dto";
 import { optionKey, readOptions, SellerOptions } from "./option-input";
-import { assertFinished, hasNewWords, isOutOfDraft } from "./product-check";
+import { assertFinished, assertSameStatus, hasNewWords, isOutOfDraft } from "./product-check";
 import { arrangePhotos } from "./product-photos";
 
 const sellerEditableStatuses = new Set<ProductStatus>([
@@ -161,6 +161,7 @@ export class SellerProductsService {
       // An administrator or a buyer may have changed it a moment ago, so read it again now that nobody else can.
       const before = await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productDetailSelect });
       const read = () => tx.product.findUniqueOrThrow({ where: { id: productId }, select: productDetailSelect });
+      assertSameStatus(before.status, dto.statusSeen);
       const hasOptions = (options ? options.optionNames : before.optionNames).length > 0;
 
       if (hasOptions && !options && (dto.priceCents !== undefined || dto.stockQuantity !== undefined)) {
@@ -168,6 +169,13 @@ export class SellerProductsService {
       }
 
       const stockQuantity = hasOptions ? undefined : dto.stockQuantity;
+
+      // Options that come or go take the number with them, so then this is about all of the choices together.
+      const wanted = stockQuantity ?? options?.variants.reduce((total, variant) => total + (variant.stockQuantity ?? 0), 0);
+
+      if (wanted !== undefined) {
+        assertNoneSold({ now: before.stockQuantity, seen: dto.stockSeen, wanted });
+      }
 
       const data = {
         categoryId: dto.categoryId,
@@ -444,6 +452,8 @@ async function saveVariants(tx: Prisma.TransactionClient, productId: string, { p
       priceDeltaCents: variant.priceCents - priceCents,
       stockQuantity: variant.stockQuantity ?? old?.stockQuantity ?? 0
     };
+
+    assertNoneSold({ now: old?.stockQuantity ?? 0, seen: variant.stockSeen, wanted: next.stockQuantity });
 
     if (!old) {
       added.push({ ...next, productId });
