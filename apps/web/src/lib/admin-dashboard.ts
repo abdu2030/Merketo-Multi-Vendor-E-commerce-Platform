@@ -53,6 +53,8 @@ export type AdminDashboardStats = {
   stuckRefunds: number;
   /** Returns that the buyer asked us to look at, or that a stall leaves waiting. */
   waitingReturns: number;
+  /** Reviews that someone reported, and nobody decided about yet. */
+  reportedReviews: number;
   pendingApprovals: {
     sellerApplications: number;
     products: number;

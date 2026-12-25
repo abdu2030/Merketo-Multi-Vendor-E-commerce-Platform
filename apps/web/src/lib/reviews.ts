@@ -45,6 +45,29 @@ export type SellerReviewPage = ReviewPage<SellerReview> & {
   unanswered: number;
 };
 
+export type ReportReason = "FAKE" | "RUDE" | "PRIVATE_DETAILS" | "NOT_ABOUT_IT" | "OTHER";
+
+export const reportReasons: Record<ReportReason, string> = {
+  FAKE: "It’s fake, or someone paid for it",
+  RUDE: "It’s rude or hateful",
+  PRIVATE_DETAILS: "It has someone’s private details",
+  NOT_ABOUT_IT: "It’s not about this product",
+  OTHER: "Another reason"
+};
+
+/** A review for an administrator, with the reports that nobody decided about yet. */
+export type AdminReview = Review & {
+  /** Null for reviews from before they belonged to an order. */
+  orderId: string | null;
+  product: { title: string };
+  store: { name: string; slug: string };
+  reports: { reason: ReportReason; note: string | null; createdAt: string }[];
+  /** Null while everyone can read it. */
+  takenDownFor: string | null;
+};
+
+export type ReviewDecision = "KEEP" | "TAKE_DOWN" | "REMOVE_REPLY" | "PUT_BACK";
+
 export type NewReview = {
   itemId: string;
   rating: number;
@@ -73,6 +96,17 @@ export const replyToReview = (token: string, reviewId: string, text: string) =>
   apiRequest<void>(`/seller/reviews/${reviewId}/reply`, { method: "POST", token, body: JSON.stringify({ text }) });
 
 export const removeReply = (token: string, reviewId: string) => apiRequest<void>(`/seller/reviews/${reviewId}/reply`, { method: "DELETE", token });
+
+/** Someone without an account can report one too. */
+export const reportReview = (token: string | null, reviewId: string, report: { reason: ReportReason; note?: string }) =>
+  apiRequest<void>(`/reviews/${reviewId}/reports`, { method: "POST", token, body: JSON.stringify(report) });
+
+export function getAdminReviews(token: string | null, page: number, takenDown: boolean) {
+  return apiRequest<ReviewPage<AdminReview>>(`/admin/reviews?page=${page}${takenDown ? "&show=taken-down" : ""}`, { token });
+}
+
+export const decideReview = (token: string, reviewId: string, decision: ReviewDecision, reason?: string) =>
+  apiRequest<void>(`/admin/reviews/${reviewId}/decision`, { method: "POST", token, body: JSON.stringify({ decision, reason }) });
 
 export function deleteReview({ path, token }: OrderAccess, reviewId: string) {
   return apiRequest<BuyerOrderDetail>(`${path}/reviews/${reviewId}`, { method: "DELETE", token });

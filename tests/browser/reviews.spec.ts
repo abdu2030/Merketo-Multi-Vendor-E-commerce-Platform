@@ -2,10 +2,13 @@ import { test, expect, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
+import { TOTP } from "otpauth";
 const { database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
+const short = run.slice(0, 8);
 const password = randomUUID();
+const adminId = process.env.MARKETO_E2E_ADMIN_ID!;
 const seller = `review-seller-${run}@example.invalid`;
 const buyer = `review-buyer-${run}@example.invalid`;
 const shoe = "/products/review-shoe-" + run;
@@ -21,6 +24,8 @@ test.beforeAll(async () => {
     include: { sellerProfile: { include: { store: { include: { products: { orderBy: { id: "asc" } } } } } } } });
   const { id: storeId, products } = sellerProfile!.store!;
   const { id: buyerId } = await db.user.create({ data: { email: buyer, fullName: "Bethel Alemu Buyer", passwordHash } });
+  await db.user.upsert({ where: { id: adminId }, update: { passwordHash, role: "ADMIN", adminTotpLastStep: null },
+    create: { id: adminId, email: adminId + "@example.invalid", fullName: "Fixture Administrator", passwordHash, role: "ADMIN" } });
   const order = (who: object) => db.order.create({ data: { orderNumber: randomUUID(), ...who, status: "DELIVERED", subtotalCents: 6000, totalCents: 6000, shippingAddress: { line1: "Test Street 1", city: "Addis Ababa", country: "ET" },
     items: { create: products.map(({ id: productId, title }) => ({ productId, storeId, productTitle: title, optionLabel: title === "Review shoe" ? "Colour: Blue, Size: EU 42" : null, unitPriceCents: 2000, quantity: 1, totalCents: 2000,
       sellerFulfillmentStatus: title === "Review belt" ? "PROCESSING" as const : "DELIVERED" as const })) } } });
@@ -28,7 +33,10 @@ test.beforeAll(async () => {
   orderId = (await order({ buyerId })).id;
   await order({ linkKey: "review-" + run, contactName: "Vera Visitor", contactEmail: "visitor-" + buyer });
 });
-test.afterAll(() => db.$disconnect());
+test.afterAll(async () => {
+  await db.user.update({ where: { id: adminId }, data: { adminTotpLastStep: null } });
+  await db.$disconnect();
+});
 
 const main = (page: Page) => page.getByRole("main");
 const reviewsOf = (page: Page) => page.locator("#reviews").getByRole("article");
@@ -44,6 +52,10 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  if (email.startsWith(adminId)) {
+    await page.getByLabel("Authenticator code").fill(new TOTP({ secret: process.env.MARKETO_E2E_ADMIN_KEY! }).generate());
+    await page.getByRole("button", { name: "Sign in" }).click();
+  }
   await expect(page).toHaveURL(/\/dashboard$/);
 }
 
@@ -169,8 +181,60 @@ test("the stall finds the review, and replies to it", async ({ page }) => {
   await expect(review).not.toContainText("replied");
 });
 
+test("a visitor reports a review, and an administrator decides about it", async ({ page }) => {
+  await db.review.updateMany({ where: { orderItem: { orderId } }, data: { reply: "You have odd feet.", repliedAt: new Date() } });
+  await page.goto(shoe);
+  await page.getByRole("button", { name: "Report the review from Bethel B." }).click();
+  const report = page.getByRole("dialog", { name: "What is wrong with this review?" });
+  await report.getByRole("button", { name: "Send report" }).click();
+  await expect(report.getByRole("alert")).toHaveText("Choose what is wrong with it.");
+  await expect(report.getByRole("radio").first()).toBeFocused();
+  await report.getByText("It’s rude or hateful").click();
+  await report.getByLabel("Tell us more (optional)").fill("The reply is " + short);
+  await expectToFit(page);
+  await report.getByRole("button", { name: "Send report" }).click();
+  await expect(page.getByText("Thank you. We’ll have a look at it.")).toBeFocused();
+  await expect(reviewsOf(page)).toContainText("You have odd feet.");
+
+  await signIn(page, adminId + "@example.invalid");
+  await page.goto("/dashboard/admin");
+  await page.getByRole("link", { name: "Review reviews to check" }).click();
+  const review = main(page).getByRole("article").filter({ hasText: words }).filter({ hasText: short });
+  await expect(review).toContainText("It’s rude or hateful");
+  await expect(review.getByRole("link", { name: "See the order" })).toHaveAttribute("href", "/dashboard/admin/orders/" + orderId);
+  await expectToFit(page);
+  await review.getByRole("button", { name: /^Remove the reply/ }).click();
+  const decide = (name: string) => page.getByRole("dialog", { name });
+  await decide("Remove the stall’s reply?").getByLabel("Reason").fill("It’s rude to the buyer.");
+  await decide("Remove the stall’s reply?").getByRole("button", { name: "Remove the reply" }).click();
+  await expect(page.getByText("Removed. The stall gets an email with your reason.")).toBeVisible();
+  await expect(review).toHaveCount(0);
+
+  const { id } = await db.review.findFirstOrThrow({ where: { orderItem: { orderId } } });
+  await db.reviewReport.create({ data: { reviewId: id, reason: "PRIVATE_DETAILS", note: short } });
+  await page.reload();
+  await expect(review).not.toContainText("odd feet");
+  await review.getByRole("button", { name: /^Take it down/ }).click();
+  await decide("Take this review down?").getByRole("button", { name: "Take it down" }).click();
+  await expect(decide("Take this review down?").getByRole("alert")).toHaveText("Write at least 5 characters.");
+  await decide("Take this review down?").getByLabel("Reason").fill("It names someone.");
+  await decide("Take this review down?").getByRole("button", { name: "Take it down" }).click();
+  await expect(page.getByText("Taken down. The buyer gets an email with your reason.")).toBeVisible();
+  await page.getByRole("button", { name: "Taken down" }).click();
+  const gone = main(page).getByRole("article").filter({ hasText: words }).first();
+  await expect(gone).toContainText("Why it’s gone: It names someone.");
+  await expectToFit(page);
+
+  // Another administrator is first.
+  await gone.getByRole("button", { name: /^Put it back/ }).click();
+  await db.review.update({ where: { id }, data: { status: "APPROVED" } });
+  await decide("Put this review back?").getByRole("button", { name: "Yes, put it back" }).click();
+  await expect(page.getByText("This review has changed in the meantime. Have another look at it.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await db.review.update({ where: { id }, data: { status: "REJECTED" } });
+});
+
 test("a review that we took down says so to its writer, and to nobody else", async ({ page }) => {
-  await db.review.updateMany({ where: { orderItem: { orderId } }, data: { status: "REJECTED", takenDownFor: "It names someone." } });
   await page.goto(shoe);
   await expect(page.getByText("No reviews yet. If you buy this, yours could be the first.")).toBeVisible();
   await signIn(page, buyer);

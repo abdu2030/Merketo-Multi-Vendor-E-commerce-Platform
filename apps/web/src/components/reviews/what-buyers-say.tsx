@@ -2,6 +2,7 @@
 
 import { type ReactNode, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { ReportReview } from "@/components/reviews/report-review";
 import { ReviewCard } from "@/components/reviews/review-card";
 import Link from "@/components/ui/link";
 import { Notice } from "@/components/ui/states";
@@ -79,7 +80,9 @@ export function WhatBuyersSay({
         {reviews.length ? (
           <div className="grid gap-x-9 gap-y-8 sm:grid-cols-2">
             {reviews.map((review) => (
-              <ReviewCard key={review.id} review={review} stall={stall} thing={"product" in review ? <Thing product={review.product} /> : undefined} />
+              <ReviewCard key={review.id} review={review} stall={stall} thing={"product" in review ? <Thing product={review.product} /> : undefined}>
+                <ReportReview name={review.name} reviewId={review.id} />
+              </ReviewCard>
             ))}
           </div>
         ) : first ? (
