@@ -134,6 +134,27 @@ export function describeNewStock(before: SellerProductDetail, now: SellerProduct
   return before.stockQuantity === now.stockQuantity ? "" : ` There are ${now.stockQuantity} now.`;
 }
 
+/** The product as shoppers would see it, with what hasn't been saved yet. */
+export function toSheet(form: ProductForm, { currency, id }: SellerProductDetail) {
+  const usualPrice = readPrice(form.price) ?? 0;
+  const variants = toVariants(form.options, usualPrice, (key) => key || null).map((variant) => ({ ...variant, id: JSON.stringify(variant.optionValues), stockQuantity: Number(variant.stockQuantity) || 0 }));
+  const prices = variants.length ? variants.map(({ priceCents }) => priceCents) : [usualPrice];
+
+  return {
+    currency,
+    description: form.description.trim(),
+    hasSeveralPrices: new Set(prices).size > 1,
+    id,
+    images: form.photos.map(({ key, url }, sortOrder) => ({ altText: null, id: key, sortOrder, url })),
+    optionNames: variants.length ? form.options.options.filter(({ values }) => values.length).map(({ name }) => name.trim() || "Option") : [],
+    priceCents: Math.min(...prices),
+    stockQuantity: variants.length ? variants.reduce((total, { stockQuantity }) => total + stockQuantity, 0) : Number(form.stock) || 0,
+    tags: readTags(form.tags),
+    title: form.title.trim() || "No name yet",
+    variants
+  };
+}
+
 /**
  * Brings into the form what changed on the server: stock that was sold, or work from another device. What the seller typed stays.
  * `sent` is the form as it was when the request began. Without anything new, the form stays the very same.

@@ -12,12 +12,13 @@ import { messageFrom } from "@/lib/format";
 
 const FEW_LEFT = 5;
 
-/** Sits under the price, and stays at the bottom of the screen on phones. */
-export function ProductPurchaseActions() {
+/** Sits under the price, and stays at the bottom of the screen on phones. In a seller's preview it looks the same, but nothing can be bought. */
+export function ProductPurchaseActions({ isPreview = false }: { isPreview?: boolean }) {
   const { missing, price, product, remind, stockQuantity, variant } = useProductChoice();
   const { accessToken, isLoading, isSessionUnknown, retrySession } = useAuth();
   const [isAdding, setIsAdding] = useState(false);
   const [addedId, setAddedId] = useState("");
+  const [isTried, setIsTried] = useState(false);
   const [error, setError] = useState("");
   const chosenId = variant?.id ?? product.id;
   const canBuy = stockQuantity > 0;
@@ -31,6 +32,11 @@ export function ProductPurchaseActions() {
 
   const handleAddToCart = async () => {
     if (!canBuy || isAdding) {
+      return;
+    }
+
+    if (isPreview) {
+      setIsTried(true);
       return;
     }
 
@@ -62,7 +68,7 @@ export function ProductPurchaseActions() {
                   ? `Only ${stockQuantity} left`
                   : "In stock"}
         </p>
-        {canBuy || isNeverSold ? null : <StockAlert key={chosenId} name={product.title} productId={product.id} variantId={variant?.id} />}
+        {canBuy || isNeverSold || isPreview ? null : <StockAlert key={chosenId} name={product.title} productId={product.id} variantId={variant?.id} />}
       </div>
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-4 py-3 lg:static lg:border-0 lg:p-0">
         {addedId === chosenId ? (
@@ -71,6 +77,11 @@ export function ProductPurchaseActions() {
             <Link className="link" href="/cart">
               Go to your cart
             </Link>
+          </Notice>
+        ) : null}
+        {isTried ? (
+          <Notice className="mb-3" tone="good">
+            This is only a preview. Shoppers put it in their cart here.
           </Notice>
         ) : null}
         {error ? <Notice className="mb-3">{error}</Notice> : null}
@@ -98,7 +109,7 @@ export function ProductPurchaseActions() {
               {isAdding ? "Adding..." : `Add to cart, ${price}`}
             </button>
           )}
-          <SaveButton className="hidden lg:flex" product={product} shape="square" />
+          {isPreview ? null : <SaveButton className="hidden lg:flex" product={product} shape="square" />}
         </div>
       </div>
     </div>
