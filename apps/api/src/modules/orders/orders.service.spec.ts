@@ -59,7 +59,9 @@ describe("OrdersService", () => {
             }
           ]
         })
-      }
+      },
+      review: { findMany: jest.fn().mockResolvedValue([]) },
+      store: { findFirst: jest.fn().mockResolvedValue(null) }
     };
     const service = new OrdersService(prisma as never);
 

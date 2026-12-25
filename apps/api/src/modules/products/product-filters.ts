@@ -5,7 +5,7 @@ const namedSizes = ["xxs", "xs", "extra small", "s", "small", "m", "medium", "l"
 type Listed = { optionNames: string[]; store: { name: string; slug: string }; variants: { optionValues: string[] }[] };
 
 const isColour = (optionName: string) => /colou?r/i.test(optionName);
-const isSize = (optionName: string) => /\bsizes?\b/i.test(optionName);
+export const isSize = (optionName: string) => /\bsizes?\b/i.test(optionName);
 
 /** What a shopper can narrow these products down by. Sellers name their own options, so only colours and sizes are known. */
 export function listChoices(products: Listed[]) {
