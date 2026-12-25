@@ -126,13 +126,17 @@ export function getBuyerOrders(accessToken: string) {
 
 /** An order of someone with an account, or of whoever has the link from its emails. */
 export type OrderAccess = {
+  key: OrderKey;
   /** Its page on this site. */
   page: string;
   path: string;
   token?: string | null;
 };
 
+export type OrderKey = { orderId: string } | { linkKey: string };
+
 export const orderInAccount = (token: string | null, orderId: string): OrderAccess => ({
+  key: { orderId },
   page: `/dashboard/orders/${orderId}`,
   path: `/orders/${orderId}`,
   token
@@ -140,6 +144,7 @@ export const orderInAccount = (token: string | null, orderId: string): OrderAcce
 
 /** The key is the secret part of the link in a visitor's emails. */
 export const orderWithLink = (linkKey: string): OrderAccess => ({
+  key: { linkKey },
   page: `/orders/${encodeURIComponent(linkKey)}`,
   path: `/visitor-orders/${encodeURIComponent(linkKey)}`
 });

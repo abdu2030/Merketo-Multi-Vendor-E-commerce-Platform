@@ -32,6 +32,7 @@ test.beforeAll(async () => {
     ids[name] = id;
   };
   await order("ALL", { buyerId }, [[mug, 2], [bowl, 5], [vase, 1]]);
+  await order("NONE", { buyerId }, [[vase, 1]]);
   await order("UNPAID", { buyerId }, [[mug, 1]], "PENDING");
   await order("BACK", { buyerId }, [[mug, 1]]);
   await db.payment.update({ where: { orderId: ids.BACK }, data: { status: "REFUNDED" } });
@@ -100,6 +101,28 @@ test("an order that nobody paid for has no receipt", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "There’s no receipt for this order" })).toBeVisible();
 });
 
+test("buying again fills the cart with what is left and says what isn't", async ({ page }) => {
+  await openOrder(page, "ALL");
+  await page.getByRole("button", { name: "Buy again" }).click();
+  await expect(page.getByText("What we still have is in your cart, at today’s prices.")).toBeVisible();
+  await expect(page.getByText("Past bowl: only 2 of 5 left.")).toBeVisible();
+  await expect(page.getByText("Past vase is sold out.")).toBeVisible();
+  await expectToFit(page);
+  await expect(page.getByRole("link", { name: "Cart (4)" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Buy again" }).click();
+  await expect(page.getByText("What we still have is in your cart, at today’s prices.")).toBeVisible();
+  await page.getByRole("link", { name: "Go to your cart" }).click();
+  await expect(page.getByRole("heading", { name: "Cart", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Cart (4)" })).toBeVisible();
+  expect((await db.cartItem.findMany({ where: { cart: { user: { email: buyer } } }, include: { product: true } })).map(({ product, quantity }) => [product.title, quantity]).sort())
+    .toEqual([["Past bowl", 2], ["Past mug", 2]]);
+
+  await page.goto("/dashboard/orders/" + ids.NONE);
+  await page.getByRole("button", { name: "Buy again" }).click();
+  await expect(page.getByText("You can’t buy any of this right now.")).toBeVisible();
+});
+
 test("someone without an account gets a receipt from the link in their email", async ({ page }) => {
   await page.goto("/orders/" + linkKey);
   await page.getByRole("link", { name: "Receipt" }).click();
@@ -115,4 +138,13 @@ test("someone without an account gets a receipt from the link in their email", a
   await expect(page).toHaveURL(new RegExp(`/orders/${linkKey}/receipt$`));
   await page.getByRole("link", { name: "Back to the order" }).click();
   await expect(page).toHaveURL(new RegExp(`/orders/${linkKey}$`));
+});
+
+test("someone without an account buys again from the link in their email", async ({ page }) => {
+  await page.goto("/orders/" + linkKey);
+  await page.getByRole("button", { name: "Buy again" }).click();
+  await expect(page.getByText("It’s all in your cart, at today’s prices.")).toBeVisible();
+  await page.getByRole("link", { name: "Go to your cart" }).click();
+  await expect(page.getByText("Past mug").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Cart (1)" })).toBeVisible();
 });
