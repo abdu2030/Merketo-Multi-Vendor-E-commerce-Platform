@@ -1,0 +1,199 @@
+// A review counts for a product and a stall, so only someone who had the thing in their hands writes one, and only once.
+// These tests run the compiled code against a real PostgreSQL database.
+const { test, before, beforeEach, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const { PrismaClient } = require("@prisma/client");
+
+const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
+const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
+const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { BuyerReviewsService } = require("../apps/api/dist/modules/reviews/buyer-reviews.service");
+const { database } = require("./browser/fixture.cjs");
+
+const db = new PrismaClient({ datasourceUrl: database });
+const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
+const auditLogs = new AuditLogsService(prisma, { log: () => {} });
+const orders = new OrdersService(prisma);
+const news = [];
+const cloudinary = {
+  uploadImage: async (file, folder) => ({ url: "https://photos.example.test/" + randomUUID() + ".jpg", publicId: folder + "/" + randomUUID() })
+};
+const reviews = new BuyerReviewsService(prisma, auditLogs, cloudinary, { create: async (one) => void news.push(one) });
+const words = "It pours well and never drips.";
+
+let categoryId;
+let stall;
+
+before(async () => {
+  categoryId = (await db.category.create({ data: { name: "Review fixture", slug: randomUUID() } })).id;
+  stall = await createStall();
+});
+
+beforeEach(() => {
+  news.length = 0;
+});
+
+after(() => Promise.all([db.$disconnect(), prisma.$disconnect()]));
+
+test("a buyer reviews what they got, with photos and how the size fits", async () => {
+  const shoe = await createProduct();
+  const buyer = await createBuyer("Sara Lemma Kebede");
+  const { items: [item], theirs } = await createOrder(buyer, [{ ...shoe, optionLabel: "Colour: Blue, Size: EU 42" }]);
+  const [first, second] = [await reviews.addPhoto(theirs, item.id, "photo"), await reviews.addPhoto(theirs, item.id, "photo")];
+  assert.deepEqual((await see(theirs)).reviewable, [{ itemId: item.id, asksFit: true }]);
+
+  await write(theirs, item, { rating: 4, fit: "SMALL", usualSize: "41", photoIds: [first.id, second.id] });
+
+  const { reviewable, reviews: [review] } = await see(theirs);
+  assert.deepEqual(reviewable, []);
+  assert.deepEqual({ ...review, id: 0, createdAt: 0 }, {
+    id: 0, createdAt: 0, itemId: item.id, rating: 4, comment: words, photos: [first.url, second.url], fit: "SMALL", usualSize: "41",
+    bought: "Blue, EU 42", name: "Sara K.", reply: null, takenDownFor: null
+  });
+  assert.deepEqual(await starsOf(shoe), [4, 1]);
+  assert.deepEqual(news.map(({ message, title, userId }) => [userId, title, message]), [[stall.sellerId, "Sara K. reviewed Shoe", "They gave it 4 of 5 stars."]]);
+});
+
+test("someone who bought without an account does the same, once for their email address", async () => {
+  const mug = await createProduct({ title: "Mug" });
+  const visitor = { contactName: "Vera", contactEmail: `vera-${randomUUID()}@example.invalid` };
+  const [first, second] = [await createOrder(visitor, [mug]), await createOrder(visitor, [mug])];
+  assert.deepEqual((await see(first.theirs)).reviewable, [{ itemId: first.items[0].id, asksFit: false }]);
+
+  // It has no size, so there is nothing to say about that.
+  await write(first.theirs, first.items[0], { fit: "LARGE", usualSize: "41" });
+
+  const { reviews: [{ fit, name, usualSize }] } = await see(first.theirs);
+  assert.deepEqual([name, fit, usualSize], ["Vera", null, null]);
+  await assert.rejects(write(second.theirs, second.items[0]), { status: 409 });
+  assert.deepEqual((await see(second.theirs)).reviewable, []);
+  assert.deepEqual((await see(second.theirs)).reviews, []);
+  assert.deepEqual(await starsOf(mug), [5, 1]);
+});
+
+test("only what was sent can be reviewed, also when it went back", async () => {
+  const buyer = await createBuyer();
+
+  for (const [status, allowed] of [["PAID", false], ["PROCESSING", false], ["CANCELLED", false], ["SHIPPED", true], ["DELIVERED", true], ["REFUNDED", true]]) {
+    const { items: [item], theirs } = await createOrder(buyer, [await createProduct()], status);
+
+    assert.equal((await see(theirs)).reviewable.length, allowed ? 1 : 0, status);
+    if (allowed) {
+      await write(theirs, item);
+    } else {
+      await assert.rejects(write(theirs, item), { status: 409 }, status);
+      await assert.rejects(reviews.addPhoto(theirs, item.id, "photo"), { status: 409 }, status);
+    }
+  }
+});
+
+test("nobody reviews what someone else bought, or their own things", async () => {
+  const pot = await createProduct();
+  const [buyer, other] = [await createBuyer(), await createBuyer()];
+  const { items: [item], theirs } = await createOrder(buyer, [pot]);
+  const [photo, elsewhere] = [await reviews.addPhoto(theirs, item.id, "photo"), await createOrder(other, [pot])];
+
+  await assert.rejects(write({ ...theirs, buyerId: other.id }, item), { status: 404 });
+  await assert.rejects(write(elsewhere.theirs, item), { status: 404 });
+  await assert.rejects(reviews.addPhoto({ ...theirs, buyerId: other.id }, item.id, "photo"), { status: 404 });
+  await assert.rejects(write(elsewhere.theirs, elsewhere.items[0], { photoIds: [photo.id] }), { status: 400 });
+  // Nothing is left of the one whose photo wasn't theirs.
+  assert.deepEqual(await starsOf(pot), [0, 0]);
+
+  await write(theirs, item);
+
+  const { email } = await db.user.findUnique({ where: { id: stall.sellerId } });
+  for (const seller of [{ id: stall.sellerId }, { contactName: "Not me", contactEmail: email }]) {
+    const own = await createOrder(seller, [pot]);
+    assert.deepEqual((await see(own.theirs)).reviewable, []);
+    await assert.rejects(write(own.theirs, own.items[0]), { status: 403 });
+  }
+});
+
+test("one review for a product, whatever the size, the order and the moment", async () => {
+  const shoe = await createProduct();
+  const buyer = await createBuyer();
+  const sizes = ["Size: 41", "Size: 42"].map((optionLabel) => ({ ...shoe, optionLabel }));
+  const [first, second] = [await createOrder(buyer, sizes), await createOrder(buyer, [shoe])];
+  assert.equal((await see(first.theirs)).reviewable.length, 2);
+
+  const tries = [...first.items.map((item) => write(first.theirs, item)), write(second.theirs, second.items[0])];
+  const results = await Promise.allSettled(tries);
+
+  assert.deepEqual(results.map(({ reason, status }) => reason?.status ?? status).sort(), [409, 409, "fulfilled"]);
+  // It shows in every order that has the product.
+  for (const { theirs } of [first, second]) {
+    const { reviewable, reviews } = await see(theirs);
+    assert.deepEqual([reviewable.length, reviews.length], [0, 1]);
+  }
+});
+
+test("someone who buys it with an account and without one is still one person", async () => {
+  const buyer = await createBuyer();
+
+  for (const accountIsFirst of [true, false]) {
+    const pot = await createProduct();
+    const orders = [await createOrder(buyer, [pot]), await createOrder({ contactName: "Bethel", contactEmail: buyer.email }, [pot])];
+    const [mine, elsewhere] = accountIsFirst ? orders : orders.reverse();
+
+    await write(mine.theirs, mine.items[0]);
+    const { reviewable, reviews: written } = await see(elsewhere.theirs);
+    assert.deepEqual([reviewable, written, (await see(mine.theirs)).reviews.length], [[], [], 1]);
+    await assert.rejects(write(elsewhere.theirs, elsewhere.items[0]), { status: 409 });
+    assert.deepEqual(await starsOf(pot), [5, 1]);
+  }
+});
+
+test("every star counts when many people review at the same moment", async () => {
+  const pot = await createProduct();
+  const bought = await Promise.all([1, 2, 3, 4, 5, 5, 5, 5].map(async (rating) => ({ rating, ...(await createOrder(await createBuyer(), [pot])) })));
+
+  await Promise.all(bought.map(({ items, rating, theirs }) => write(theirs, items[0], { rating })));
+  assert.deepEqual(await starsOf(pot), [3.75, 8]);
+});
+
+test("nobody uploads without end", async () => {
+  const { items: [item], theirs } = await createOrder(await createBuyer(), [await createProduct()]);
+  for (let n = 0; n < 12; n++) await reviews.addPhoto(theirs, item.id, "photo");
+  await assert.rejects(reviews.addPhoto(theirs, item.id, "photo"), { status: 409 });
+});
+
+const see = (theirs) => ("buyerId" in theirs ? orders.getBuyerOrder(theirs.buyerId, theirs.id) : orders.getVisitorOrder(theirs.linkKey));
+
+const write = (theirs, item, more) => reviews.write(theirs, { itemId: item.id, rating: 5, comment: words, photoIds: [], ...more });
+
+async function starsOf(product) {
+  const { averageRating, reviewCount } = await db.product.findUnique({ where: { id: product.id } });
+
+  return [Number(averageRating), reviewCount];
+}
+
+async function createStall() {
+  const key = randomUUID();
+  const { id: sellerId, sellerProfile } = await db.user.create({
+    data: { email: `maker-${key}@example.invalid`, fullName: "Maker", passwordHash: "unused", role: "SELLER",
+      sellerProfile: { create: { status: "APPROVED", store: { create: { name: "Stall", slug: key, description: "Fixture", status: "APPROVED" } } } } },
+    include: { sellerProfile: { include: { store: true } } }
+  });
+
+  return { ...sellerProfile.store, sellerId };
+}
+
+const createProduct = ({ storeId = stall.id, title = "Shoe" } = {}) =>
+  db.product.create({ data: { title, slug: randomUUID(), description: "Fixture", priceCents: 2000, stockQuantity: 5, status: "APPROVED", categoryId, storeId } });
+
+const createBuyer = (fullName = "Bethel Buyer") => db.user.create({ data: { email: `buyer-${randomUUID()}@example.invalid`, fullName, passwordHash: "unused" } });
+
+/** The buyer is an account, or the name and address of someone without one. */
+async function createOrder(buyer, products, status = "DELIVERED") {
+  const linkKey = buyer.id ? null : randomUUID();
+  const who = buyer.id ? { buyerId: buyer.id } : { ...buyer, linkKey };
+  const order = await db.order.create({
+    data: { orderNumber: randomUUID(), ...who, status, subtotalCents: 2000, totalCents: 2000, shippingAddress: {},
+      items: { create: products.map(({ id, optionLabel, storeId, title }) => ({ productId: id, storeId, productTitle: title, optionLabel, unitPriceCents: 2000, quantity: 1, totalCents: 2000, sellerFulfillmentStatus: status })) } },
+    include: { items: { orderBy: { createdAt: "asc" } } }
+  });
+
+  return { ...order, theirs: linkKey ? { linkKey } : { id: order.id, buyerId: buyer.id } };
+}

@@ -5,6 +5,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { cancellableAt, RefundableOrder, refundableSelect, RefundRecord } from "../refunds/what-is-left";
 import { describeReturn } from "../returns/describe-return";
 import { returnableAt, ReturnRecord, returnsSelect } from "../returns/what-can-come-back";
+import { describeWriting, ownReviewSelect, stallOf, writtenBy } from "../reviews/what-to-review";
 import { trackingPage } from "./couriers";
 import { hasLeftStall, StepDates, stepDatesSelect } from "./parcel-steps";
 
@@ -28,25 +29,35 @@ export class OrdersService {
   async getBuyerOrder(buyerId: string, id: string) {
     const order = await this.prisma.order.findFirst({
       where: { id, buyerId },
-      select: orderDetailSelect
+      select: { ...orderDetailSelect, buyer: { select: { email: true } } }
     });
 
     if (!order) {
       throw new NotFoundException("Order was not found.");
     }
 
-    return formatOrderDetail(order);
+    return this.withReviews(order, order.buyer?.email ?? "", true);
   }
 
   /** For someone who bought without an account. The key comes from the link in their email. */
   async getVisitorOrder(linkKey: string) {
-    const order = await this.prisma.order.findUnique({ where: { linkKey }, select: orderDetailSelect });
+    const order = await this.prisma.order.findUnique({ where: { linkKey }, select: { ...orderDetailSelect, contactEmail: true } });
 
     if (!order) {
       throw new NotFoundException("Order was not found.");
     }
 
-    return formatOrderDetail(order);
+    return this.withReviews(order, order.contactEmail ?? "", false);
+  }
+
+  /** Adds what the buyer wrote about these things, also from another order, and what they can still write about. */
+  private async withReviews(order: OrderDetailRecord, email: string, hasAccount: boolean) {
+    const [reviews, ownStall] = await Promise.all([
+      this.prisma.review.findMany({ where: { ...writtenBy(email), productId: { in: order.items.map(({ productId }) => productId) } }, select: ownReviewSelect }),
+      this.prisma.store.findFirst({ where: stallOf(email), select: { id: true } })
+    ]);
+
+    return { ...formatOrderDetail(order), ...describeWriting(order.items, reviews, { hasAccount, ownStoreId: ownStall?.id }) };
   }
 }
 

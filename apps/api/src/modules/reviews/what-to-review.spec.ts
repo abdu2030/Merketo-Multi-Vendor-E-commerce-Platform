@@ -1,0 +1,62 @@
+import { ValidationPipe } from "@nestjs/common";
+import { GUARDS_METADATA } from "@nestjs/common/constants";
+import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
+import { createValidationException } from "../../common/validation/validation-errors";
+import { BuyerReviewsController } from "./buyer-reviews.controller";
+import { ReviewPhotoDto, WriteReviewDto } from "./dto/write-review.dto";
+import { describeReview, hasSize, publicName } from "./what-to-review";
+
+const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, exceptionFactory: createValidationException });
+const problemsWith = (metatype: new () => object, value: object) =>
+  pipe.transform(value, { type: "body", metatype }).then(() => [], (error) => error.getResponse().errors.map(({ field }: { field: string }) => field));
+
+describe("what a review says", () => {
+  it("shows a first name and an initial, never the whole name", () => {
+    expect(["Sara Lemma Kebede", " sara  kebede ", "Sara", "ሳራ ከበደ", ""].map(publicName)).toEqual(["Sara K.", "sara K.", "Sara", "ሳራ ከ.", "A buyer"]);
+    expect(["sara@example.com", "cheap.example.com now", "https://example.com", "J.R.R. Tolkien"].map(publicName)).toEqual(["A buyer", "A buyer", "A buyer", "J.R.R. T."]);
+  });
+
+  it("asks how something fits only when it was bought in a size", () => {
+    expect(["Size: 42", "Colour: Blue, Shoe size: EU 42", "Sizes: M"].map(hasSize)).toEqual([true, true, true]);
+    expect([null, "", "Colour: One size", "Colour: Blue, Material: Wool"].map(hasSize)).toEqual([false, false, false, false]);
+  });
+
+  it("says what was bought without the names of the options, and shows old photos too", () => {
+    const review = {
+      id: "review_1", rating: 5, comment: "Lovely", fit: null, usualSize: null, images: ["https://example.com/old.jpg"], reply: "Thank you!", repliedAt: new Date(1), createdAt: new Date(0),
+      photos: [{ url: "https://example.com/new.jpg" }], buyer: null, orderItem: { optionLabel: "Colour: Blue, Size: UK 8 (wide)", order: { contactName: "Vera Visitor" } }
+    };
+
+    expect(describeReview(review)).toMatchObject({
+      bought: "Blue, UK 8 (wide)", name: "Vera V.", photos: ["https://example.com/old.jpg", "https://example.com/new.jpg"], reply: { text: "Thank you!", writtenAt: new Date(1) }
+    });
+    expect(describeReview({ ...review, buyer: { fullName: "Sara Kebede" }, orderItem: null, reply: null })).toMatchObject({ bought: null, name: "Sara K.", reply: null });
+  });
+});
+
+describe("what someone can send", () => {
+  const review = { itemId: "cexampleitem1", rating: 5, comment: "Three weeks of daily runs, and it still looks new.", photoIds: ["cexamplephoto1"] };
+
+  it("takes a review with or without the rest", async () => {
+    expect(await problemsWith(WriteReviewDto, { ...review, photoIds: [] })).toEqual([]);
+    expect(await problemsWith(WriteReviewDto, { ...review, fit: "AS_EXPECTED", usualSize: "UK 8/9" })).toEqual([]);
+  });
+
+  it.each([
+    ["rating", { rating: 0 }], ["rating", { rating: 6 }], ["rating", { rating: 4.5 }], ["comment", { comment: "  Good     " }], ["comment", { comment: "a".repeat(1001) }],
+    ["comment", { comment: "Cheaper at www.example.com today" }], ["comment", { comment: "Write to me@example" }], ["fit", { fit: "HUGE" }], ["usualSize", { usualSize: "a".repeat(21) }],
+    ["usualSize", { usualSize: "shop.example.com" }], ["photoIds", { photoIds: ["https://example.com/photo.jpg"] }], ["photoIds", { photoIds: ["cexamplephoto1", "cexamplephoto1"] }],
+    ["photoIds", { photoIds: [1, 2, 3, 4, 5].map((n) => "cexamplephoto" + n) }], ["itemId", { itemId: "nothing" }], ["status", { status: "APPROVED" }]
+  ])("refuses a bad %s", async (field, change) => {
+    expect(await problemsWith(WriteReviewDto, { ...review, ...change })).toContain(field);
+  });
+
+  it("takes a photo, never an address", async () => {
+    expect(await problemsWith(ReviewPhotoDto, { itemId: "cexampleitem1", file: "data:image/png;base64,iVBORw0KGgo=" })).toEqual([]);
+    expect(await problemsWith(ReviewPhotoDto, { itemId: "cexampleitem1", file: "https://example.com/photo.jpg" })).toEqual(["file"]);
+  });
+
+  it("asks people with an account to sign in", () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, BuyerReviewsController)).toEqual([JwtAuthGuard]);
+  });
+});
