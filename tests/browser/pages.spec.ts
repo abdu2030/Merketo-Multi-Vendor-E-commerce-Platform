@@ -135,6 +135,7 @@ test("every page a seller can open follows the design, and a new price keeps a p
   await look(page, "/dashboard/seller/orders", "Orders");
   await look(page, "/dashboard/seller/reviews", "Reviews");
   await look(page, "/dashboard/seller/products", "Products");
+  await look(page, "/dashboard/seller/products/new", "Add a product");
   await look(page, "/dashboard/seller/settings", "Stall settings");
   await look(page, "/dashboard/seller/discounts", "Discount codes");
   await page.goto("/dashboard/seller/products");

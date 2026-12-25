@@ -49,6 +49,16 @@ export type SellerProduct = {
   updatedAt: string;
 };
 
+/** Everything about one product. Only its own page asks for this. */
+export type SellerProductDetail = SellerProduct & {
+  description: string;
+  tags: string[];
+  optionNames: string[];
+  variants: ProductVariant[];
+  /** What an administrator wrote when they turned it down. */
+  turnedDownBecause?: string | null;
+};
+
 export type SellerProductInput = {
   categoryId: string;
   title: string;
@@ -76,17 +86,14 @@ export function getSellerProducts(accessToken: string) {
 }
 
 export function getSellerProduct(productId: string, accessToken: string) {
-  return apiRequest<SellerProduct>(`/seller/products/${productId}`, {
+  return apiRequest<SellerProductDetail>(`/seller/products/${productId}`, {
     token: accessToken
   });
 }
 
-export function createSellerProduct(input: SellerProductInput, accessToken: string) {
-  return apiRequest<SellerProduct>("/seller/products", {
-    method: "POST",
-    token: accessToken,
-    body: JSON.stringify(input)
-  });
+/** Asking twice with the same name gives the same draft, as long as nothing else is in it. */
+export function startProductDraft(input: { categoryId: string; title: string }, accessToken: string) {
+  return apiRequest<SellerProductDetail>("/seller/products/drafts", { method: "POST", token: accessToken, body: JSON.stringify(input) });
 }
 
 export function updateSellerProduct(
@@ -94,7 +101,7 @@ export function updateSellerProduct(
   input: Partial<SellerProductInput>,
   accessToken: string
 ) {
-  return apiRequest<SellerProduct>(`/seller/products/${productId}`, {
+  return apiRequest<SellerProductDetail>(`/seller/products/${productId}`, {
     method: "PATCH",
     token: accessToken,
     body: JSON.stringify(input)
