@@ -65,6 +65,22 @@ export function Close(props: IconProps) {
   );
 }
 
+export function ArrowLeft(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M14.500 6l-6 6 6 6" />
+    </Icon>
+  );
+}
+
+export function ArrowRight(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M9.500 6l6 6-6 6" />
+    </Icon>
+  );
+}
+
 export function Truck(props: IconProps) {
   return (
     <Icon {...props}>
