@@ -130,6 +130,8 @@ Errors use:
 | GET | `/seller/store/delivery` | Seller | Delivery prices and the days needed to send an order |
 | PUT | `/seller/store/delivery` | Seller | Replace all of them |
 | GET | `/seller/products` | Seller | List seller products |
+| GET | `/seller/products/stock` | Seller | How many are left of everything that isn't archived, with each option |
+| PATCH | `/seller/products/stock` | Seller | New numbers for up to 500 things at once. All of them are saved, or none |
 | GET | `/seller/products/:id` | Seller | Product detail |
 | POST | `/seller/products/drafts` | Seller | Start a draft with a name and a category. The same request again gives the same draft |
 | POST | `/seller/products` | Seller | Create product |
@@ -160,6 +162,19 @@ Send only what changes. A draft can be unfinished. Before it goes to review it n
 - `photoOrder` lists the ids of the photos in order, and `removedPhotoIds` the ones to take away. A photo in neither list stays, after the others.
 - `stockSeen` says how many there were when the seller typed `stockQuantity`, for the product or for each variant. If some have been sold since, the answer is 409 and nothing is saved. When options are added or removed, the product's own `stockSeen` is about all of its variants together.
 - `statusSeen` says what the product's status was when the seller's page was opened. If it has another one by now, the answer is 409 and nothing is saved. Uploading a photo takes it too.
+
+### Change stock
+
+```json
+{
+  "changes": [
+    { "productId": "product_id", "seen": 4, "stockQuantity": 20 },
+    { "productId": "other_product_id", "variantId": "variant_id", "seen": 0, "stockQuantity": 6 }
+  ]
+}
+```
+
+The answer is 409 when `seen` is not what is in stock now, unless the number is right already.
 
 ## Uploads
 
