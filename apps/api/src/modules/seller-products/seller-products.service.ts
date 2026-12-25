@@ -3,9 +3,11 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException
 } from "@nestjs/common";
 import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
+import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { lockProducts } from "../products/product-stock";
 import { CreateSellerProductDto } from "./dto/create-seller-product.dto";
@@ -13,6 +15,7 @@ import { StartDraftDto } from "./dto/start-draft.dto";
 import { UpdateSellerProductDto } from "./dto/update-seller-product.dto";
 import { optionKey, readOptions, SellerOptions } from "./option-input";
 import { assertFinished, hasNewWords, isOutOfDraft } from "./product-check";
+import { arrangePhotos } from "./product-photos";
 
 const sellerEditableStatuses = new Set<ProductStatus>([
   ProductStatus.DRAFT,
@@ -27,7 +30,12 @@ type ProductFilters = {
 
 @Injectable()
 export class SellerProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(SellerProductsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cloudinary: CloudinaryService
+  ) {}
 
   async getAll(userId: string, filters: ProductFilters) {
     const store = await this.findApprovedStore(userId);
@@ -148,7 +156,7 @@ export class SellerProductsService {
     const options = readOptions(dto);
     const slug = dto.slug === undefined ? await this.findNewSlug(product, dto) : await this.createUniqueProductSlug(dto.slug.trim(), productId);
 
-    const saved = await this.prisma.$transaction(async (tx) => {
+    const { removed, saved } = await this.prisma.$transaction(async (tx) => {
       await lockProducts(tx, [productId]);
       // An administrator or a buyer may have changed it a moment ago, so read it again now that nobody else can.
       const before = await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productDetailSelect });
@@ -175,6 +183,7 @@ export class SellerProductsService {
       };
 
       await tx.product.update({ where: { id: productId }, data: { ...data, updatedAt: new Date() } });
+      const { keptCount, removed } = await arrangePhotos(tx, productId, dto);
 
       if (options) {
         await saveVariants(tx, productId, options, userId);
@@ -201,7 +210,7 @@ export class SellerProductsService {
           title: isNew || saved.title !== before.title ? saved.title : undefined,
           description: isNew || saved.description !== before.description ? saved.description : undefined,
           priceCents: isNew || saved.priceCents !== before.priceCents ? saved.priceCents : undefined,
-          photoCount: isNew ? saved.images.length : undefined
+          photoCount: isNew || removed.length ? keptCount : undefined
         });
       }
 
@@ -218,8 +227,10 @@ export class SellerProductsService {
         });
       }
 
-      return saved;
+      return { removed, saved };
     });
+
+    await this.deletePhotoFiles(product, removed);
 
     return formatSellerProduct(saved);
   }
@@ -248,6 +259,25 @@ export class SellerProductsService {
 
       return formatSellerProduct(product);
     });
+  }
+
+  /**
+   * Orders, and people who are paying right now, keep the address of a photo. So the files of something that has been on sale stay.
+   * The seller's product is saved already, so a problem at Cloudinary only leaves a file behind.
+   */
+  private async deletePhotoFiles({ id, status, store }: SavedProduct, photos: { publicId: string | null }[]) {
+    // Older photos have an id that the seller could choose, so it may be somebody else's.
+    const own = photos.flatMap(({ publicId }) => (publicId?.includes(`stores/${store.id}/products/${id}/`) ? [publicId] : []));
+
+    if (!own.length || status === ProductStatus.APPROVED || (await this.wasOnSale(id))) {
+      return;
+    }
+
+    for (const { status: result } of await Promise.allSettled(own.map((publicId) => this.cloudinary.deleteImage(publicId)))) {
+      if (result === "rejected") {
+        this.logger.warn(`A photo that was removed from product ${id} is still at Cloudinary.`);
+      }
+    }
   }
 
   private async wasOnSale(productId: string) {

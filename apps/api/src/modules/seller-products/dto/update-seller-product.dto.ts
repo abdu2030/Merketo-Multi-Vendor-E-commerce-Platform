@@ -69,6 +69,20 @@ export class UpdateSellerProductDto {
   @IsString({ each: true })
   tags?: string[];
 
+  /** The photos in the order that shoppers see them. The ones that aren't named here come after them. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsCuid({ each: true })
+  photoOrder?: string[];
+
+  /** Photos to take away for good. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsCuid({ each: true })
+  removedPhotoIds?: string[];
+
   /** What a buyer chooses, such as a colour and a size. Send an empty list, with no variants, to remove them. */
   @IsOptional()
   @IsArray()

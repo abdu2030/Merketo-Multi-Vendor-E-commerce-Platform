@@ -1,9 +1,10 @@
-import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from "@nestjs/common";
 import { ProductStatus, SellerStatus } from "@prisma/client";
 import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { lockProducts } from "../products/product-stock";
+import { MOST_PHOTOS } from "../seller-products/product-photos";
 import { UploadImageDto } from "./dto/upload-image.dto";
 
 const uploadRateLimitWindowMs = 60_000;
@@ -85,6 +86,7 @@ export class SellerUploadsService {
   async uploadProductImage(userId: string, productId: string, dto: UploadImageDto) {
     this.assertUploadRateLimit(userId);
     const product = await this.findOwnedProduct(userId, productId);
+    assertRoomForPhoto(product._count.images);
     const uploaded = await this.cloudinary.uploadImage(
       dto.file,
       `stores/${product.storeId}/products/${product.id}`
@@ -95,6 +97,7 @@ export class SellerUploadsService {
         where: { id: productId },
         select: { images: { orderBy: { sortOrder: "desc" }, select: { sortOrder: true } }, status: true }
       });
+      assertRoomForPhoto(images.length);
       // Shoppers only see photos that we have checked. The time tells an administrator that something changed while they looked.
       await tx.product.update({
         where: { id: productId },
@@ -185,6 +188,7 @@ export class SellerUploadsService {
       select: {
         id: true,
         storeId: true,
+        _count: { select: { images: true } },
         store: {
           select: {
             sellerProfile: {
@@ -211,6 +215,12 @@ export class SellerUploadsService {
     }
 
     return product;
+  }
+}
+
+function assertRoomForPhoto(count: number) {
+  if (count >= MOST_PHOTOS) {
+    throw new ConflictException(`A product can have ${MOST_PHOTOS} photos. Remove one first.`);
   }
 }
 

@@ -156,7 +156,8 @@ Errors use:
 
 Send only what changes. A draft can be unfinished. Before it goes to review it needs a name of 3 characters, a description of 20, a price and a photo.
 
-- An approved product goes back to review by itself when its words, category, web address or photos are new. A new price, new stock and fewer words keep it on sale.
+- An approved product goes back to review by itself when its words, category, web address or photos are new. A new price, new stock, another order of photos and fewer words keep it on sale.
+- `photoOrder` lists the ids of the photos in order, and `removedPhotoIds` the ones to take away. A photo in neither list stays, after the others.
 
 ## Uploads
 
