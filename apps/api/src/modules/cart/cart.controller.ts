@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { OptionalAuthGuard } from "../../common/guards/optional-auth.guard";
@@ -9,6 +9,7 @@ import { CartService } from "./cart.service";
 import { CartDeliveryQueryDto } from "./dto/cart-delivery-query.dto";
 import { CartDiscountQueryDto } from "./dto/cart-discount-query.dto";
 import { AddCartItemDto } from "./dto/add-cart-item.dto";
+import { BuyAgainDto } from "./dto/buy-again.dto";
 import { UpdateCartItemDto } from "./dto/update-cart-item.dto";
 
 @Controller("cart")
@@ -50,6 +51,12 @@ export class CartController {
   @Post("items")
   addItem(@CurrentCartOwner() owner: CartOwner, @Body() dto: AddCartItemDto) {
     return this.cartService.addItem(owner, dto);
+  }
+
+  @Post("again")
+  @HttpCode(200)
+  buyAgain(@CurrentCartOwner() owner: CartOwner, @Body() dto: BuyAgainDto) {
+    return this.cartService.buyAgain(owner, dto);
   }
 
   @Patch("items/:itemId")
