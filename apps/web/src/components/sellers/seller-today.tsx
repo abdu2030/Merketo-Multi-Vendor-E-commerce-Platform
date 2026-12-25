@@ -99,7 +99,7 @@ export function SellerToday() {
                 </p>
               </div>
               {item.delivery ? (
-                <DueDay className="col-start-2 text-sm font-semibold sm:col-start-auto" item={item} />
+                <DueDay className="col-start-2 text-sm font-semibold sm:col-start-auto" sendBy={item.delivery.sendBy} />
               ) : (
                 <p className="col-start-2 text-sm font-semibold sm:col-start-auto">
                   {item.sellerFulfillmentStatus === "PROCESSING" ? "Being packed" : `Paid ${formatDate(item.order.placedAt)}`}

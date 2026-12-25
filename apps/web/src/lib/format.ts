@@ -29,6 +29,14 @@ export function formatDays(from: string, to: string, month: "long" | "short" = "
   return from === to ? show(to) : `${isSameMonth ? Number(from.slice(8, 10)) : show(from)} to ${show(to)}`;
 }
 
+/** Today on the calendar of whoever looks, such as "2026-12-28", or a day so many days later. */
+export function dayFromNow(days = 0) {
+  const now = new Date();
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+}
+
 /** 22 Dec, 14:05 */
 export function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(

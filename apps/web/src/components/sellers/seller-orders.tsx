@@ -373,7 +373,7 @@ function OrderRow({
               {reason ? `: ${reason}` : ""}
             </p>
           ))}
-          {needsSending(item) ? <DueDay className="text-sm font-semibold" item={item} /> : null}
+          {item.delivery && needsSending(item) ? <DueDay className="text-sm font-semibold" sendBy={item.delivery.sendBy} /> : null}
           <p className="mt-1.5">
             <StatusText label={describeStep(item)} status={item.sellerFulfillmentStatus} />
           </p>

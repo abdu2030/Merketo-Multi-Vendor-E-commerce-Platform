@@ -1,19 +1,13 @@
-import { formatDays } from "@/lib/format";
-import type { SellerOrderItem } from "@/lib/seller-orders";
+import { dayFromNow, formatDays } from "@/lib/format";
 
-/** When an order has to leave the stall. Nothing for orders from before the stall promised a day. */
-export function DueDay({ className, item }: { className: string; item: SellerOrderItem }) {
-  if (!item.delivery) {
-    return null;
-  }
-
-  const { sendBy } = item.delivery;
-  const today = new Date().toISOString().slice(0, 10);
+/** When an order has to leave the stall. */
+export function DueDay({ className, sendBy }: { className: string; sendBy: string }) {
+  const today = dayFromNow();
   const day = formatDays(sendBy, sendBy, "short");
 
-  return (
-    <p className={`${className} ${sendBy <= today ? "text-tomato" : ""}`}>
-      {sendBy === today ? "Due today" : sendBy < today ? `Late, it was due ${day}` : `Due ${day}`}
-    </p>
-  );
+  if (sendBy < today) {
+    return <p className={`${className} text-tomato`}>Late, it was due {day}</p>;
+  }
+
+  return <p className={`${className} ${sendBy === today ? "text-tomato" : ""}`}>Due {sendBy === today ? "today" : sendBy === dayFromNow(1) ? "tomorrow" : day}</p>;
 }

@@ -179,10 +179,10 @@ test("the seller sees when to send it, and what delivery was paid", async ({ pag
   await signIn(page);
   await page.goto("/dashboard/seller");
   await expect(page.getByRole("heading", { name: "2 orders to send" })).toBeVisible();
-  await expect(main(page).getByRole("listitem").filter({ has: page.getByRole("link", { name: /^Send / }) })).toHaveText([/Late mug.*Late, it was due/, /Travelling mug.*Due (today|\d)/]);
+  await expect(main(page).getByRole("listitem").filter({ has: page.getByRole("link", { name: /^Send / }) })).toHaveText([/Late mug.*Late, it was due/, /Travelling mug.*Due (today|tomorrow|\d)/]);
   await page.goto("/dashboard/seller/orders");
   await expect(page.getByText("Delivery for the whole order: $6.00")).toBeVisible();
-  await expect(page.getByText(/^Due (today|\d)/)).toBeVisible();
+  await expect(page.getByText(/^Due (today|tomorrow|\d)/)).toBeVisible();
   await expectToFit(page);
 });
 
