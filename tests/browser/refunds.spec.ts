@@ -23,7 +23,7 @@ test.beforeAll(async () => {
     const { sellerProfile } = await db.user.create({ data: { email, fullName: "Tigist Seller", passwordHash, role: "SELLER", sellerProfile: { create: { status: "APPROVED",
       store: { create: { name, slug: name.toLowerCase().replace(" ", "-") + "-" + run, description: "Fixture", status: "APPROVED",
         products: { create: titles.map((title) => ({ title, slug: title.toLowerCase().replace(" ", "-") + "-" + run, description: "Fixture", priceCents: 2000, stockQuantity: 5, status: "APPROVED" as const, categoryId })) } } } } } },
-      include: { sellerProfile: { include: { store: { include: { products: true } } } } } });
+      include: { sellerProfile: { include: { store: { include: { products: { orderBy: { id: "asc" } } } } } } } });
     return sellerProfile!.store!;
   };
   const pots = await stall("Refund Pots", seller, ["Refund mug", "Refund bowl"]);
