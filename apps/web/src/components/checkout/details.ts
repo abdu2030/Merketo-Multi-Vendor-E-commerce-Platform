@@ -54,8 +54,11 @@ const accountOnly: DetailName[] = ["label"];
 
 export function findProblems(details: Details, isVisitor: boolean): Problems {
   const notAsked = isVisitor ? accountOnly : visitorOnly;
-  const names = (Object.keys(rules) as DetailName[]).filter((name) => !notAsked.includes(name));
 
+  return problemsWith(details, (Object.keys(rules) as DetailName[]).filter((name) => !notAsked.includes(name)));
+}
+
+export function problemsWith(details: Details, names: DetailName[]): Problems {
   return Object.fromEntries(names.flatMap((name) => (isRight(name, details[name]) ? [] : [[name, rules[name]?.[1]]])));
 }
 
