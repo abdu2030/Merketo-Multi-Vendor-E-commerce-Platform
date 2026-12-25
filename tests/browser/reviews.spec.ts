@@ -18,7 +18,7 @@ test.beforeAll(async () => {
   const { sellerProfile } = await db.user.create({ data: { email: seller, fullName: "Tigist Seller", passwordHash, role: "SELLER", sellerProfile: { create: { status: "APPROVED",
     store: { create: { name: "Review Shoes", slug: "review-shoes-" + run, description: "Fixture", status: "APPROVED",
       products: { create: ["Review shoe", "Review mug", "Review belt"].map((title) => ({ title, slug: title.toLowerCase().replace(" ", "-") + "-" + run, description: "Fixture", priceCents: 2000, stockQuantity: 5, status: "APPROVED" as const, categoryId })) } } } } } },
-    include: { sellerProfile: { include: { store: { include: { products: true } } } } } });
+    include: { sellerProfile: { include: { store: { include: { products: { orderBy: { id: "asc" } } } } } } } });
   const { id: storeId, products } = sellerProfile!.store!;
   const { id: buyerId } = await db.user.create({ data: { email: buyer, fullName: "Bethel Alemu Buyer", passwordHash } });
   const order = (who: object) => db.order.create({ data: { orderNumber: randomUUID(), ...who, status: "DELIVERED", subtotalCents: 6000, totalCents: 6000, shippingAddress: { line1: "Test Street 1", city: "Addis Ababa", country: "ET" },
