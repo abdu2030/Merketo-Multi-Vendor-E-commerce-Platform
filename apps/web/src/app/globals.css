@@ -93,7 +93,8 @@
     @apply inline-flex h-11 items-center whitespace-nowrap rounded border border-edge px-4 text-sm font-medium hover:border-ink sm:h-[38px];
   }
 
-  .chip[aria-current="page"] {
+  .chip[aria-current="page"],
+  .chip[aria-pressed="true"] {
     @apply border-green bg-green font-semibold text-paper;
   }
 

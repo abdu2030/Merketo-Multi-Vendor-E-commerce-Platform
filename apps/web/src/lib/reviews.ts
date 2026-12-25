@@ -37,6 +37,14 @@ export type OwnReview = Review & {
   takenDownFor: string | null;
 };
 
+/** A review of something from your own stall. */
+export type SellerReview = Review & { product: { title: string } };
+
+export type SellerReviewPage = ReviewPage<SellerReview> & {
+  /** How many wait for a reply. */
+  unanswered: number;
+};
+
 export type NewReview = {
   itemId: string;
   rating: number;
@@ -56,6 +64,15 @@ export function getStallReviews(slug: string, page = 1) {
 
 export const addReviewPhoto = (access: OrderAccess, itemId: string, file: string) => changeOrder<{ id: string; url: string }>(access, "reviews/photos", { itemId, file });
 export const postReview = (access: OrderAccess, review: NewReview) => changeOrder(access, "reviews", review);
+
+export function getSellerReviews(token: string | null, page: number, onlyUnanswered: boolean) {
+  return apiRequest<SellerReviewPage>(`/seller/reviews?page=${page}${onlyUnanswered ? "&show=unanswered" : ""}`, { token });
+}
+
+export const replyToReview = (token: string, reviewId: string, text: string) =>
+  apiRequest<void>(`/seller/reviews/${reviewId}/reply`, { method: "POST", token, body: JSON.stringify({ text }) });
+
+export const removeReply = (token: string, reviewId: string) => apiRequest<void>(`/seller/reviews/${reviewId}/reply`, { method: "DELETE", token });
 
 export function deleteReview({ path, token }: OrderAccess, reviewId: string) {
   return apiRequest<BuyerOrderDetail>(`${path}/reviews/${reviewId}`, { method: "DELETE", token });

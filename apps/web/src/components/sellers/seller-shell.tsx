@@ -66,6 +66,7 @@ export function SellerShell({ children }: { children: ReactNode }) {
           { href: "/dashboard/seller", label: "Today" },
           { count: toSend.length, href: "/dashboard/seller/orders", label: "Orders" },
           { count: returns?.returns.filter(needsAnswer).length, href: "/dashboard/seller/returns", label: "Returns" },
+          { href: "/dashboard/seller/reviews", label: "Reviews" },
           { href: "/dashboard/seller/products", label: "Products" },
           { href: "/dashboard/seller/delivery", label: "Delivery" },
           { href: "/dashboard/seller/discounts", label: "Discount codes" },
