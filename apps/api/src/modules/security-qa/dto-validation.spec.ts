@@ -72,6 +72,23 @@ describe("DTO validation and mass-assignment protection", () => {
     }
   });
 
+  it("keeps links out of the names that we print in emails", async () => {
+    const [account, visitor] = [
+      { fullName: "Buyer One", email: "buyer@example.com", password: "StrongPass123" },
+      { fullName: "Vera Visitor", email: "visitor@example.com", line1: "Test Street 1", city: "Addis Ababa", country: "Ethiopia" }
+    ];
+
+    for (const fullName of ["Win at prize.example", "https://prize", "me@prize"]) {
+      for (const problems of [validate(RegisterDto, { ...account, fullName }), validate(CreateVisitorCheckoutDto, { ...visitor, fullName })]) {
+        await expect(problems).rejects.toMatchObject({ response: { errors: [expect.objectContaining({ field: "fullName" })] } });
+      }
+    }
+
+    for (const fullName of ["Dr. J. R. Haile", "ሐና ኃይሌ", "Ana-María O’Neill"]) {
+      await expect(validate(RegisterDto, { ...account, fullName })).resolves.toMatchObject({ fullName });
+    }
+  });
+
   it("rejects malformed UUID/CUID route identifiers", () => {
     const parseCuidPipe = new ParseCuidPipe();
 

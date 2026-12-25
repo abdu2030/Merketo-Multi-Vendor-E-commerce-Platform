@@ -1,12 +1,11 @@
 import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
+import { IsFullName } from "../../../common/validation/is-text.decorator";
 
 const strongPasswordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/;
 const strongPasswordMessage = "password must include uppercase, lowercase, and number characters.";
 
 export class RegisterDto {
-  @IsString()
-  @MinLength(2)
-  @MaxLength(80)
+  @IsFullName()
   fullName!: string;
 
   @IsEmail({}, { message: "Enter a complete email address, such as you@example.com." })

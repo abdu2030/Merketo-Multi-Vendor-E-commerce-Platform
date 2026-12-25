@@ -1,6 +1,6 @@
 import { Transform, Type } from "class-transformer";
 import { IsEmail, IsOptional, IsString, MaxLength, ValidateNested } from "class-validator";
-import { IsText } from "../../../common/validation/is-text.decorator";
+import { IsFullName } from "../../../common/validation/is-text.decorator";
 import { AddressFieldsDto } from "../../users/dto/address-fields.dto";
 import { ExpectedPaymentDto } from "./expected-payment.dto";
 
@@ -11,7 +11,7 @@ export class CreateVisitorCheckoutDto extends AddressFieldsDto {
   @MaxLength(254, { message: "Use an email address of 254 characters or fewer." })
   email!: string;
 
-  @IsText(2, 80, "Enter your full name, in 2 to 80 characters.")
+  @IsFullName()
   fullName!: string;
 
   @IsOptional()
