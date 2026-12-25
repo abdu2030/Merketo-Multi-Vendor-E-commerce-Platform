@@ -130,6 +130,18 @@ export type QueuedEmailJob = EmailRecipient & (
       currency: string;
     })
   | {
+      kind: "review-news";
+      /** The stall replied to it, or we took it down. */
+      news: "REPLIED" | "TAKEN_DOWN";
+      /** Missing for a review from before they belonged to an order. */
+      orderId?: string;
+      linkKey?: string;
+      productTitle: string;
+      storeName: string;
+      /** The reply, or why it is gone. */
+      text: string;
+    }
+  | {
       kind: "order-links";
       /** The newest first. */
       orders: { linkKey: string; orderNumber: string; placedAt: string }[];

@@ -5,6 +5,7 @@ import {
   renderOrderConfirmationEmail,
   renderOrderReturnEmail,
   renderPasswordResetEmail,
+  renderReviewNewsEmail,
   renderSellerDecisionEmail,
   renderSellerNewOrderEmail,
   renderSellerOrderReturnEmail,
@@ -182,6 +183,18 @@ describe("email templates", () => {
     expect(textOf({ news: "REFUSED", answer: "It was used" })).toContain("\nFern doesn’t take this back:\n1 × Mug\nReason: It was used\nIf you don’t agree, you can ask us");
     expect(textOf({ news: "REFUSED", by: "ADMIN" })).not.toContain("If you don’t agree");
     expect(textOf({ news: "NO_MORE", by: "ADMIN", answer: "It came back used" })).toContain("\nWe looked at your return, and you don’t get more money back for this:\n1 × Mug\nReason: It came back used\n");
+  });
+
+  it("tells whoever wrote a review what the stall said, or why it is gone", () => {
+    const news = { kind: "review-news", news: "REPLIED", to: "buyer@marketo.example", recipientName: "Buyer", productTitle: "Mug\nBcc: x", storeName: "Fern", text: "Thank <b>you</b>", orderUrl: "https://marketo.example/order" } as const;
+    const replied = renderReviewNewsEmail(news);
+
+    expect(replied.subject).toBe("Fern replied to your review of Mug Bcc: x");
+    expect(replied.text).toContain("\nFern replied to you\nYou reviewed Mug Bcc: x, and this is what they say:\nThank <b>you</b>\n\nSee your review: https://marketo.example/order\n");
+    expect(replied.html).toContain("Thank &lt;b&gt;you&lt;/b&gt;");
+    expect(replied.html).toContain("because you have a Velabro account");
+    expect(renderReviewNewsEmail({ ...news, forVisitor: true }).html).toContain("because you bought something");
+    expect(renderReviewNewsEmail({ ...news, news: "TAKEN_DOWN", text: "It names someone" }).text).toContain("can’t see your review of Mug Bcc: x any more.\nReason: It names someone\n");
   });
 
   it("tells the buyer what the tax was", () => {

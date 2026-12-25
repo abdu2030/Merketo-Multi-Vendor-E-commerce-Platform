@@ -468,6 +468,39 @@ export function renderOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "o
   };
 }
 
+export function renderReviewNewsEmail(input: Extract<QueuedEmailJob, { kind: "review-news" }> & { orderUrl: string; forVisitor?: boolean }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const { storeName, text } = input;
+  // A line break in a title would break the subject.
+  const title = input.productTitle.replace(/\s+/g, " ").trim();
+  const { body, heading, subject } = {
+    REPLIED: {
+      subject: `${storeName} replied to your review of ${title}`,
+      heading: `${storeName} replied to you`,
+      body: [`You reviewed ${title}, and this is what they say:`, text]
+    },
+    TAKEN_DOWN: {
+      subject: `We took down your review of ${title}`,
+      heading: "We took down your review",
+      body: [`Other people can’t see your review of ${title} any more.`, `Reason: ${text}`]
+    }
+  }[input.news];
+
+  return {
+    subject,
+    text: buildText(name, heading, body, "See your review", input.orderUrl),
+    html: emailLayout({
+      preheader: body[0],
+      heading,
+      greeting: `Hi ${name},`,
+      body,
+      actionLabel: "See your review",
+      actionUrl: input.orderUrl,
+      reason: input.forVisitor ? BOUGHT_SOMETHING : undefined
+    })
+  };
+}
+
 /** The newest order has the button, and older ones have a link. */
 export function renderOrderLinksEmail(input: { recipientName: string; orders: { orderNumber: string; placedAt: string; url: string }[] }): EmailTemplate {
   const name = input.recipientName.trim() || "there";
