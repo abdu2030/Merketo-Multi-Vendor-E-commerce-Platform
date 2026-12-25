@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { DueDay } from "@/components/sellers/due-day";
 import { GiveBackDialog } from "@/components/orders/give-back-dialog";
-import { needsSending, useSeller } from "@/components/sellers/seller-shell";
+import { useStallOrders } from "@/components/sellers/use-stall-orders";
 import { Field } from "@/components/ui/field";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
@@ -16,10 +16,9 @@ import { formatDate, formatMoney, messageFrom } from "@/lib/format";
 import { giveBackAsSeller, type GiveBackChoice } from "@/lib/refunds";
 import { isOpen } from "@/lib/returns";
 import {
-  getSellerOrders,
+  needsSending,
   SellerFulfillmentStatus,
   SellerOrderItem,
-  SellerOrdersResponse,
   updateSellerOrderFulfillment,
 } from "@/lib/seller-orders";
 
@@ -78,46 +77,15 @@ function readDraft({ courier, otherCourier, status, trackingNumber }: Fulfillmen
 
 export function SellerOrders() {
   const { accessToken } = useAuth();
-  const { orders: allOrders, refresh, returns } = useSeller();
+  const { error: loadError, isLoading, orders, refresh, returns, showSaved } = useStallOrders();
   const [status, setStatus] = useState<SellerFulfillmentStatus | "">("");
-  const [orders, setOrders] = useState<SellerOrdersResponse | null>(null);
   const [drafts, setDrafts] = useState<Record<string, FulfillmentDraft>>({});
   const [pendingItemId, setPendingItemId] = useState<string | null>(null);
   const [refundingId, setRefundingId] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-  const [reloads, setReloads] = useState(0);
-  const reload = () => setReloads((count) => count + 1);
-
-  useEffect(() => {
-    // Someone can switch tabs before an answer arrives, so ignore the late one.
-    let isCurrent = true;
-
-    async function load(token: string) {
-      setIsLoading(true);
-      setLoadError("");
-
-      try {
-        const next = await getSellerOrders(token, status || undefined);
-        if (isCurrent) setOrders(next);
-      } catch (caughtError) {
-        if (isCurrent) setLoadError(messageFrom(caughtError, "We couldn’t load your orders. Please try again."));
-      } finally {
-        if (isCurrent) setIsLoading(false);
-      }
-    }
-
-    if (accessToken) {
-      void load(accessToken);
-    }
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [accessToken, reloads, status]);
-
+  const items = orders?.items ?? [];
+  const shown = status ? items.filter(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus === status) : items;
   const isListed = Boolean(orders);
 
   useEffect(() => {
@@ -130,11 +98,6 @@ export function SellerOrders() {
     }
   }, [isListed]);
 
-  function showNewest() {
-    void refresh();
-    reload();
-  }
-
   async function saveFulfillment(item: SellerOrderItem, draft: FulfillmentDraft) {
     if (!accessToken || pendingItemId) {
       return;
@@ -146,7 +109,7 @@ export function SellerOrders() {
 
     try {
       const saved = await updateSellerOrderFulfillment(accessToken, item.id, readDraft(draft));
-      setOrders((current) => current && { ...current, items: current.items.map((other) => (other.id === saved.id ? saved : other)) });
+      showSaved(saved);
       setDrafts((current) => {
         const { [item.id]: latest, ...others } = current;
 
@@ -154,10 +117,10 @@ export function SellerOrders() {
         return latest === draft ? others : current;
       });
       setSuccess(`Saved. The buyer can see the change to ${item.productTitle}.`);
-      showNewest();
+      void refresh();
     } catch (caughtError) {
       setError(messageFrom(caughtError, "We couldn’t save that. Please try again."));
-      if (hasChanged(caughtError)) showNewest();
+      if (hasChanged(caughtError)) void refresh();
     } finally {
       setPendingItemId(null);
     }
@@ -180,23 +143,20 @@ export function SellerOrders() {
 
       setRefundingId(null);
       setError(caughtError.message);
-      showNewest();
+      void refresh();
       return;
     }
 
     const cents = choice.items.reduce((total, { amountCents }) => total + amountCents, choice.deliveryCents);
 
     setRefundingId(null);
-    showNewest();
+    void refresh();
     setSuccess(cents ? `The buyer of ${item.order.orderNumber} gets ${formatMoney(cents, item.payment?.currency ?? "USD")} back.` : `Cancelled in ${item.order.orderNumber}.`);
   }
 
-  // The list on this page knows about the last save first. The other one also has what the tab above leaves out.
-  const everything = new Map([...(allOrders?.items ?? []), ...(orders?.items ?? [])].map((item) => [item.id, item]));
-  const refunding = refundingId ? everything.get(refundingId) : undefined;
-  const findOrder = ({ order }: SellerOrderItem) => [...everything.values()].filter((other) => other.order.id === order.id);
-  const findSentWith = ({ id, order }: SellerOrderItem) =>
-    [...everything.values()].find((other) => other.order.id === order.id && other.id !== id && other.sellerFulfillmentStatus === "SHIPPED");
+  const refunding = items.find(({ id }) => id === refundingId);
+  const findOrder = ({ order }: SellerOrderItem) => items.filter((other) => other.order.id === order.id);
+  const findSentWith = (item: SellerOrderItem) => findOrder(item).find(({ id, sellerFulfillmentStatus }) => id !== item.id && sellerFulfillmentStatus === "SHIPPED");
 
   return (
     <>
@@ -222,11 +182,11 @@ export function SellerOrders() {
       {loadError || error ? (
         <Notice className="mt-6">
           {loadError || error}{" "}
-          {orders ? null : (
-            <button className="link" onClick={reload} type="button">
+          {loadError ? (
+            <button className="link" onClick={() => void refresh()} type="button">
               Try again
             </button>
-          )}
+          ) : null}
         </Notice>
       ) : null}
       {success ? (
@@ -236,9 +196,9 @@ export function SellerOrders() {
       ) : null}
 
       {isLoading && !orders ? <Loading>Loading your orders...</Loading> : null}
-      {orders?.items.length ? (
+      {orders && shown.length ? (
         <ul aria-busy={isLoading} className="border-b border-line">
-          {orders.items.map((item) => (
+          {shown.map((item) => (
             <OrderRow
               couriers={orders.couriers}
               draft={drafts[item.id] ?? savedDraft(item, orders.couriers)}
@@ -252,7 +212,7 @@ export function SellerOrders() {
             />
           ))}
         </ul>
-      ) : orders && !isLoading ? (
+      ) : orders ? (
         <div className="mt-6">
           <Empty title={status ? "No orders like that" : "No orders yet"}>
             {status ? "Choose another group above." : "Orders show up here as soon as they’re paid."}

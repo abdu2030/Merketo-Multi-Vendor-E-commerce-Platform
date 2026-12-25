@@ -3,13 +3,13 @@
 import { useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { StaffReturn } from "@/components/orders/staff-return";
-import { needsAnswer, useSeller } from "@/components/sellers/seller-shell";
+import { useStallOrders } from "@/components/sellers/use-stall-orders";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
 import { RETURN_DAYS } from "@/lib/brand";
 import { formatMoney } from "@/lib/format";
 import { giveBackAsSeller } from "@/lib/refunds";
-import { answerReturn, SellerReturns as Returns } from "@/lib/returns";
+import { answerReturn, needsAnswer, SellerReturns as Returns } from "@/lib/returns";
 
 type Return = Returns["returns"][number];
 
@@ -21,7 +21,7 @@ const groups: { has: (one: Return) => boolean; title: string }[] = [
 
 export function SellerReturns() {
   const { accessToken } = useAuth();
-  const { error, isLoading, orders, refresh, returns } = useSeller();
+  const { error, isLoading, orders, refresh, returns } = useStallOrders();
   const [news, setNews] = useState<{ text: string; tone: "good" | "problem" } | null>(null);
 
   /** Shows how things are now, also when the buyer or an administrator was first. */

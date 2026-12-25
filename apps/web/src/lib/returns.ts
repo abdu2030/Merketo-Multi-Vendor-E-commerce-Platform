@@ -82,6 +82,9 @@ export function priceReturn(offer: Returnable, chosen: ReturnWish["items"], reas
 /** The buyer waits for an answer, for a parcel or for the money. */
 export const isOpen = ({ status }: OrderReturn) => status === "ASKED" || status === "ACCEPTED" || status === "SENT";
 
+/** The buyer waits for the stall: for an answer, or for the money. */
+export const needsAnswer = ({ status }: OrderReturn) => status === "ASKED" || status === "SENT";
+
 export const askForReturn = (access: OrderAccess, wish: ReturnWish) => changeOrder(access, "returns", wish);
 export const addReturnPhoto = (access: OrderAccess, file: string) => changeOrder<ReturnPhoto>(access, "returns/photos", { file });
 

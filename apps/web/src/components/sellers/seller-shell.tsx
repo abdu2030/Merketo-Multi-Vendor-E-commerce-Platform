@@ -1,62 +1,37 @@
 "use client";
 
-import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
-import { useAuth } from "@/components/auth/auth-provider";
+import { usePathname } from "next/navigation";
+import { createContext, ReactNode, useContext, useEffect, useRef } from "react";
+import { useOwnData } from "@/components/auth/use-own-data";
 import { WorkShell } from "@/components/work/work-shell";
 import { stallColor } from "@/components/ui/awning";
-import { messageFrom } from "@/lib/format";
 import { getSellerDashboard, SellerDashboardOverview } from "@/lib/seller-dashboard";
-import { getSellerReturns, OrderReturn, SellerReturns } from "@/lib/returns";
-import { getSellerOrders, SellerOrderItem, SellerOrdersResponse } from "@/lib/seller-orders";
 
 type SellerState = {
   error: string;
-  isLoading: boolean;
-  orders: SellerOrdersResponse | null;
   overview: SellerDashboardOverview | null;
   refresh: () => Promise<void>;
-  returns: SellerReturns | null;
 };
 
 const SellerContext = createContext<SellerState | null>(null);
 
-/** Loads the stall, its orders and its returns once, for the menu and every page inside it. */
+/** Loads the stall and counts what waits for its seller, for the menu and every page inside it. */
 export function SellerShell({ children }: { children: ReactNode }) {
-  const { accessToken } = useAuth();
-  const [overview, setOverview] = useState<SellerDashboardOverview | null>(null);
-  const [orders, setOrders] = useState<SellerOrdersResponse | null>(null);
-  const [returns, setReturns] = useState<SellerReturns | null>(null);
-  const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-
-  const refresh = useCallback(async () => {
-    if (!accessToken) {
-      return;
-    }
-
-    setIsLoading(true);
-    setError("");
-
-    try {
-      const [nextOverview, nextOrders, nextReturns] = await Promise.all([getSellerDashboard(accessToken), getSellerOrders(accessToken), getSellerReturns(accessToken)]);
-      setOverview(nextOverview);
-      setOrders(nextOrders);
-      setReturns(nextReturns);
-    } catch (caught) {
-      setError(messageFrom(caught, "We couldn’t load your stall. Please try again."));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [accessToken]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
+  const { data: overview, error, reload: refresh } = useOwnData(getSellerDashboard, "We couldn’t load your stall. Please try again.");
+  const pathname = usePathname();
+  const countedOn = useRef(pathname);
   const store = overview?.store;
 
+  useEffect(() => {
+    // The menu stays while the pages change, and each page shows what is new. The counts beside it can't stay behind.
+    if (countedOn.current !== pathname) {
+      countedOn.current = pathname;
+      void refresh();
+    }
+  }, [pathname, refresh]);
+
   return (
-    <SellerContext.Provider value={{ error, isLoading, orders, overview, refresh, returns }}>
+    <SellerContext.Provider value={{ error, overview, refresh }}>
       <WorkShell
         awning={store ? stallColor(store.slug) : "green"}
         label="Your stall"
@@ -87,11 +62,4 @@ export function useSeller() {
   }
 
   return seller;
-}
-
-/** The buyer waits for an answer, or for the money. */
-export const needsAnswer = ({ status }: OrderReturn) => status === "ASKED" || status === "SENT";
-
-export function needsSending(item: SellerOrderItem) {
-  return item.sellerFulfillmentStatus === "PAID" || item.sellerFulfillmentStatus === "PROCESSING";
 }
