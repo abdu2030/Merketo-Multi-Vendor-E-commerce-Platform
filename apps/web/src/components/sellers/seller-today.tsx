@@ -182,7 +182,7 @@ function OrderRow({ order: { city, isBeingPacked, items, orderNumber, placedAt, 
           {sendBy ? <DueDay className="font-semibold" sendBy={sendBy} /> : <p className="font-semibold">Paid {formatDate(placedAt)}</p>}
           {isBeingPacked ? <p className="text-muted">Being packed</p> : null}
         </div>
-        <Link className="btn btn-outline btn-small flex-none" href="/dashboard/seller/orders">
+        <Link className="btn btn-outline btn-small flex-none" href={`/dashboard/seller/orders#${items[0].id}`}>
           Send<span className="sr-only"> order {orderNumber}</span>
         </Link>
       </div>

@@ -118,6 +118,18 @@ export function SellerOrders() {
     };
   }, [accessToken, reloads, status]);
 
+  const isListed = Boolean(orders);
+
+  useEffect(() => {
+    // The page for today links to one order, which is only here once the list is.
+    const row = isListed ? document.getElementById(window.location.hash.slice(1)) : null;
+
+    if (row) {
+      row.tabIndex = -1;
+      row.focus();
+    }
+  }, [isListed]);
+
   function showNewest() {
     void refresh();
     reload();
@@ -340,7 +352,7 @@ function OrderRow({
   }
 
   return (
-    <li className="grid gap-x-8 gap-y-4 border-t border-line py-5 first:border-t-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,200px)_440px]">
+    <li className="grid gap-x-8 gap-y-4 border-t border-line py-5 first:border-t-0 focus:bg-linen focus:ring-[10px] focus:ring-linen xl:grid-cols-[minmax(0,1fr)_minmax(0,200px)_440px]" id={item.id}>
       <div className="flex min-w-0 gap-4">
         <Photo alt="" className="h-[72px] w-[72px] flex-none" src={item.productImage} />
         <div className="min-w-0">
