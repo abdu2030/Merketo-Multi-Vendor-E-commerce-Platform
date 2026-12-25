@@ -43,7 +43,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /seller/products` | `CreateSellerProductDto` | Explicit product, variant, audit, and inventory mappings; no photo addresses |
 | `PATCH /seller/products/:id` | `UpdateSellerProductDto` + `ParseCuidPipe` | Explicit product/variant mappings after ownership check; photos by id only, never by address; whether it goes back to review is decided here, not by the browser |
 | `PATCH /seller/products/:id/archive` | `ParseCuidPipe` route param | Explicit status update after ownership check |
-| `DELETE /seller/products/:id` | `ParseCuidPipe` route param | Same archive path; explicit status update |
+| `DELETE /seller/products/:id` | `ParseCuidPipe` route param | Deletes only what isn't on sale, in review or being paid for, and was never ordered |
 | `POST /seller/uploads/store/logo` | `UploadImageDto` | Explicit store logo URL update after store ownership check |
 | `POST /seller/uploads/store/banner` | `UploadImageDto` | Explicit store banner URL update after store ownership check |
 | `POST /seller/uploads/products/:productId/images` | `UploadImageDto` + `ParseCuidPipe` | Explicit product image create after product ownership check |

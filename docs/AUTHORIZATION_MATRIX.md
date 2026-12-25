@@ -79,7 +79,7 @@ Principles applied:
 | POST | `/seller/products` | Yes | SELLER | Store id derived from `user.id`; protected storeId not accepted | Created own product |
 | PATCH | `/seller/products/:id` | Yes | SELLER | Product owner check; sellers limited to editable statuses | Own product detail |
 | PATCH | `/seller/products/:id/archive` | Yes | SELLER | Product owner check | Own product detail |
-| DELETE | `/seller/products/:id` | Yes | SELLER | Product owner check | Own product deletion/archive result |
+| DELETE | `/seller/products/:id` | Yes | SELLER | Product owner check; 409 when on sale, in review, being paid for or ever ordered | Id of the deleted product |
 | POST | `/seller/uploads/store/logo` | Yes | SELLER | Store resolved by `user.id` | Own store media URL |
 | POST | `/seller/uploads/store/banner` | Yes | SELLER | Store resolved by `user.id` | Own store media URL |
 | POST | `/seller/uploads/products/:productId/images` | Yes | SELLER | Product owner check | Own product image URL |

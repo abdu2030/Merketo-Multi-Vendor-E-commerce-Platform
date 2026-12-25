@@ -135,7 +135,7 @@ Errors use:
 | POST | `/seller/products` | Seller | Create product |
 | PATCH | `/seller/products/:id` | Seller | Update product |
 | PATCH | `/seller/products/:id/archive` | Seller | Archive product |
-| DELETE | `/seller/products/:id` | Seller | Delete product |
+| DELETE | `/seller/products/:id` | Seller | Delete a product for good. 409 while it is on sale, waits for review or is being paid for, and once someone has bought it |
 
 ### Create product
 

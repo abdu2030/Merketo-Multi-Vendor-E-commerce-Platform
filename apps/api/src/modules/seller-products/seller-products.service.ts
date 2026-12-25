@@ -6,7 +6,7 @@ import {
   Logger,
   NotFoundException
 } from "@nestjs/common";
-import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
+import { Prisma, ProductStatus, SellerStatus, StockHoldStatus } from "@prisma/client";
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { lockProducts } from "../products/product-stock";
@@ -233,6 +233,48 @@ export class SellerProductsService {
     await this.deletePhotoFiles(product, removed);
 
     return formatSellerProduct(saved);
+  }
+
+  /** Takes a product away for good, with its photos. Something that was sold stays, because orders point at it. */
+  async deleteDraft(userId: string, productId: string) {
+    const product = await this.findOwnedProduct(userId, productId);
+
+    const images = await this.prisma.$transaction(async (tx) => {
+      // Unlike other changes, this one also has to wait for orders and carts that are about to point at it.
+      await tx.$queryRaw`SELECT id FROM products WHERE id = ${productId} FOR UPDATE`;
+      const { _count, images, status, storeId, title } = await tx.product.findUniqueOrThrow({
+        where: { id: productId },
+        select: { _count: { select: { orderItems: true } }, images: { select: { publicId: true, url: true } }, status: true, storeId: true, title: true }
+      });
+
+      if (isOutOfDraft(status)) {
+        throw new ConflictException("Take it off sale before you delete it.");
+      }
+
+      if (_count.orderItems) {
+        throw new ConflictException("Someone has bought this, so it can’t be deleted. You can archive it instead.");
+      }
+
+      const isBeingPaid = await tx.payment.count({
+        where: { holdStatus: StockHoldStatus.HELD, checkoutSnapshot: { path: ["items"], array_contains: [{ productId }] } }
+      });
+
+      if (isBeingPaid) {
+        throw new ConflictException("Someone is paying for this right now, so it can’t be deleted. You can archive it instead.");
+      }
+
+      await tx.cartItem.deleteMany({ where: { productId } });
+      await tx.product.delete({ where: { id: productId } });
+      await tx.auditLog.create({
+        data: { actorUserId: userId, action: "SELLER_PRODUCT_DELETED", entity: "Product", entityId: productId, metadata: { status, storeId, title } }
+      });
+
+      return images;
+    });
+
+    await this.deletePhotoFiles(product, images);
+
+    return { id: productId };
   }
 
   async archive(userId: string, productId: string) {
