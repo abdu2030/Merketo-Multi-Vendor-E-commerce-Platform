@@ -107,6 +107,12 @@ test("someone without an account gets a receipt from the link in their email", a
   await expect(page.getByText("Vera Visitor")).toBeVisible();
   await expect(page.locator('meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");
   await expectToFit(page);
+
+  // Whoever has the address of this page can open the order, and browsers print it on the paper.
+  await page.evaluate(() => window.addEventListener("beforeprint", () => { document.body.dataset.printed = window.location.pathname; }));
+  await page.pdf();
+  await expect(page.locator("body")).toHaveAttribute("data-printed", "/");
+  await expect(page).toHaveURL(new RegExp(`/orders/${linkKey}/receipt$`));
   await page.getByRole("link", { name: "Back to the order" }).click();
   await expect(page).toHaveURL(new RegExp(`/orders/${linkKey}$`));
 });

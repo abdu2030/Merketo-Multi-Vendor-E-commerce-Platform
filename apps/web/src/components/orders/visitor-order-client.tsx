@@ -4,6 +4,7 @@ import Link from "@/components/ui/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BuyerOrder } from "@/components/orders/buyer-order";
 import { Receipt } from "@/components/orders/receipt";
+import { useAddressOffPaper } from "@/components/orders/use-address-off-paper";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { Empty, Loading } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
@@ -11,6 +12,7 @@ import { BuyerOrderDetail, getOrder, orderWithLink } from "@/lib/orders";
 
 /** An order that was paid for without an account, opened from the link in its emails. */
 export function VisitorOrderClient({ isReceipt = false, linkKey }: { isReceipt?: boolean; linkKey: string }) {
+  useAddressOffPaper();
   const access = useMemo(() => orderWithLink(linkKey), [linkKey]);
   const [order, setOrder] = useState<BuyerOrderDetail | null>(null);
   const [problem, setProblem] = useState<"" | "unknown" | "unreachable">("");
