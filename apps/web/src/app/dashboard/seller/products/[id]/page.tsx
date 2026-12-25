@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { SellerProductManager } from "@/components/sellers/seller-product-manager";
+import { ProductEditor } from "@/components/sellers/product-editor";
 
 export const metadata: Metadata = { title: "Edit a product" };
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  return <SellerProductManager productId={(await params).id} />;
+  return <ProductEditor productId={(await params).id} />;
 }
