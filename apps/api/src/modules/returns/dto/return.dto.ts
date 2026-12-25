@@ -1,10 +1,8 @@
 import { ReturnReason, ReturnStatus } from "@prisma/client";
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsEnum, IsIn, IsInt, IsString, Matches, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsEnum, IsIn, IsInt, Matches, Min, ValidateNested } from "class-validator";
 import { IsCuid } from "../../../common/validation/cuid";
-import { IsOptionalText, IsOptionalTextWithoutLinks, IsText, WITHOUT_LINKS } from "../../../common/validation/is-text.decorator";
-
-const NO_LINKS = "Leave out web and email addresses, and put a space after each full stop.";
+import { IsOptionalText, IsOptionalTextWithoutLinks, IsText, NO_LINKS, WITHOUT_LINKS } from "../../../common/validation/is-text.decorator";
 
 export class ReturnItemDto {
   @IsCuid()
@@ -72,12 +70,4 @@ export class AnswerReturnDto {
   @IsText(5, 600, "Write 5 to 600 characters.")
   @Matches(WITHOUT_LINKS, { message: NO_LINKS })
   text!: string;
-}
-
-export class ReturnPhotoDto {
-  /** Only the photo itself. We never fetch an address that a buyer gives us. */
-  @IsString()
-  @MaxLength(8_000_000)
-  @Matches(/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i, { message: "Choose a PNG, JPG, WEBP or GIF photo." })
-  file!: string;
 }

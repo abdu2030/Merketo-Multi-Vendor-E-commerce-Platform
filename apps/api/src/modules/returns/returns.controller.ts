@@ -6,8 +6,9 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ParseCuidPipe } from "../../common/validation/cuid";
+import { PhotoDto } from "../../common/validation/photo.dto";
 import { OrdersService } from "../orders/orders.service";
-import { AnswerReturnDto, AskForHelpDto, AskForReturnDto, ReturnPhotoDto, SendBackDto } from "./dto/return.dto";
+import { AnswerReturnDto, AskForHelpDto, AskForReturnDto, SendBackDto } from "./dto/return.dto";
 import { ReturnsService } from "./returns.service";
 
 @Controller("orders/:orderId/returns")
@@ -19,7 +20,7 @@ export class BuyerReturnsController {
   ) {}
 
   @Post("photos")
-  addPhoto(@CurrentUser() { id: buyerId }: AuthenticatedUser, @Param("orderId", ParseCuidPipe) id: string, @Body() { file }: ReturnPhotoDto) {
+  addPhoto(@CurrentUser() { id: buyerId }: AuthenticatedUser, @Param("orderId", ParseCuidPipe) id: string, @Body() { file }: PhotoDto) {
     return this.returns.addPhoto({ id, buyerId }, file);
   }
 
@@ -74,7 +75,7 @@ export class VisitorReturnsController {
   ) {}
 
   @Post("photos")
-  addPhoto(@Param("linkKey") linkKey: string, @Body() { file }: ReturnPhotoDto) {
+  addPhoto(@Param("linkKey") linkKey: string, @Body() { file }: PhotoDto) {
     return this.returns.addPhoto({ linkKey }, file);
   }
 

@@ -4,7 +4,7 @@ import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { readCourier } from "../orders/couriers";
-import { buyerOf, contactSelect } from "../orders/order-buyer";
+import { buyerOf, contactSelect, Theirs } from "../orders/order-buyer";
 import { lockOrder } from "../orders/order-status";
 import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
@@ -13,9 +13,6 @@ import { describeReturn, whyWords } from "./describe-return";
 import { keepDelivery } from "./end-returns";
 import { AnswerReturnDto, AskForReturnDto, SendBackDto } from "./dto/return.dto";
 import { answersFor, canAskForHelp, isStallsFault, isWaiting, lastAddressOf, priceReturn, returnableAt, ReturnRecord, returnsSelect, whatIsMissing } from "./what-can-come-back";
-
-/** An order of someone with an account, or of whoever has the link from its emails. */
-export type Theirs = { id: string; buyerId: string } | { linkKey: string };
 
 const CHANGED = "This order has just changed. Look at it again before you decide.";
 const CHANGED_RETURN = "This return has just changed. Look at it again before you decide.";
