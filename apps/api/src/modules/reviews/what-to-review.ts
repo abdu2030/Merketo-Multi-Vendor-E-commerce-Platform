@@ -23,6 +23,8 @@ export const ownReviewSelect = { ...reviewSelect, buyerId: true, productId: true
 
 export const REVIEWS_ON_A_PAGE = 6;
 
+export const REVIEW_IS_GONE = "This review isn’t there any more.";
+
 /** Fewer people than this can't speak for everyone. */
 const FEWEST_TO_TRUST = 3;
 

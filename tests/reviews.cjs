@@ -9,6 +9,7 @@ const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { ReviewsService } = require("../apps/api/dist/modules/reviews/reviews.service");
+const { SellerReviewsService } = require("../apps/api/dist/modules/reviews/seller-reviews.service");
 const { BuyerReviewsService } = require("../apps/api/dist/modules/reviews/buyer-reviews.service");
 const { database } = require("./browser/fixture.cjs");
 
@@ -17,6 +18,7 @@ const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? datab
 const auditLogs = new AuditLogsService(prisma, { log: () => {} });
 const orders = new OrdersService(prisma);
 const news = [];
+const emails = [];
 const deleted = [];
 const cloudinary = {
   uploadImage: async (file, folder) => ({ url: "https://photos.example.test/" + randomUUID() + ".jpg", publicId: folder + "/" + randomUUID() }),
@@ -24,6 +26,7 @@ const cloudinary = {
 };
 const reviews = new BuyerReviewsService(prisma, auditLogs, cloudinary, { create: async (one) => void news.push(one) });
 const shop = new ReviewsService(prisma);
+const replies = new SellerReviewsService(prisma, auditLogs, { enqueue: async (id, job) => void emails.push({ id, ...job }) });
 const words = "It pours well and never drips.";
 
 let categoryId;
@@ -35,7 +38,7 @@ before(async () => {
 });
 
 beforeEach(() => {
-  news.length = deleted.length = 0;
+  news.length = emails.length = deleted.length = 0;
 });
 
 after(() => Promise.all([db.$disconnect(), prisma.$disconnect()]));
@@ -57,7 +60,7 @@ test("a buyer reviews what they got, with photos and how the size fits", async (
   });
   assert.deepEqual(await starsOf(shoe), [4, 1]);
   assert.deepEqual((await db.auditLog.findMany({ where: { entityId: review.id } })).map(({ action, actorUserId }) => [action, actorUserId]), [["BUYER_REVIEW_CREATED", buyer.id]]);
-  assert.deepEqual(news.map(({ message, title, userId }) => [userId, title, message]), [[stall.sellerId, "Sara K. reviewed Shoe", "They gave it 4 of 5 stars."]]);
+  assert.deepEqual(news.map(({ message, title, userId }) => [userId, title, message]), [[stall.sellerId, "Sara K. reviewed Shoe", "They gave it 4 of 5 stars. You can reply under Reviews."]]);
 });
 
 test("someone who bought without an account does the same, once for their email address", async () => {
@@ -226,6 +229,54 @@ test("everyone sees the newest reviews first, six at a time, and none that we to
   assert.deepEqual([await names(), await names(2)], ["GFEDCB", "A"]);
   await db.product.update({ where: { id: shoe.id }, data: { status: "ARCHIVED" } });
   await assert.rejects(shop.listForProduct(shoe.id), { status: 404 });
+});
+
+test("a stall replies once, can change it, and the buyer hears about the first time", async () => {
+  const other = await createStall();
+  const pot = await createProduct({ storeId: other.id, title: "Pot" });
+  const account = await createOrder(await createBuyer("Sara Kebede"), [pot]);
+  const visitor = await createOrder({ contactName: "Vera", contactEmail: "vera@example.invalid" }, [pot]);
+  await write(account.theirs, account.items[0]);
+  await write(visitor.theirs, visitor.items[0], { rating: 2 });
+  const { items: [newest, oldest], unanswered } = await replies.list(other.sellerId, {});
+  assert.deepEqual([newest.name, newest.product, oldest.name, unanswered], ["Vera", { title: "Pot" }, "Sara K.", 2]);
+
+  await replies.reply(other.sellerId, newest.id, "We are sorry to hear that.");
+  await replies.reply(other.sellerId, newest.id, "We are sorry, and sent you a new one.");
+  await replies.reply(other.sellerId, oldest.id, "Thank you!");
+
+  const [review] = (await see(visitor.theirs)).reviews;
+  assert.equal(review.reply.text, "We are sorry, and sent you a new one.");
+  assert.deepEqual((await shop.listForProduct(pot.id)).items.map(({ reply }) => reply.text), [review.reply.text, "Thank you!"]);
+  assert.deepEqual(emails.map(({ linkKey, news, orderId, recipientName, storeName, text }) => [news, recipientName, orderId, linkKey, storeName, text]), [
+    ["REPLIED", "Vera", visitor.id, visitor.linkKey, "Stall", "We are sorry to hear that."],
+    ["REPLIED", "Sara Kebede", account.id, undefined, "Stall", "Thank you!"]
+  ]);
+
+  await replies.removeReply(other.sellerId, newest.id);
+  const waiting = await replies.list(other.sellerId, { show: "unanswered" });
+  assert.deepEqual([waiting.items.map(({ id }) => id), waiting.unanswered], [[newest.id], 1]);
+  // The queue sends each email once, whatever happens to the reply.
+  await replies.reply(other.sellerId, newest.id, "Did the new one arrive?");
+  assert.equal(new Set(emails.map(({ id }) => id)).size, 2);
+});
+
+test("a stall can't answer for another, for itself while it's closed, or to what we took down", async () => {
+  const pot = await createProduct();
+  const { items: [item], theirs } = await createOrder(await createBuyer(), [pot]);
+  await write(theirs, item);
+  const { id } = await db.review.findFirst({ where: { productId: pot.id } });
+  const refuses = async (userId) => {
+    await assert.rejects(replies.reply(userId, id, "Thank you!"), { status: 404 });
+    await assert.rejects(replies.removeReply(userId, id), { status: 404 });
+    assert.equal((await replies.list(userId, {})).items.some((review) => review.id === id), false);
+  };
+  await refuses((await createStall()).sellerId);
+  await db.store.update({ where: { id: stall.id }, data: { status: "SUSPENDED" } });
+  await refuses(stall.sellerId).finally(() => db.store.update({ where: { id: stall.id }, data: { status: "APPROVED" } }));
+  await db.review.update({ where: { id }, data: { status: "REJECTED" } });
+  await refuses(stall.sellerId);
+  assert.equal(emails.length, 0);
 });
 
 const see = (theirs) => ("buyerId" in theirs ? orders.getBuyerOrder(theirs.buyerId, theirs.id) : orders.getVisitorOrder(theirs.linkKey));

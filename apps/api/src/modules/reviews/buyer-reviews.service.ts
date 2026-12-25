@@ -79,7 +79,7 @@ export class BuyerReviewsService {
       userId: item.store.sellerProfile.userId,
       type: NotificationType.ORDER,
       title: `${publicName(item.order.buyer?.fullName ?? item.order.contactName ?? "")} reviewed ${item.productTitle}`,
-      message: `They gave it ${rating} of 5 stars.`,
+      message: `They gave it ${rating} of 5 stars. You can reply under Reviews.`,
       // Once, or someone who deletes and writes it again could fill the stall's inbox.
       idempotencyKey: `review-created-${itemId}`
     });

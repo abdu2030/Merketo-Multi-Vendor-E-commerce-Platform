@@ -1,9 +1,14 @@
 import { ValidationPipe } from "@nestjs/common";
 import { GUARDS_METADATA } from "@nestjs/common/constants";
+import { Role } from "@prisma/client";
+import { ROLES_KEY } from "../../common/decorators/roles.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
+import { RolesGuard } from "../../common/guards/roles.guard";
 import { createValidationException } from "../../common/validation/validation-errors";
 import { BuyerReviewsController } from "./buyer-reviews.controller";
+import { ReplyDto } from "./dto/seller-reviews.dto";
 import { ReviewPhotoDto, WriteReviewDto } from "./dto/write-review.dto";
+import { SellerReviewsController } from "./seller-reviews.controller";
 import { commonFit, describeReview, hasSize, publicName } from "./what-to-review";
 
 const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, exceptionFactory: createValidationException });
@@ -65,7 +70,14 @@ describe("what someone can send", () => {
     expect(await problemsWith(ReviewPhotoDto, { itemId: "cexampleitem1", file: "https://example.com/photo.jpg" })).toEqual(["file"]);
   });
 
-  it("asks people with an account to sign in", () => {
+  it("takes a reply without links", async () => {
+    expect(await problemsWith(ReplyDto, { text: "Thank you!" })).toEqual([]);
+    expect(await Promise.all(["Hi", "a".repeat(601), "Order at fern.example.com"].map((text) => problemsWith(ReplyDto, { text })))).toEqual([["text"], ["text"], ["text"]]);
+  });
+
+  it("asks people with an account to sign in, and only lets sellers reply", () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, BuyerReviewsController)).toEqual([JwtAuthGuard]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, SellerReviewsController)).toEqual([JwtAuthGuard, RolesGuard]);
+    expect(Reflect.getMetadata(ROLES_KEY, SellerReviewsController)).toEqual([Role.SELLER]);
   });
 });
