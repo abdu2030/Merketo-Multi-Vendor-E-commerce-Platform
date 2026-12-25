@@ -13,7 +13,6 @@ import {
   ValidateNested
 } from "class-validator";
 import { IsCuid } from "../../../common/validation/cuid";
-import { ProductImageInputDto } from "./product-image-input.dto";
 import { ProductVariantInputDto } from "./product-variant-input.dto";
 
 export class UpdateSellerProductDto {
@@ -62,13 +61,6 @@ export class UpdateSellerProductDto {
   @ArrayMaxSize(12)
   @IsString({ each: true })
   tags?: string[];
-
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(12)
-  @ValidateNested({ each: true })
-  @Type(() => ProductImageInputDto)
-  images?: ProductImageInputDto[];
 
   /** What a buyer chooses, such as a colour and a size. Send an empty list, with no variants, to remove them. */
   @IsOptional()

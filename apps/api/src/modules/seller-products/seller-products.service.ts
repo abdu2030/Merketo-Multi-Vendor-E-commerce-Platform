@@ -7,8 +7,8 @@ import {
 } from "@nestjs/common";
 import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { lockProducts } from "../products/product-stock";
 import { CreateSellerProductDto } from "./dto/create-seller-product.dto";
-import { ProductImageInputDto } from "./dto/product-image-input.dto";
 import { UpdateSellerProductDto } from "./dto/update-seller-product.dto";
 import { optionKey, readOptions, SellerOptions } from "./option-input";
 
@@ -53,7 +53,6 @@ export class SellerProductsService {
     ]);
     const title = dto.title.trim();
     const slug = await this.createUniqueProductSlug(dto.slug?.trim() || title);
-    const images = normalizeImages(dto.images);
     const options = readOptions(dto);
     const stockQuantity = options?.variants.length ? 0 : dto.stockQuantity;
     const status = dto.status ?? ProductStatus.DRAFT;
@@ -75,8 +74,7 @@ export class SellerProductsService {
           stockQuantity,
           optionNames: options?.optionNames,
           status,
-          tags: normalizeTags(dto.tags),
-          ...(images.length ? { images: { create: images } } : {})
+          tags: normalizeTags(dto.tags)
         },
         select: productDetailSelect
       });
@@ -118,7 +116,7 @@ export class SellerProductsService {
   }
 
   async update(userId: string, productId: string, dto: UpdateSellerProductDto) {
-    const existingProduct = await this.findOwnedProduct(userId, productId);
+    await this.findOwnedProduct(userId, productId);
 
     if (dto.categoryId) {
       await this.findActiveCategory(dto.categoryId);
@@ -129,104 +127,46 @@ export class SellerProductsService {
     }
 
     const options = readOptions(dto);
-    const hasOptions = options ? options.variants.length > 0 : existingProduct.optionNames.length > 0;
+    const slug = dto.slug === undefined ? undefined : await this.createUniqueProductSlug(dto.slug.trim(), productId);
 
-    if (hasOptions && !options && (typeof dto.priceCents !== "undefined" || typeof dto.stockQuantity !== "undefined")) {
-      throw new BadRequestException("This product comes in options. Set the price and stock of each choice.");
-    }
+    const saved = await this.prisma.$transaction(async (tx) => {
+      await lockProducts(tx, [productId]);
+      // An administrator or a buyer may have changed it a moment ago, so read it again now that nobody else can.
+      const before = await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productDetailSelect });
+      const hasOptions = (options ? options.optionNames : before.optionNames).length > 0;
 
-    if (hasOptions && options) {
-      dto = { ...dto, priceCents: options.priceCents, stockQuantity: undefined };
-    }
-
-    const productChanges = buildProductChanges(existingProduct, dto);
-    const data: {
-      categoryId?: string;
-      title?: string;
-      slug?: string;
-      description?: string;
-      priceCents?: number;
-      currency?: string;
-      stockQuantity?: number;
-      optionNames?: string[];
-      status?: ProductStatus;
-      tags?: string[];
-    } = { optionNames: options?.optionNames };
-
-    if (typeof dto.categoryId !== "undefined") {
-      data.categoryId = dto.categoryId;
-    }
-
-    if (typeof dto.title !== "undefined") {
-      data.title = dto.title.trim();
-    }
-
-    if (typeof dto.slug !== "undefined") {
-      data.slug = await this.createUniqueProductSlug(dto.slug.trim(), productId);
-    }
-
-    if (typeof dto.description !== "undefined") {
-      data.description = dto.description.trim();
-    }
-
-    if (typeof dto.priceCents !== "undefined") {
-      data.priceCents = dto.priceCents;
-    }
-
-    if (typeof dto.currency !== "undefined") {
-      data.currency = normalizeCurrency(dto.currency);
-    }
-
-    if (typeof dto.stockQuantity !== "undefined") {
-      data.stockQuantity = dto.stockQuantity;
-    }
-
-    if (typeof dto.status !== "undefined") {
-      data.status = dto.status;
-    }
-
-    if (typeof dto.tags !== "undefined") {
-      data.tags = normalizeTags(dto.tags);
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      await tx.product.update({
-        where: { id: productId },
-        data
-      });
-
-      if (typeof dto.images !== "undefined") {
-        const images = normalizeImages(dto.images);
-
-        await tx.productImage.deleteMany({ where: { productId } });
-
-        if (images.length) {
-          await tx.productImage.createMany({
-            data: images.map((image) => ({
-              ...image,
-              productId
-            }))
-          });
-        }
+      if (hasOptions && !options && (dto.priceCents !== undefined || dto.stockQuantity !== undefined)) {
+        throw new BadRequestException("This product comes in options. Set the price and stock of each choice.");
       }
+
+      const stockQuantity = hasOptions ? undefined : dto.stockQuantity;
+
+      const data = {
+        categoryId: dto.categoryId,
+        title: dto.title?.trim(),
+        slug,
+        description: dto.description?.trim(),
+        priceCents: options?.priceCents ?? dto.priceCents,
+        currency: dto.currency === undefined ? undefined : normalizeCurrency(dto.currency),
+        stockQuantity,
+        optionNames: options?.optionNames,
+        status: dto.status,
+        tags: dto.tags === undefined ? undefined : normalizeTags(dto.tags)
+      };
+
+      await tx.product.update({ where: { id: productId }, data: { ...data, updatedAt: new Date() } });
 
       if (options) {
         await saveVariants(tx, productId, options, userId);
       }
 
-      if (
-        typeof dto.stockQuantity !== "undefined" &&
-        dto.stockQuantity !== existingProduct.stockQuantity
-      ) {
+      if (stockQuantity !== undefined && stockQuantity !== before.stockQuantity) {
         await tx.inventoryLog.create({
-          data: {
-            productId,
-            change: dto.stockQuantity - existingProduct.stockQuantity,
-            reason: "Seller product stock update",
-            actorUserId: userId
-          }
+          data: { productId, change: stockQuantity - before.stockQuantity, reason: "Seller product stock update", actorUserId: userId }
         });
       }
+
+      const saved = await tx.product.findUniqueOrThrow({ where: { id: productId }, select: productDetailSelect });
 
       await tx.auditLog.create({
         data: {
@@ -234,17 +174,14 @@ export class SellerProductsService {
           action: "SELLER_PRODUCT_UPDATED",
           entity: "Product",
           entityId: productId,
-          metadata: {
-            changes: productChanges
-          }
+          metadata: { changes: listChanges(before, saved) }
         }
       });
 
-      return tx.product.findUniqueOrThrow({
-        where: { id: productId },
-        select: productDetailSelect
-      });
-    }).then(formatSellerProduct);
+      return saved;
+    });
+
+    return formatSellerProduct(saved);
   }
 
   async archive(userId: string, productId: string) {
@@ -501,7 +438,9 @@ const productDetailSelect = {
   }
 } as const;
 
-function formatSellerProduct(product: Prisma.ProductGetPayload<{ select: typeof productDetailSelect }>) {
+type SavedProduct = Prisma.ProductGetPayload<{ select: typeof productDetailSelect }>;
+
+function formatSellerProduct(product: SavedProduct) {
   return {
     ...product,
     variants: product.variants.map(({ priceDeltaCents, ...variant }) => ({
@@ -511,66 +450,12 @@ function formatSellerProduct(product: Prisma.ProductGetPayload<{ select: typeof 
   };
 }
 
-type ProductChangeValue = string | number | string[] | ProductStatus | null | undefined;
-type ProductChangeSet = Record<
-  string,
-  { from: ProductChangeValue; to: ProductChangeValue }
->;
+const recordedFields = ["categoryId", "title", "slug", "description", "priceCents", "currency", "stockQuantity", "optionNames", "status", "tags"] as const;
 
-function buildProductChanges(
-  product: typeof productDetailSelect extends infer _T ? {
-    categoryId: string;
-    title: string;
-    slug: string;
-    description: string;
-    priceCents: number;
-    currency: string;
-    stockQuantity: number;
-    optionNames: string[];
-    status: ProductStatus;
-    tags: string[];
-  } : never,
-  dto: UpdateSellerProductDto
-) {
-  const changes: ProductChangeSet = {};
-  const nextValues = {
-    categoryId: dto.categoryId,
-    title: dto.title?.trim(),
-    slug: dto.slug?.trim(),
-    description: dto.description?.trim(),
-    priceCents: dto.priceCents,
-    currency: typeof dto.currency === "undefined" ? undefined : normalizeCurrency(dto.currency),
-    stockQuantity: dto.stockQuantity,
-    optionNames: dto.optionNames,
-    status: dto.status,
-    tags: typeof dto.tags === "undefined" ? undefined : normalizeTags(dto.tags)
-  };
-
-  for (const [field, value] of Object.entries(nextValues)) {
-    if (typeof value === "undefined") {
-      continue;
-    }
-
-    const previous = product[field as keyof typeof nextValues] as ProductChangeValue;
-    const changed = Array.isArray(previous) || Array.isArray(value)
-      ? JSON.stringify(previous) !== JSON.stringify(value)
-      : previous !== value;
-
-    if (changed) {
-      changes[field] = { from: previous, to: value };
-    }
-  }
-
-  return changes;
-}
-
-function normalizeImages(images?: ProductImageInputDto[]) {
-  return (images ?? []).map((image, index) => ({
-    url: image.url.trim(),
-    publicId: image.publicId?.trim() || null,
-    altText: image.altText?.trim() || null,
-    sortOrder: image.sortOrder ?? index
-  }));
+function listChanges(before: SavedProduct, saved: SavedProduct) {
+  return Object.fromEntries(
+    recordedFields.filter((field) => String(before[field]) !== String(saved[field])).map((field) => [field, { from: before[field], to: saved[field] }])
+  );
 }
 
 function normalizeTags(tags?: string[]) {
