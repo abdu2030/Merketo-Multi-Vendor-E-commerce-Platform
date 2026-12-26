@@ -8,7 +8,6 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ListSellerOrdersQueryDto } from "./dto/list-seller-orders-query.dto";
 import { UpdateParcelDto } from "./dto/update-parcel.dto";
-import { UpdateSellerOrderFulfillmentDto } from "./dto/update-seller-order-fulfillment.dto";
 import { SellerOrdersService } from "./seller-orders.service";
 
 @Controller("seller/orders")
@@ -25,15 +24,6 @@ export class SellerOrdersController {
   @Get(":itemId")
   getOne(@CurrentUser() user: AuthenticatedUser, @Param("itemId", ParseCuidPipe) itemId: string) {
     return this.sellerOrdersService.getOne(user.id, itemId);
-  }
-
-  @Patch(":itemId/fulfillment")
-  updateFulfillment(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("itemId", ParseCuidPipe) itemId: string,
-    @Body() dto: UpdateSellerOrderFulfillmentDto
-  ) {
-    return this.sellerOrdersService.updateFulfillment(user.id, itemId, dto);
   }
 
   @Patch(":orderId/parcel")
