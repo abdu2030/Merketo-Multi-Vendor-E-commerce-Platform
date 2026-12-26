@@ -15,11 +15,12 @@ import Link from "@/components/ui/link";
 import { Loading, Notice } from "@/components/ui/states";
 import { StatusText } from "@/components/ui/status";
 import { Category, getCategories } from "@/lib/categories";
-import { messageFrom } from "@/lib/format";
+import { formatDays, formatMoney, messageFrom } from "@/lib/format";
 import { findProblems, isDraft, listMissing, type ProductForm } from "@/lib/product-form";
 import { afterSaving, deleteProductDraft, getSellerProduct, type ProductStatus, type SellerProductDetail } from "@/lib/seller-products";
 
 const PRODUCTS = "/dashboard/seller/products";
+const SALE_PRICES = "/dashboard/seller/sale-prices";
 
 /** What a save has done, from how the product was before. */
 function tellSaved(before: ProductStatus, now: ProductStatus) {
@@ -64,7 +65,7 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
   const [dialog, setDialog] = useState<"delete" | "preview" | null>(null);
   const [message, setMessage] = useState("");
   const photoUrls = useRef<string[]>([]);
-  const { status } = saved;
+  const { sale, status } = saved;
   const savesItself = isDraft(status);
   const problems: Record<string, string> = findProblems(form);
   const missing = listMissing(form);
@@ -150,7 +151,7 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
               problem={problems.price}
               problemId="price-problem"
             >
-              <input {...field("price")} inputMode="decimal" placeholder="19.99" />
+              <input {...field("price")} disabled={Boolean(sale)} inputMode="decimal" placeholder="19.99" />
             </Field>
             {form.options.options.length ? null : (
               <Field label="How many you have" problem={problems.stock} problemId="stock-problem">
@@ -163,6 +164,15 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
               value={form.categoryId}
             />
           </div>
+          {sale ? (
+            <Notice tone="note">
+              {sale.isOn ? "Shoppers pay" : "Its sale price is"} {formatMoney(sale.priceCents, saved.currency)}
+              {sale.isOn ? ` until ${formatDays(sale.endsOn, sale.endsOn)}` : `, ${formatDays(sale.startsOn, sale.endsOn)}`}. The usual price can’t change before the sale ends.{" "}
+              <Link className="link" href={SALE_PRICES}>
+                Change or end the sale
+              </Link>
+            </Notice>
+          ) : null}
           <OptionEditor form={form.options} onChange={(options) => change({ options })} photos={form.photos} usualPrice={form.price} />
           <Field hint="Separate them with commas. Shoppers can search for these." label="Search words (optional)" problem={problems.tags} problemId="tags-problem">
             <input {...field("tags")} placeholder="mug, ceramic, gift" />
@@ -178,9 +188,16 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
               </button>
             )}
             {status === "APPROVED" ? (
-              <Link className="link py-2" href={`/products/${saved.slug}`}>
-                See it in the shop
-              </Link>
+              <>
+                {sale ? null : (
+                  <Link className="link py-2" href={`${SALE_PRICES}?product=${product.id}`}>
+                    Set a sale price
+                  </Link>
+                )}
+                <Link className="link py-2" href={`/products/${saved.slug}`}>
+                  See it in the shop
+                </Link>
+              </>
             ) : null}
           </p>
         </div>

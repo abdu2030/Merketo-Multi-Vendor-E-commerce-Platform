@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useOwnData } from "@/components/auth/use-own-data";
+import { Price } from "@/components/products/price";
 import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { StatusText } from "@/components/ui/status";
-import { formatMoney, messageFrom } from "@/lib/format";
+import { messageFrom } from "@/lib/format";
 import { archiveSellerProduct, getSellerProducts, SellerProduct } from "@/lib/seller-products";
 
 const PRODUCTS = "/dashboard/seller/products";
@@ -95,7 +96,7 @@ export function SellerProducts() {
 }
 
 function ProductRow({ onArchive, product }: { onArchive: () => void; product: SellerProduct }) {
-  const { category, currency, id, images, priceCents, status, stockQuantity, title } = product;
+  const { category, currency, id, images, priceCents, sale, status, stockQuantity, title } = product;
 
   return (
     <li className="grid grid-cols-[60px_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-t border-line py-3.5 md:grid-cols-[60px_minmax(0,1fr)_130px_100px_90px_130px]">
@@ -109,7 +110,13 @@ function ProductRow({ onArchive, product }: { onArchive: () => void; product: Se
         <span className={stockQuantity ? "" : status === "DRAFT" ? "text-muted" : "font-semibold text-tomato"}>
           {stockQuantity ? `${stockQuantity} left` : status === "DRAFT" ? "None yet" : "Sold out"}
         </span>
-        <span className="font-semibold">{priceCents ? formatMoney(priceCents, currency) : "No price"}</span>
+        <span className="flex flex-wrap items-baseline gap-x-2">
+          {priceCents ? (
+            <Price currency={currency} oldPriceCents={sale?.isOn ? priceCents : null} priceCents={sale?.isOn ? sale.priceCents : priceCents} />
+          ) : (
+            <span className="font-semibold">No price</span>
+          )}
+        </span>
         <span className="flex gap-4 md:justify-end">
           <Link aria-label={`Edit ${title}`} className="link py-2 text-sm" href={`${PRODUCTS}/${id}`}>
             Edit
