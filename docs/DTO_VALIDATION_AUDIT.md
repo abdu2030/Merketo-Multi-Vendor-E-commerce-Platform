@@ -36,6 +36,11 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /reviews/:reviewId/reports` | `ReportReviewDto` + `ParseCuidPipe` | One of five reasons, and a note that only administrators read |
 | `POST /seller/reviews/:reviewId/reply` | `ReplyDto` + `ParseCuidPipe` | A text without links |
 | `POST /admin/reviews/:reviewId/decision` | `DecideReviewDto` + `ParseCuidPipe` | One of four decisions; a reason is needed when words go away |
+| `POST /chats/orders/:orderId`, and the same for visitors | `WriteToStallDto` | A text without links, and a stall that has to be in the order |
+| `POST /chats/products/:productId`, `/chats/:chatId/messages`, `/seller/chats/orders/:orderId`, and the same for visitors and stalls | `WriteDto` + `ParseCuidPipe` | A text without links; who writes and the time come from the server |
+| `POST /chats/:chatId/read`, and the same for visitors and stalls | `MarkReadDto` | A message that has to be in the same conversation |
+| `POST /chats/:chatId/reports`, and the same for visitors and stalls | `ReportChatDto` | One of four reasons, and a note that only administrators read |
+| `POST /admin/chats/:chatId/decision` | `DecideChatDto` + `ParseCuidPipe` | One of three decisions; a reason is needed to close one |
 | `POST /seller-applications` | `CreateSellerApplicationDto` | Explicit application fields with `userId` from token |
 | `PATCH /seller/store/settings` | `UpdateStoreSettingsDto` | Explicit seller profile/store update maps; the awning is one of five known colours |
 | `PUT /seller/store/pause` | `PauseStallDto` | Only a day, from tomorrow and at most a year ahead; store id from the token |

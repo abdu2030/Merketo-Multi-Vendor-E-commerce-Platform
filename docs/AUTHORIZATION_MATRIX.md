@@ -62,6 +62,10 @@ Principles applied:
 | DELETE | `/orders/:orderId/reviews/:reviewId` | Yes | Any authenticated user | `Review.id + buyerId`; 404 if not owned; 409 after an administrator took it down | Own order detail |
 | POST, DELETE | `/visitor-orders/:linkKey/reviews`, and the two others | No | Whoever has the link | The same key and the same rules; only reviews from that order can be deleted | One order; processor ref omitted |
 | POST | `/reviews/:reviewId/reports` | No | Public | Only reviews that everyone can see; once for each account until an administrator decides, and at most 20 | None |
+| GET | `/chats`, `/chats/unread-count`, `/chats/:chatId` | Yes | Any authenticated user | `Chat.id + buyerId`; 404 if not owned | What the person and the stall wrote |
+| POST | `/chats/products/:productId`, `/chats/orders/:orderId` | Yes | Any authenticated user | A product in the shop, or `Order.id + buyerId` with a stall that is in it; never their own stall | The message |
+| POST | `/chats/:chatId/messages`, `/chats/:chatId/read`, `/chats/:chatId/reports` | Yes | Any authenticated user | `Chat.id + buyerId`; 404 if not owned; 409 after an administrator closed it | The message, or none |
+| GET, POST | `/visitor-orders/:linkKey/chats`, and the others | No | Whoever has the link | The key of one order; only conversations about that order | What the buyer and the stall wrote |
 | POST | `/seller-applications` | Yes | Any authenticated user | Application created for `user.id` | Own application data |
 | GET | `/seller-applications/me` | Yes | Any authenticated user | Application lookup by `user.id` | Own seller application |
 | GET | `/seller/dashboard` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own store metrics only |
@@ -96,6 +100,7 @@ Principles applied:
 | GET | `/seller/returns` | Yes | SELLER | Approved store resolved by `user.id`; only its own returns | Own returns |
 | GET | `/seller/reviews` | Yes | SELLER | Approved store resolved by `user.id`; only reviews of its own products that everyone can see | Public review data |
 | POST, DELETE | `/seller/reviews/:reviewId/reply` | Yes | SELLER | `Review.id` + own approved store; 404 if not owned | None |
+| GET, POST | `/seller/chats`, and the others | Yes | SELLER | `Chat.id` + own open store by `user.id`; 404 if not owned; starts only about an order with its own products | What buyers wrote to the stall, with a first name and one letter |
 | POST | `/seller/returns/:returnId/answer` | Yes | SELLER | `OrderReturn.id + storeId`; 404 if not owned; not after an administrator has said no | None |
 | POST | `/seller/orders/:orderId/refunds` | Yes | SELLER | Approved store resolved by `user.id`; only its own items and delivery; 404 if it has none in the order | None |
 | GET | `/notifications` | Yes | Any authenticated user | `Notification.userId = user.id` | Own notifications |
@@ -110,6 +115,8 @@ Principles applied:
 | PATCH | `/admin/orders/:id/status` | Yes | ADMIN | Admin role gate; actor from `user.id` | Admin order detail |
 | GET | `/admin/reviews` | Yes | ADMIN | Admin role gate | Reported reviews with their order id; never who reported them |
 | POST | `/admin/reviews/:reviewId/decision` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
+| GET | `/admin/chats`, `/admin/chats/:chatId` | Yes | ADMIN | Admin role gate; messages only of a conversation that was reported or closed, 404 otherwise; reading is logged | The reports, and the messages of that one |
+| POST | `/admin/chats/:chatId/decision` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/returns/:returnId/answer` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | Yes | ADMIN | Admin role gate; `Refund.id + orderId`; only when it didn't get through | None |

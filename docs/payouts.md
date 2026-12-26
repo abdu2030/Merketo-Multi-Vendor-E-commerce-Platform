@@ -16,7 +16,7 @@ The marketplace keeps 10% of what a thing sold for (`fee.ts`), and nothing of wh
 
 ## When a stall gets its money
 
-An order is ready 7 days after all of it reached the buyer. The stall itself says when that was, so a day before the first promised one doesn't count. When nobody says that it arrived, the last promised day counts. It waits as long as something in it still has to be sent, or a return isn't settled.
+An order is ready 7 days after all of it reached the buyer. The stall itself says when that was, so a day before the first promised one doesn't count. When nobody says that it arrived, the last promised day counts, so a buyer whose parcel never came should [write to the stall](messages.md) before those 7 days are over. It waits as long as something in it still has to be sent, or a return isn't settled.
 
 Every Friday (UTC) the API makes one payout for each stall with everything that is ready. It checks every hour, and there can only be one payout for a stall on a day, so running twice changes nothing. A stall gets none when:
 
