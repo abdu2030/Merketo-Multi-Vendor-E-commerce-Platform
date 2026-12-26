@@ -59,7 +59,7 @@ test("the order that has to leave first is on top, with only what this stall sti
     { productTitle: "Bowl", optionLabel: null, productImage: null, quantity: 1 }
   ]);
   // Where someone lives, their name and their email address aren't needed here.
-  assert.deepEqual(Object.keys(orders[0]).sort(), ["city", "isBeingPacked", "items", "orderNumber", "placedAt", "sendBy"]);
+  assert.deepEqual(Object.keys(orders[0]).sort(), ["city", "id", "isBeingPacked", "items", "orderNumber", "placedAt", "sendBy"]);
 });
 
 test("a stall with very many orders gets the most urgent ones, and hears how many there are", async () => {

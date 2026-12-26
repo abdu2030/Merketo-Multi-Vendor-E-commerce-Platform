@@ -55,6 +55,7 @@ export class SellerTodayService {
       where: { items: { some: unsent } },
       orderBy: [{ placedAt: "asc" }, { id: "asc" }],
       select: {
+        id: true,
         orderNumber: true,
         placedAt: true,
         shippingAddress: true,
