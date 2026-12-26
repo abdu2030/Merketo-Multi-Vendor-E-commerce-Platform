@@ -114,6 +114,23 @@ export function reportChat(access: ChatAccess, id: string, report: { note?: stri
   return post<void>(access, `/${id}/reports`, report);
 }
 
+/** A conversation for an administrator, with the reports that nobody decided about yet. */
+export type ReportedChat = ChatTopic & { reports: { createdAt: string; note: string | null; reason: ChatReportReason; side: ChatSide }[] };
+
+export type ChatDecision = "KEEP" | "CLOSE" | "OPEN";
+
+export function getReportedChats(token: string | null, page: number, showsClosed: boolean) {
+  return apiRequest<{ items: ReportedChat[]; hasMore: boolean }>(`/admin/chats?page=${page}${showsClosed ? "&show=closed" : ""}`, { token });
+}
+
+export function readReportedChat(token: string, id: string, before?: string) {
+  return apiRequest<ReportedChat & ChatMessages>(`/admin/chats/${id}${before ? `?before=${before}` : ""}`, { token });
+}
+
+export function decideChat(token: string, id: string, decision: ChatDecision, reason?: string) {
+  return apiRequest<void>(`/admin/chats/${id}/decision`, { method: "POST", token, body: JSON.stringify({ decision, reason }) });
+}
+
 function post<Answer>({ path, token }: ChatAccess, where: string, body: object) {
   return apiRequest<Answer>(`${path}${where}`, { method: "POST", token, body: JSON.stringify(body) });
 }

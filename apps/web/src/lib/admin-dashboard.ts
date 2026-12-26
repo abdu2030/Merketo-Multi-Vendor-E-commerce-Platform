@@ -55,6 +55,7 @@ export type AdminDashboardStats = {
   waitingReturns: number;
   /** Reviews that someone reported, and nobody decided about yet. */
   reportedReviews: number;
+  reportedChats: number;
   /** Payouts that a stall doesn't have yet. */
   unsentPayouts: number;
   pendingApprovals: {

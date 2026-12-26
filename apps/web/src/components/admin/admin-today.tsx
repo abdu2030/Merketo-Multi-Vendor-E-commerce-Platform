@@ -29,8 +29,8 @@ export function AdminToday() {
     );
   }
 
-  const { orders, pendingApprovals, products, reportedReviews, revenue, sellers, stuckRefunds, unsentPayouts, users, waitingReturns } = stats;
-  const waiting = pendingApprovals.total + stuckRefunds + waitingReturns + reportedReviews + unsentPayouts;
+  const { orders, pendingApprovals, products, reportedChats, reportedReviews, revenue, sellers, stuckRefunds, unsentPayouts, users, waitingReturns } = stats;
+  const waiting = pendingApprovals.total + stuckRefunds + waitingReturns + reportedReviews + reportedChats + unsentPayouts;
   const otherCurrencies = revenue.byCurrency.filter(({ currency }) => currency !== revenue.currency);
 
   return (
@@ -82,6 +82,13 @@ export function AdminToday() {
           nothing="No review needs you."
           title="Reviews to check"
           waiting="Someone reported these. Everyone can still read them."
+        />
+        <Task
+          count={reportedChats}
+          href="/dashboard/admin/messages"
+          nothing="No conversation needs you."
+          title="Conversations to check"
+          waiting="A buyer or a stall reported these."
         />
         <Task
           count={unsentPayouts}
