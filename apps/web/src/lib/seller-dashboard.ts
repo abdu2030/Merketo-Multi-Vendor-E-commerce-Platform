@@ -1,5 +1,5 @@
 import { apiRequest } from "./api";
-import type { NamedStall, StallColor } from "./named-stall";
+import type { NamedStall, StallColor, StallPause } from "./named-stall";
 import { SellerApplicationStatus } from "./seller-applications";
 
 export type StoreStatus = SellerApplicationStatus;
@@ -14,6 +14,7 @@ export type SellerStore = NamedStall & {
   returnsNote: string | null;
   /** Null until the seller sets delivery prices. */
   dispatchDays: number | null;
+  pause: StallPause | null;
   status: StoreStatus;
   createdAt: string;
   updatedAt: string;
@@ -111,6 +112,15 @@ export function updateStoreSettings(input: StoreSettingsInput, accessToken: stri
     token: accessToken,
     body: JSON.stringify(input)
   });
+}
+
+/** Closes the stall until that day, or until the seller opens it. Also changes the day of a stall that is closed already. */
+export function pauseStall(reopensOn: string | null, accessToken: string) {
+  return apiRequest<{ pause: StallPause }>("/seller/store/pause", { method: "PUT", token: accessToken, body: JSON.stringify({ reopensOn }) });
+}
+
+export function openStall(accessToken: string) {
+  return apiRequest<{ pause: null }>("/seller/store/pause", { method: "DELETE", token: accessToken });
 }
 
 export function uploadStallPhoto(file: string, accessToken: string) {

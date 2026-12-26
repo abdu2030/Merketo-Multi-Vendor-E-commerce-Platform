@@ -5,6 +5,7 @@ import { useOwnData } from "@/components/auth/use-own-data";
 import { DueDay } from "@/components/sellers/due-day";
 import { SalesByDay } from "@/components/sellers/sales-by-day";
 import { useSeller } from "@/components/sellers/seller-shell";
+import { PauseButton, PauseNotice } from "@/components/sellers/stall-pause";
 import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
@@ -51,13 +52,17 @@ export function SellerToday() {
     <>
       <PageHead
         actions={
-          <Link className="btn btn-small" href="/dashboard/seller/products/new">
-            Add a product
-          </Link>
+          <>
+            <PauseButton />
+            <Link className="btn btn-small" href="/dashboard/seller/products/new">
+              Add a product
+            </Link>
+          </>
         }
         title={toSend.count ? `${plural(toSend.count, "order")} to send` : "Nothing to send right now"}
       />
       {notice}
+      <PauseNotice />
       {overview?.store && overview.store.dispatchDays === null ? (
         <Notice className="mt-6">
           You haven’t set your delivery prices, so buyers pay nothing for delivery.{" "}
@@ -68,12 +73,12 @@ export function SellerToday() {
       ) : null}
 
       {waitingReturns ? (
-        <p className="mt-6 border-l-[3px] border-marigold bg-linen px-4 py-3">
+        <Notice className="mt-6" tone="note">
           {waitingReturns === 1 ? "1 return is waiting for you." : `${formatCount(waitingReturns)} returns are waiting for you.`}{" "}
           <Link className="link" href="/dashboard/seller/returns">
             See your returns
           </Link>
-        </p>
+        </Notice>
       ) : null}
 
       {toSend.count ? (
