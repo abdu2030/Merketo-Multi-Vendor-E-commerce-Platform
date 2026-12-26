@@ -1,6 +1,7 @@
 import { apiRequest } from "./api";
 import type { DeliveryQuote } from "./delivery";
 import type { NamedStall, StallPause } from "./named-stall";
+import type { Reduced } from "./sale-prices";
 
 export type PublicProductImage = {
   id: string;
@@ -16,16 +17,16 @@ export type PublicProductVariant = {
   /** Which of the product's photos shows this one, if the seller picked one. */
   imageId: string | null;
   priceCents: number;
+  oldPriceCents: number | null;
   stockQuantity: number;
 };
 
-export type PublicProduct = {
+/** For a product with options, the prices are those of the cheapest one. */
+export type PublicProduct = Reduced & {
   id: string;
   title: string;
   slug: string;
   description: string;
-  /** For a product with options, the price of the cheapest one. */
-  priceCents: number;
   hasSeveralPrices: boolean;
   currency: string;
   stockQuantity: number;

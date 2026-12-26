@@ -1,4 +1,5 @@
 import { apiRequest } from "./api";
+import type { OwnSale } from "./sale-prices";
 
 export type ProductStatus =
   | "DRAFT"
@@ -33,6 +34,8 @@ export type SellerProduct = {
   slug: string;
   description?: string;
   priceCents: number;
+  /** The sale that goes on or is planned. */
+  sale: OwnSale | null;
   currency: string;
   stockQuantity: number;
   status: ProductStatus;
