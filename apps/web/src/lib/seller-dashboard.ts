@@ -1,5 +1,5 @@
 import { apiRequest } from "./api";
-import type { NamedStall } from "./named-stall";
+import type { NamedStall, StallColor } from "./named-stall";
 import { SellerApplicationStatus } from "./seller-applications";
 
 export type StoreStatus = SellerApplicationStatus;
@@ -84,6 +84,7 @@ export type StoreSettingsInput = {
   bio?: string | null;
   deliveryNote?: string | null;
   returnsNote?: string | null;
+  awningColor?: StallColor;
 };
 
 export function getSellerDashboard(accessToken: string) {

@@ -128,6 +128,10 @@ test("a shopper follows a stall, finds it in their account and stops again", asy
 test("a seller changes what the page says and shows", async ({ page }) => {
   await signIn(page, "maker");
   await page.goto("/dashboard/seller/settings");
+  // Nobody chose a colour yet, so the one that shoppers see now is ticked.
+  await expect(page.getByRole("group", { name: "Colour of your awning" }).getByRole("radio", { checked: true })).toHaveCount(1);
+  await page.getByText("Blue", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Blue", exact: true })).toBeChecked();
   await page.getByLabel(/^What you sell/).fill("Pots for people who cook.");
   await page.getByLabel(/^Your story/).fill("");
   await page.getByLabel(/^How you send orders/).fill("We fire on Tuesdays.");
@@ -140,6 +144,7 @@ test("a seller changes what the page says and shows", async ({ page }) => {
 
   await page.getByRole("link", { name: "your stall’s page" }).click();
   await expect(page.getByRole("img", { name: "A photo from " + name })).toBeVisible();
+  await expect(page.locator("main .awning-cobalt").first()).toBeVisible();
   const about = page.locator("#about");
   await expect(about).toContainText("Pots for people who cook.");
   await expect(about).toContainText("We fire on Tuesdays.");
