@@ -122,6 +122,14 @@ test("the buyer gets the price and address they agreed to", async () => {
   assert.deepEqual([order.shippingAddress.line1, order.shippingAddress.phone], ["Test Street", "+1 555 0100"]);
 });
 
+test("nobody can pay for something that has its price in another currency", async () => {
+  const product = await createProduct({ stock: 5 });
+  await db.product.update({ where: { id: product.id }, data: { currency: "EUR" } });
+
+  await assert.rejects(startCheckout(await createBuyer([[product, 1]])), { status: 409, message: /another currency/ });
+  assert.equal(await stockOf(product), 5);
+});
+
 test("the last item is held for the first buyer, so a second buyer cannot pay for it", async () => {
   const product = await createProduct({ stock: 1 });
   const first = await createBuyer([[product, 1]]);

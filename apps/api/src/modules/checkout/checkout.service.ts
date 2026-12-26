@@ -154,10 +154,10 @@ export class CheckoutService {
       throw new BadRequestException("Stripe Checkout supports up to 100 line items per session.");
     }
 
-    const currencies = new Set(cart.items.map((item) => item.product.currency.toLowerCase()));
+    const foreign = cart.items.find(({ product }) => product.currency.toUpperCase() !== "USD");
 
-    if (currencies.size !== 1) {
-      throw new ConflictException("Checkout cannot contain multiple currencies.");
+    if (foreign) {
+      throw new ConflictException(`${foreign.product.title} has a price in another currency, so nobody can buy it yet. Take it out of your cart.`);
     }
 
     const invalidItems = cart.items.filter((item) => !isPurchasableCartItem(item));
