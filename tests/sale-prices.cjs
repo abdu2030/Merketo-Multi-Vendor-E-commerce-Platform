@@ -7,6 +7,7 @@ const { PrismaClient } = require("@prisma/client");
 
 const { AdminProductsService } = require("../apps/api/dist/modules/admin-products/admin-products.service");
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
+const { CategoriesService } = require("../apps/api/dist/modules/categories/categories.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
 const { SalePricesService } = require("../apps/api/dist/modules/sale-prices/sale-prices.service");
@@ -48,6 +49,24 @@ test("a sale starts and ends by the clock, and shoppers see the old price as lon
   await moveSale(mug, { startsAt: at(-2), endsAt: at(-1) });
   assert.deepEqual(await seen(mug), [2000, null, null]);
   assert.deepEqual(await list({ sale: true }), []);
+});
+
+test("the menu only offers a sale while there is something in it that people can buy", async () => {
+  const [{ id: storeId }, mug] = [await storeOf(maker), await createProduct()];
+  const hasSale = async () => (await new CategoriesService(prisma).getAll()).find(({ id }) => id === category.id).hasSale;
+
+  assert.equal(await hasSale(), false);
+  await sales.set(maker, mug.id, { priceCents: 1500, endsOn: day(6) });
+  assert.equal(await hasSale(), true);
+  await db.store.update({ where: { id: storeId }, data: { pausedAt: new Date() } });
+  assert.equal(await hasSale(), false);
+  await db.store.update({ where: { id: storeId }, data: { pausedAt: null } });
+  await db.product.update({ where: { id: mug.id }, data: { stockQuantity: 0 } });
+  assert.equal(await hasSale(), false);
+  await db.product.update({ where: { id: mug.id }, data: { stockQuantity: 1 } });
+  assert.equal(await hasSale(), true);
+  await sales.end(maker, mug.id);
+  assert.equal(await hasSale(), false);
 });
 
 test("something new has to be in the shop for 30 days first", async () => {

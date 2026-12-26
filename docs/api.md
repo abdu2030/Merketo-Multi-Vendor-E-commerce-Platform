@@ -193,7 +193,7 @@ The answer is 409 when `seen` is not what is in stock now, unless the number is 
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| GET | `/categories` | No | Public categories |
+| GET | `/categories` | No | Public categories. `hasSale` says whether something in it costs less than usual now |
 | GET | `/categories/tree` | No | Public category tree |
 | GET | `/products` | No | Public product list. `?deliverTo=ET&arrivesWithin=7` keeps what gets to that country in 7 days (3, 7, 14 or 30) |
 | GET | `/products/:slug` | No | Public product detail. `?deliverTo=ET` adds the cost and dates of delivery to that country |
