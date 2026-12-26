@@ -1,5 +1,6 @@
 import { DiscountKind } from "@prisma/client";
-import { CheckoutSnapshot, paidForEach, priceOf, shareOut } from "./checkout-purchase";
+import { feeOn } from "../payouts/fee";
+import { CheckoutSnapshot, paidForEach, priceOf, shareOut, soldForEach } from "./checkout-purchase";
 
 const item = (storeId: string, unitPriceCents: number, quantity = 1) => ({ productId: "p", storeId, title: "Thing", image: null, unitPriceCents, quantity });
 const delivery = (storeId: string, priceCents: number) => ({ storeId, priceCents, sendBy: "2026-12-28", arrivesFrom: "2026-12-30", arrivesTo: "2026-12-31" });
@@ -46,6 +47,25 @@ describe("what someone paid for each thing", () => {
 
       expect([all.reduce((sum, cents) => sum + cents, 0), all.every((cents) => Number.isInteger(cents) && cents >= 0)]).toEqual([priceOf(purchase).totalCents, true]);
     }
+  });
+});
+
+describe("what a stall gets for each thing", () => {
+  const prices = { items: [5600, 1999, 4500], deliveries: [600, 850] };
+
+  it("is the price, less a discount that the stall itself gives", () => {
+    expect(soldForEach(order)).toEqual(prices);
+    expect(soldForEach({ ...order, discount: code("PERCENT", 760, "clay") })).toEqual({ items: [5040, 1799, 4500], deliveries: [600, 850] });
+    expect(soldForEach({ ...order, discount: code("FREE_DELIVERY", 600, "clay") })).toEqual({ items: [5600, 1999, 4500], deliveries: [0, 850] });
+  });
+
+  it("isn't less when the marketplace pays for the discount, and isn't more with tax", () => {
+    expect(soldForEach({ ...order, discount: code("AMOUNT", 1000), tax: { basisPoints: 1000, cents: 1255, onDelivery: true } })).toEqual(prices);
+    expect(soldForEach({ ...order, discount: code("FREE_DELIVERY", 1450) })).toEqual(prices);
+  });
+
+  it("has a fee of ten percent, to the nearest cent", () => {
+    expect([5040, 1799, 4, 5, 0].map(feeOn)).toEqual([504, 180, 0, 1, 0]);
   });
 });
 

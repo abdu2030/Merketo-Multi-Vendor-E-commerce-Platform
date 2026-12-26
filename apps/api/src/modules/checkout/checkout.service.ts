@@ -26,6 +26,7 @@ import { findCountry } from "../delivery/places";
 import { AgreedDiscount, findDiscount, holdUse } from "../discounts/discount";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
+import { feeOn } from "../payouts/fee";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, nameWithOption, withChosenVariant } from "../products/product-options";
 import { takeStock } from "../products/product-stock";
@@ -42,6 +43,7 @@ import {
   PurchasedItem,
   readCheckoutSnapshot,
   releaseHeldStock,
+  soldForEach,
   VisitorContact
 } from "./checkout-purchase";
 import { CreateCheckoutSessionDto } from "./dto/create-checkout-session.dto";
@@ -767,6 +769,7 @@ export class CheckoutService {
     const { deliveries = [], discount, tax } = purchase;
     const { discountCents, shippingCents, subtotalCents, taxCents, totalCents } = priceOf(purchase);
     const paid = paidForEach(purchase);
+    const sold = soldForEach(purchase);
 
     if (payment.amountCents !== totalCents || payment.currency !== purchase.currency) {
       this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
@@ -837,11 +840,13 @@ export class CheckoutService {
             quantity: item.quantity,
             totalCents: item.unitPriceCents * item.quantity,
             paidCents: paid.items[index],
+            soldCents: sold.items[index],
+            feeCents: feeOn(sold.items[index]),
             sellerFulfillmentStatus: OrderStatus.PAID
           }))
         },
         deliveries: {
-          create: promiseFromPayment(deliveries, payment.createdAt).map((promise, index) => ({ ...promise, paidCents: paid.deliveries[index] }))
+          create: promiseFromPayment(deliveries, payment.createdAt).map((promise, index) => ({ ...promise, paidCents: paid.deliveries[index], earnedCents: sold.deliveries[index] }))
         }
       },
       select: orderEmailSelect

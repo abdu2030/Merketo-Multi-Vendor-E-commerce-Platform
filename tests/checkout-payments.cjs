@@ -910,6 +910,8 @@ test("a stall's code takes a part off its own things only, and that stall pays f
   const [order] = await ordersOf(buyer);
   assert.deepEqual([order.subtotalCents, order.shippingCents, order.discountCents, order.totalCents], [9997, 600, 900, 9697]);
   assert.deepEqual([order.discountCode, order.discountStoreId], [code, mug.storeId]);
+  // Ten percent of what is left of $59.97, and of $40.00.
+  assert.deepEqual([mug, vase].map((product) => orderItem(order, product)).map(({ feeCents, soldCents }) => [soldCents, feeCents]), [[5097, 510], [4000, 400]]);
 
   // The buyer and the stall that pays for it see the discount. The other stall gets its full price and hears nothing about it.
   const discount = { cents: 900, code };
@@ -940,6 +942,9 @@ test("a code of the marketplace counts for every stall, and none of them pays fo
   await payAndNotify(session);
   const [order] = await ordersOf(buyer);
   assert.deepEqual([order.shippingCents, order.discountCents, order.totalCents, order.discountStoreId], [1450, 1450, 6000, null]);
+  // The buyer paid nothing for delivery, and the stalls still get it.
+  const earned = await db.orderDelivery.findMany({ where: { orderId: order.id }, orderBy: { earnedCents: "asc" } });
+  assert.deepEqual(earned.map(({ earnedCents, paidCents }) => [earnedCents, paidCents]), [[600, 0], [850, 0]]);
 });
 
 test("a code that can't be used says why, and nobody is asked to pay the full price instead", async () => {
@@ -1092,6 +1097,7 @@ test("tax is a line of its own, and the order keeps what the buyer agreed to", a
   assert.equal((await new OrdersService(prisma).getBuyerOrder(buyer.id, order.id)).taxBasisPoints, 1550);
   assert.deepEqual(emails.filter(({ kind }) => kind === "order-confirmation").map(({ taxCents, totalCents }) => [taxCents, totalCents]), [[1643, 12240]]);
   // The marketplace keeps the tax, so it isn't in what a stall earns.
+  assert.deepEqual(order.items.map(({ feeCents, soldCents }) => [soldCents, feeCents]).sort(), [[4000, 400], [5997, 600]]);
   assert.deepEqual(emails.filter(({ kind }) => kind === "seller-new-order").map(({ totalCents }) => totalCents).sort(), [4000, 6597]);
 });
 
