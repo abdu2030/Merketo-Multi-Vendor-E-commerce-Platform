@@ -22,6 +22,7 @@ const { BuyerReviewsService } = require("../apps/api/dist/modules/reviews/buyer-
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { TaxRatesService } = require("../apps/api/dist/modules/tax/tax-rates.service");
+const { StallOpeningService } = require("../apps/api/dist/modules/stalls/stall-opening.service");
 const { coupons, database, totalOf, webhookSecret } = require("./browser/fixture.cjs");
 
 const values = {
@@ -146,6 +147,15 @@ test("nobody can start paying a stall that is on a break, but whoever was paying
   await pause(new Date(new Date().toISOString().slice(0, 10)));
   await payAndNotify(await startCheckout(second));
   assert.equal((await ordersOf(second)).length, 1);
+});
+
+test("nobody can pay for something in a stall that isn't open yet", async () => {
+  const mug = await createProduct({ stock: 5 });
+  const buyer = await createBuyer([[mug, 1]]);
+  await db.store.update({ where: { id: mug.storeId }, data: { openedAt: null } });
+
+  await assert.rejects(startCheckout(buyer), { status: 409 });
+  assert.equal(await stockOf(mug), 5);
 });
 
 test("the last item is held for the first buyer, so a second buyer cannot pay for it", async () => {
@@ -2286,7 +2296,7 @@ async function createTwoAtOneStall() {
 
 async function setDelivery({ storeId }, rates) {
   const { sellerProfile } = await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } });
-  await new SellerDeliveryService(prisma).replace(sellerProfile.userId, { dispatchDays: 1, rates });
+  await new SellerDeliveryService(prisma, new StallOpeningService(prisma, {})).replace(sellerProfile.userId, { dispatchDays: 1, rates });
 }
 
 const createAdmin = () =>

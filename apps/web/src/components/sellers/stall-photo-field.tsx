@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
 import { Photo } from "@/components/ui/photo";
 import { Notice } from "@/components/ui/states";
@@ -12,6 +13,7 @@ import { uploadStallPhoto } from "@/lib/seller-dashboard";
 /** The big photo at the top of a stall's page. A new one is saved as soon as it is chosen. */
 export function StallPhotoField({ onSaved, photoUrl }: { onSaved: (url: string) => void; photoUrl?: string | null }) {
   const { accessToken } = useAuth();
+  const { isOpen } = useSeller();
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState("");
   const [isSaved, setIsSaved] = useState(false);
@@ -67,7 +69,7 @@ export function StallPhotoField({ onSaved, photoUrl }: { onSaved: (url: string) 
       {error ? <Notice className="mt-4">{error}</Notice> : null}
       {isSaved ? (
         <Notice className="mt-4" tone="good">
-          Saved. Shoppers see your new photo right away.
+          Saved.{isOpen ? " Shoppers see your new photo right away." : null}
         </Notice>
       ) : null}
     </div>

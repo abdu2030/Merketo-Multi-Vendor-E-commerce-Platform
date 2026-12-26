@@ -19,6 +19,7 @@ import {
   renderSellerOrderRefundEmail,
   renderSellerOrderReturnEmail,
   renderShippingUpdateEmail,
+  renderStallOpenEmail,
   renderWelcomeEmail
 } from "./email-templates";
 import { ChatNews, QueuedEmailJob, SendMailOptions } from "./mail.types";
@@ -172,6 +173,8 @@ export class MailService implements OnModuleDestroy {
       case "chat-closed":
       case "chat-message":
         return renderChatEmail({ ...job, chatUrl: this.chatUrl(job), forVisitor: Boolean(job.linkKey) });
+      case "stall-open":
+        return renderStallOpenEmail({ ...job, stallUrl: `${this.frontendUrl}/stalls/${encodeURIComponent(job.storeSlug)}` });
       case "payout-account":
         return renderPayoutAccountEmail({ ...job, payoutsUrl: `${this.frontendUrl}/dashboard/seller/payouts`, resetUrl: `${this.frontendUrl}/password-reset` });
       case "payout":

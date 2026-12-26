@@ -98,6 +98,7 @@ jobs:
       - run: node --test tests/today.cjs
       - run: node --test tests/payouts.cjs
       - run: node --test tests/stalls.cjs
+      - run: node --test tests/stall-opening.cjs
       - run: node --test tests/chats.cjs
       - run: node --test tests/sale-prices.cjs
       - run: node --test tests/parcels.cjs

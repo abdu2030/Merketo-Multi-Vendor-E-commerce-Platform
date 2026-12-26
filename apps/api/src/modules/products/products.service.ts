@@ -128,7 +128,7 @@ export class ProductsService {
     const find = (where: Prisma.StoreWhereInput, take: number) =>
       this.prisma.store.findMany({
         where: { ...where, products: { some: shown } },
-        orderBy: { createdAt: "desc" },
+        orderBy: { openedAt: "desc" },
         take,
         select: {
           id: true,
@@ -462,8 +462,9 @@ type PublicProductDetail = Omit<Prisma.ProductGetPayload<{ select: typeof public
 
 type Spellings = { colours?: string[]; sizes?: string[] };
 
-/** A stall that shoppers can visit. */
+/** A stall that shoppers can visit. A new one opens when it has everything it needs. */
 export const openStallWhere = {
+  openedAt: { not: null },
   status: SellerStatus.APPROVED,
   sellerProfile: {
     status: SellerStatus.APPROVED
@@ -532,15 +533,12 @@ function buildPublicProductWhere(
       ...(categoryIds ? { id: { in: categoryIds } } : {})
     },
     store: {
-      status: SellerStatus.APPROVED,
+      ...openStallWhere,
       ...(query.storeId ? { id: query.storeId } : {}),
       ...(query.storeSlug ? { slug: query.storeSlug } : {}),
       ...(query.stalls?.length ? { AND: { slug: { in: query.stalls } } } : {}),
       ...(stallsInTime ? { OR: [{ id: { in: stallsInTime } }] } : {}),
-      ...(isLookingAround ? { NOT: pausedWhere() } : {}),
-      sellerProfile: {
-        status: SellerStatus.APPROVED
-      }
+      ...(isLookingAround ? { NOT: pausedWhere() } : {})
     },
     ...(Object.keys(priceCents).length
       ? { AND: { OR: [{ sales: { some: { ...isOn, priceCents } } }, { sales: { none: isOn }, priceCents }] } }
