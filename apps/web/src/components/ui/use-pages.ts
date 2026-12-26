@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { messageFrom } from "@/lib/format";
-import type { ReviewPage } from "@/lib/reviews";
 
-/** The first pages of a list of reviews. It starts again when `getPage` changes, so keep that the same between renders. */
-export function useReviewPages<Page extends ReviewPage>(getPage: (page: number) => Promise<Page>) {
+type AnyPage = { items: { id: string }[]; hasMore: boolean };
+
+/** The first pages of a long list. It starts again when `getPage` changes, so keep that the same between renders. */
+export function usePages<Page extends AnyPage>(getPage: (page: number) => Promise<Page>, problem: string) {
   const [shown, setShown] = useState<(Page & { pages: number }) | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -24,12 +25,12 @@ export function useReviewPages<Page extends ReviewPage>(getPage: (page: number) 
         const items = all.flatMap((page) => page.items);
 
         if (turn === latest.current) {
-          // One that was posted in between can come back a second time.
+          // When a new one came in between, the last of a page is also the first of the next.
           setShown({ ...all[pages - 1], items: items.filter(({ id }, index) => items.findIndex((other) => other.id === id) === index), pages });
         }
       } catch (caught) {
         if (turn === latest.current) {
-          setError(messageFrom(caught, "We couldn’t load the reviews. Please try again."));
+          setError(messageFrom(caught, problem));
         }
       } finally {
         if (turn === latest.current) {
@@ -37,7 +38,7 @@ export function useReviewPages<Page extends ReviewPage>(getPage: (page: number) 
         }
       }
     },
-    [getPage]
+    [getPage, problem]
   );
 
   useEffect(() => {
