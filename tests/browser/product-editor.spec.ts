@@ -1,4 +1,4 @@
-import { test, expect, Page } from "@playwright/test";
+import { test, expect, Page, Route } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
@@ -37,6 +37,21 @@ async function signIn(page: Page, path: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await page.goto("/dashboard/seller/products" + path);
+}
+
+/** Holds back the first request of this kind, until the test lets it go. */
+async function holdFirst(page: Page, method: string, path: string) {
+  const [isAsked, isLetGo] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let isFirst = true;
+  await page.route(api + path, async (route: Route) => {
+    if (route.request().method() === method && isFirst) {
+      isFirst = false;
+      isAsked.resolve();
+      await isLetGo.promise;
+    }
+    await route.continue();
+  });
+  return { asked: isAsked.promise, letGo: isLetGo.resolve };
 }
 
 test("a draft starts with a name, saves itself, and goes for review when nothing is missing", async ({ page }) => {
@@ -88,6 +103,105 @@ test("removing one of 12 photos makes room again, also for someone who uses the 
   await expect.poll(async () => (await photoIds(id)).length).toBe(11);
 });
 
+test("what someone did on another device stays, and shows up here", async ({ page }) => {
+  const { id, images: [first], title } = await addProduct({ status: "DRAFT" });
+  await signIn(page, "/" + id);
+  await expect(page.getByLabel("Name")).toHaveValue(title);
+  const { images: [, late] } = await db.product.update({ where: { id }, include: { images: { orderBy: { sortOrder: "asc" } } },
+    data: { description: "Written on a phone, on the bus.", images: { create: { sortOrder: 1, url: first.url + "-late" } }, tags: ["phone"] } });
+
+  await page.getByLabel("Name").fill(title + " one");
+  await saved(page);
+  await expect(page.getByLabel("Description")).toHaveValue("Written on a phone, on the bus.");
+  await expect(page.getByRole("img", { name: "Photo 2", exact: true })).toBeVisible();
+  await page.getByLabel("Price in US dollars").fill("21");
+  await expect.poll(async () => (await read(id)).priceCents).toBe(2100);
+  await saved(page);
+
+  const now = await read(id);
+  expect([now.title, now.description, now.tags]).toEqual([title + " one", "Written on a phone, on the bus.", ["phone"]]);
+  expect(await photoIds(id)).toEqual([first.id, late.id]);
+});
+
+test("typing goes on while a save is slow", async ({ page }) => {
+  const { id } = await addProduct({ status: "DRAFT", stockQuantity: 10 });
+  await signIn(page, "/" + id);
+  const slow = await holdFirst(page, "PATCH", "/seller/products/" + id);
+  const box = page.getByLabel("How many you have");
+  await box.fill("1");
+  await slow.asked;
+  await box.pressSequentially("0");
+  await page.getByLabel("Description").fill("Longer than it was.");
+  slow.letGo();
+  await saved(page);
+  await expect(box).toHaveValue("10");
+  const { description: words, stockQuantity } = await read(id);
+  expect([stockQuantity, words]).toEqual([10, "Longer than it was."]);
+});
+
+test("a draft that went on sale since this page was opened doesn't save itself any more", async ({ page }) => {
+  const { id, title } = await addProduct({ status: "DRAFT" });
+  await signIn(page, "/" + id);
+  await expect(page.getByLabel("Name")).toHaveValue(title);
+  await db.product.update({ where: { id }, data: { status: "APPROVED" } });
+  await page.getByLabel("Name").fill("Half a na");
+  await expect(page.getByText("This product has changed since you opened it. Look at it again, then save.")).toBeVisible();
+  await expect(page.getByText("On sale", { exact: true })).toBeVisible();
+  await page.getByLabel("Name").fill("Half a name");
+  await page.waitForTimeout(1600);
+  const { status, title: now } = await read(id);
+  expect([status, now]).toEqual(["APPROVED", title]);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved. We check what’s new first, so it’s off sale until then.")).toBeVisible();
+});
+
+test("a photo that couldn't be sent can be tried again, and nothing goes for review without it", async ({ page }) => {
+  const { id } = await addProduct({ status: "DRAFT" });
+  await signIn(page, "/" + id);
+  await page.route(api + "/seller/uploads/**", (route) => route.abort());
+  await page.getByLabel("Add more").setInputFiles(picture);
+  await expect(page.getByText("Couldn’t reach the marketplace.").first()).toBeVisible();
+  await page.getByRole("button", { name: "Send for review" }).click();
+  await expect(page.getByText("Some photos couldn’t be added. Try them again, or remove them.")).toBeVisible();
+  expect((await read(id)).status).toBe("DRAFT");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("link", { name: "Your products" }).click();
+  await expect(page.getByLabel("Name")).toBeVisible();
+  await page.unroute(api + "/seller/uploads/**");
+  const slow = await holdFirst(page, "POST", "/seller/uploads/**");
+  await page.getByRole("button", { name: "Try again" }).first().click();
+  await slow.asked;
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("link", { name: "Your products" }).click();
+  await expect(page.getByLabel("Name")).toBeVisible();
+  slow.letGo();
+  await expect.poll(async () => (await photoIds(id)).length).toBe(2);
+  await saved(page);
+});
+
+test("the grid takes numbers like a spreadsheet", async ({ page }) => {
+  const { id } = await addProduct({ photos: 2, status: "DRAFT", stockQuantity: 0 });
+  await signIn(page, "/" + id);
+  await page.getByRole("button", { name: "Add options" }).click();
+  await page.getByLabel("Option", { exact: true }).fill("Colour");
+  await page.getByLabel("Choices").pressSequentially("Blue,Red\n");
+  await page.getByRole("button", { name: "Add a second option" }).click();
+  await page.getByLabel("Second option").fill("Size");
+  await page.getByLabel("Choices").nth(1).pressSequentially("Small,Large\n");
+  await page.getByLabel("Same for all").fill("3");
+  await page.getByRole("button", { name: "Set", exact: true }).click();
+  await page.getByLabel("How many Blue, Large").fill("7");
+  await page.getByLabel("How many Blue, Large").press("Enter");
+  await expect(page.getByLabel("How many Red, Large")).toBeFocused();
+  await page.keyboard.press("Delete");
+  await page.getByRole("button", { name: "Prices" }).click();
+  await expect(page.getByLabel("Price of Red, Large")).toBeDisabled();
+  await page.getByLabel("Price of Red, Small").fill("26");
+  await saved(page);
+  await expect.poll(async () => (await read(id)).variants.map(({ optionValues, priceDeltaCents, stockQuantity }) => [optionValues.join(" "), priceDeltaCents, stockQuantity]))
+    .toEqual([["Blue Small", 0, 3], ["Blue Large", 0, 7], ["Red Small", 600, 3]]);
+});
+
 test("something on sale is only saved when asked, and new words are checked first", async ({ page }) => {
   const { id, title } = await addProduct();
   await signIn(page, "/" + id);
@@ -122,6 +236,38 @@ test("a sale in the meantime isn't undone, and the seller sees the new number", 
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Saved. It’s still on sale.")).toBeVisible();
   expect((await read(id)).stockQuantity).toBe(13);
+});
+
+test("a draft doesn't push a refused number through, whatever else has changed", async ({ page }) => {
+  const { id } = await addProduct({ status: "ARCHIVED" });
+  await signIn(page, "/" + id);
+  await expect(page.getByLabel("How many you have")).toHaveValue("5");
+  await db.product.update({ where: { id }, data: { description: "Written on a phone, on the bus.", stockQuantity: 3 } });
+  await page.getByLabel("How many you have").fill("15");
+  await expect(page.getByText("Check it, then save again. There are 3 now.")).toBeVisible();
+  await expect(page.getByLabel("Description")).toHaveValue("Written on a phone, on the bus.");
+  await page.waitForTimeout(1600);
+  expect((await read(id)).stockQuantity).toBe(3);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(async () => (await read(id)).stockQuantity).toBe(15);
+});
+
+test("removing the options doesn't bring back what was sold", async ({ page }) => {
+  const { id, variants: [small] } = await db.product.update({ where: { id: (await addProduct({ stockQuantity: 8, optionNames: ["Size"] })).id }, include: { variants: { orderBy: { sortOrder: "asc" } } },
+    data: { variants: { create: [{ optionValues: ["42"], sortOrder: 0, stockQuantity: 3 }, { optionValues: ["43"], sortOrder: 1, stockQuantity: 5 }] } } });
+  await signIn(page, "/" + id);
+  await page.getByRole("button", { name: "Remove Size" }).click();
+  await expect(page.getByRole("button", { name: "Add options" })).toBeFocused();
+  await expect(page.getByLabel("How many you have")).toHaveValue("8");
+  await db.product.update({ where: { id }, data: { stockQuantity: 7, variants: { update: { where: { id: small.id }, data: { stockQuantity: 2 } } } } });
+
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Check it, then save again. Left now: 2 of 42.")).toBeVisible();
+  await expect(page.getByLabel("How many you have")).toHaveValue("7");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved. It’s still on sale.")).toBeVisible();
+  const { optionNames, stockQuantity, variants } = await read(id);
+  expect([optionNames, stockQuantity, variants]).toEqual([[], 7, []]);
 });
 
 test("a seller reads why something was turned down, and can delete it", async ({ page }) => {
