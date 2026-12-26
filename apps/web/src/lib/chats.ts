@@ -101,6 +101,19 @@ export async function markChatRead(access: ChatAccess, id: string, messageId: st
   window.dispatchEvent(new Event(CHATS_READ_EVENT));
 }
 
+export type ChatReportReason = "RUDE" | "PAY_ELSEWHERE" | "SPAM" | "OTHER";
+
+export const chatReportReasons: Record<ChatReportReason, string> = {
+  RUDE: "It’s rude or hateful",
+  PAY_ELSEWHERE: "They want to pay or be paid outside Velabro",
+  SPAM: "It’s advertising, or about something else",
+  OTHER: "Another reason"
+};
+
+export function reportChat(access: ChatAccess, id: string, report: { note?: string; reason: ChatReportReason }) {
+  return post<void>(access, `/${id}/reports`, report);
+}
+
 function post<Answer>({ path, token }: ChatAccess, where: string, body: object) {
   return apiRequest<Answer>(`${path}${where}`, { method: "POST", token, body: JSON.stringify(body) });
 }
