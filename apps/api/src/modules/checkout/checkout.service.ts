@@ -202,6 +202,8 @@ export class CheckoutService {
     }
 
     if (payer.expected && !isAsExpected(payer.expected, amountCents, snapshot)) {
+      // The buyer looks at the cart next, so it has to show the prices of now.
+      await this.forgetCachedCart(cart.userId);
       throw new ConflictException("The total or a delivery date has just changed. Please look at your order again before you pay.");
     }
 
