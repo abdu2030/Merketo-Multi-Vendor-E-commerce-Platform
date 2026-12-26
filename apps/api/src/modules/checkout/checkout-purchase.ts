@@ -50,25 +50,38 @@ export function priceOf({ deliveries = [], discount, items, tax }: CheckoutSnaps
   return { subtotalCents, shippingCents, discountCents, taxCents, totalCents: subtotalCents + shippingCents - discountCents + taxCents };
 }
 
-/**
- * What the buyer pays for each item and each delivery: after a discount, and with tax. Together they are the total, to the cent.
- * This is what someone gets back for it.
- */
-export function paidForEach({ deliveries = [], discount, items, tax }: CheckoutSnapshot) {
+/** What is left of the price of each item and each delivery once the discount is taken off. */
+function lessDiscount({ deliveries = [], discount, items }: Pick<CheckoutSnapshot, "deliveries" | "discount" | "items">) {
   const isOffDelivery = discount?.kind === DiscountKind.FREE_DELIVERY;
   const takeOff = (things: { cents: number; storeId: string }[], isDiscounted: boolean) => {
     const off = shareOut(isDiscounted ? (discount?.cents ?? 0) : 0, things.map(({ cents, storeId }) => (!discount?.storeId || discount.storeId === storeId ? cents : 0)));
 
     return things.map(({ cents }, index) => cents - off[index]);
   };
-  const itemCents = takeOff(items.map(({ quantity, storeId, unitPriceCents }) => ({ cents: unitPriceCents * quantity, storeId })), !isOffDelivery);
-  const deliveryCents = takeOff(deliveries.map(({ priceCents, storeId }) => ({ cents: priceCents, storeId })), isOffDelivery);
-  const taxCents = shareOut(tax?.cents ?? 0, [...itemCents, ...(tax?.onDelivery ? deliveryCents : [])]);
 
   return {
-    items: itemCents.map((cents, index) => cents + taxCents[index]),
-    deliveries: deliveryCents.map((cents, index) => cents + (taxCents[items.length + index] ?? 0))
+    items: takeOff(items.map(({ quantity, storeId, unitPriceCents }) => ({ cents: unitPriceCents * quantity, storeId })), !isOffDelivery),
+    deliveries: takeOff(deliveries.map(({ priceCents, storeId }) => ({ cents: priceCents, storeId })), isOffDelivery)
   };
+}
+
+/**
+ * What the buyer pays for each item and each delivery: after a discount, and with tax. Together they are the total, to the cent.
+ * This is what someone gets back for it.
+ */
+export function paidForEach(purchase: CheckoutSnapshot) {
+  const { deliveries, items } = lessDiscount(purchase);
+  const taxCents = shareOut(purchase.tax?.cents ?? 0, [...items, ...(purchase.tax?.onDelivery ? deliveries : [])]);
+
+  return {
+    items: items.map((cents, index) => cents + taxCents[index]),
+    deliveries: deliveries.map((cents, index) => cents + (taxCents[items.length + index] ?? 0))
+  };
+}
+
+/** What a stall gets for each item and each delivery, before our fee. It pays for its own discount, and never for one of the marketplace. The tax isn't for the stall. */
+export function soldForEach({ discount, ...purchase }: CheckoutSnapshot) {
+  return lessDiscount({ ...purchase, discount: discount?.storeId ? discount : undefined });
 }
 
 /** Shares an amount in proportion. The cents that rounding leaves over go where it took the most, so nothing is lost. */
