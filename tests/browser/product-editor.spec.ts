@@ -236,7 +236,7 @@ test("a photo that couldn't be sent can be tried again, and nothing goes for rev
   await saved(page);
 });
 
-test("the grid takes numbers like a spreadsheet", async ({ page }) => {
+test("the grid takes numbers like a spreadsheet, and the preview shows what isn't saved yet", async ({ page }) => {
   const { id } = await addProduct({ photos: 2, status: "DRAFT", stockQuantity: 0 });
   await signIn(page, "/" + id);
   await page.getByRole("button", { name: "Add options" }).click();
@@ -257,6 +257,26 @@ test("the grid takes numbers like a spreadsheet", async ({ page }) => {
   await saved(page);
   await expect.poll(async () => (await read(id)).variants.map(({ optionValues, priceDeltaCents, stockQuantity }) => [optionValues.join(" "), priceDeltaCents, stockQuantity]))
     .toEqual([["Blue Small", 0, 3], ["Blue Large", 0, 7], ["Red Small", 600, 3]]);
+
+  // Nothing reaches the server from here on.
+  await page.route(api + "/seller/products/" + id, (route) => route.abort());
+  await page.getByLabel("Name").fill("Not saved yet");
+  await page.getByRole("button", { name: "Preview" }).click();
+  const preview = page.getByRole("dialog");
+  await expect(preview.getByRole("heading", { name: "Not saved yet" })).toBeVisible();
+  await expect(preview.getByText("From $20.00")).toBeVisible();
+  await preview.locator("label", { hasText: /^Red/ }).click();
+  await preview.locator("label", { hasText: /^Large/ }).click();
+  await expect(preview.getByText("The stall doesn’t sell this combination.")).toBeVisible();
+  await preview.locator("label", { hasText: /^Small/ }).click();
+  await preview.getByRole("button", { name: "Add to cart, $26.00" }).click();
+  await expect(preview.getByText("This is only a preview.")).toBeVisible();
+  expect(await db.cartItem.count({ where: { productId: id } })).toBe(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectToFit(page);
+  await preview.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Preview" })).toBeFocused();
+  await expectToFit(page);
 });
 
 test("something on sale is only saved when asked, and new words are checked first", async ({ page }) => {

@@ -7,6 +7,7 @@ import { useOwnData } from "@/components/auth/use-own-data";
 import { CategoryField } from "@/components/sellers/category-field";
 import { OptionEditor } from "@/components/sellers/option-editor";
 import { PhotoTiles } from "@/components/sellers/photo-tiles";
+import { ProductPreview } from "@/components/sellers/product-preview";
 import { useProductForm } from "@/components/sellers/use-product-form";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -60,7 +61,7 @@ export function ProductEditor({ productId }: { productId: string }) {
 
 function Editor({ categories, product }: { categories: Category[]; product: SellerProductDetail }) {
   const { edit, form, hasUnsavable, isChanged, isSaving, pause, problem, resume, save, saved, setProblem } = useProductForm(product);
-  const [dialog, setDialog] = useState<"delete" | null>(null);
+  const [dialog, setDialog] = useState<"delete" | "preview" | null>(null);
   const [message, setMessage] = useState("");
   const photoUrls = useRef<string[]>([]);
   const { status } = saved;
@@ -217,9 +218,13 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
                 {isSaving ? "Saving..." : "Save changes"}
               </button>
             )}
+            <button className="btn btn-outline" onClick={() => setDialog("preview")} type="button">
+              Preview
+            </button>
           </div>
         </div>
       </form>
+      {dialog === "preview" ? <ProductPreview form={form} onClose={() => setDialog(null)} saved={saved} /> : null}
       {dialog === "delete" ? <DeleteDialog onClose={() => setDialog(null)} pause={pause} product={saved} resume={resume} /> : null}
     </>
   );
