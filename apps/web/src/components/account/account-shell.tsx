@@ -3,7 +3,7 @@
 import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
 import { ReactNode, useEffect, useRef } from "react";
-import { useUnreadNotifications } from "@/components/account/use-unread-notifications";
+import { useUnreadChats, useUnreadNotifications } from "@/components/account/use-unread";
 import { useAuth } from "@/components/auth/auth-provider";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import type { AuthUser } from "@/lib/auth";
@@ -14,8 +14,7 @@ type AccountLink = { count?: number; href: string; label: string };
 export function AccountShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { signOut, user } = useAuth();
-  const unread = useUnreadNotifications();
-  const links = linksFor(user?.role, unread);
+  const links = linksFor(user?.role, useUnreadChats(), useUnreadNotifications());
   const nav = useRef<HTMLElement>(null);
 
   // On a phone the links scroll sideways, so bring the current one into view.
@@ -62,14 +61,15 @@ export function AccountShell({ children }: { children: ReactNode }) {
   );
 }
 
-function linksFor(role: AuthUser["role"] | undefined, unread: number): AccountLink[] {
+function linksFor(role: AuthUser["role"] | undefined, unreadChats: number, unreadNotifications: number): AccountLink[] {
   const links: AccountLink[] = [
     { href: "/dashboard", label: "Overview" },
-    { href: "/dashboard/orders", label: "Orders" }
+    { href: "/dashboard/orders", label: "Orders" },
+    { count: unreadChats, href: "/dashboard/messages", label: "Messages" }
   ];
 
   if (role && ["BUYER", "PENDING_SELLER", "SELLER"].includes(role)) {
-    links.push({ count: unread, href: "/dashboard/notifications", label: "Notifications" });
+    links.push({ count: unreadNotifications, href: "/dashboard/notifications", label: "Notifications" });
   }
 
   links.push({ href: "/dashboard/following", label: "Stalls you follow" }, { href: "/dashboard/profile", label: "Your details" });

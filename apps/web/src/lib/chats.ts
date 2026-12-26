@@ -46,6 +46,17 @@ export const otherSide = ({ side }: ChatAccess): ChatSide => (side === "BUYER" ?
 
 export const nameOf = ({ buyerName, stall }: ChatTopic, side: ChatSide) => (side === "BUYER" ? buyerName : stall.name);
 
+/** Tells the menu that something was read. */
+export const CHATS_READ_EVENT = "marketo:chats-read";
+
+export function getChats({ path, token }: ChatAccess, page: number) {
+  return apiRequest<{ items: ChatSummary[]; hasMore: boolean }>(`${path}?page=${page}`, { token });
+}
+
+export function countUnreadChats(token: string) {
+  return apiRequest<{ unread: number }>("/chats/unread-count", { token });
+}
+
 export function getChat({ path, token }: ChatAccess, id: string, before?: string) {
   return apiRequest<ChatSummary & ChatMessages>(`${path}/${id}${before ? `?before=${before}` : ""}`, { token });
 }
@@ -54,8 +65,9 @@ export function writeMessage(access: ChatAccess, id: string, text: string) {
   return post<SentMessage>(access, `/${id}/messages`, { text });
 }
 
-export function markChatRead(access: ChatAccess, id: string, messageId: string) {
-  return post<void>(access, `/${id}/read`, { messageId });
+export async function markChatRead(access: ChatAccess, id: string, messageId: string) {
+  await post(access, `/${id}/read`, { messageId });
+  window.dispatchEvent(new Event(CHATS_READ_EVENT));
 }
 
 function post<Answer>({ path, token }: ChatAccess, where: string, body: object) {
