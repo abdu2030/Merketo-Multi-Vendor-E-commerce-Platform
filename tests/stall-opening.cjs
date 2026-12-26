@@ -1,4 +1,4 @@
-// Shoppers can't see a stall before it opens.
+// Shoppers can't see a new stall before it opens, and its seller sees what is left until then.
 // These tests run the compiled code against a real PostgreSQL database.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -9,8 +9,12 @@ const { PrismaClient } = require("@prisma/client");
 const { AdminProductsService } = require("../apps/api/dist/modules/admin-products/admin-products.service");
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
 const { CartService } = require("../apps/api/dist/modules/cart/cart.service");
+const { SellerDeliveryService } = require("../apps/api/dist/modules/delivery/seller-delivery.service");
+const { PayoutAccountsService } = require("../apps/api/dist/modules/payouts/payout-accounts.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
+const { SellerDashboardService } = require("../apps/api/dist/modules/seller-dashboard/seller-dashboard.service");
+const { SellerUploadsService } = require("../apps/api/dist/modules/seller-uploads/seller-uploads.service");
 const { FollowsService } = require("../apps/api/dist/modules/stalls/follows.service");
 const { StallsService } = require("../apps/api/dist/modules/stalls/stalls.service");
 const { database } = require("./browser/fixture.cjs");
@@ -18,7 +22,13 @@ const { database } = require("./browser/fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
 const auditLogs = new AuditLogsService(prisma, { log() {} });
+const emailQueue = { enqueue: async () => true };
+const cloudinary = { uploadImage: async () => ({ publicId: randomUUID(), url: "https://photos.example/stall.jpg" }) };
+const uploads = new SellerUploadsService(cloudinary, prisma, { log() {} });
+const delivery = new SellerDeliveryService(prisma);
+const accounts = new PayoutAccountsService(prisma, { confirmPassword: async () => {} }, auditLogs, emailQueue);
 const admin = new AdminProductsService(prisma, auditLogs);
+const dashboard = new SellerDashboardService(prisma);
 const cart = new CartService(prisma, { invalidate: async () => {} });
 const shop = new ProductsService(prisma);
 const stalls = new StallsService(prisma, shop);
@@ -33,6 +43,13 @@ before(async () => {
 });
 
 after(() => Promise.all([db.$disconnect(), prisma.$disconnect()]));
+
+const steps = {
+  hasPhoto: ({ userId }) => uploads.uploadStoreBanner(userId, { file: "photo" }),
+  hasDelivery: ({ userId }) => delivery.replace(userId, { dispatchDays: 1, rates: [{ place: "ET", priceCents: 300, freeFromCents: null, minDays: 1, maxDays: 3 }] }),
+  hasAccount: ({ userId }) => accounts.change(userId, { bank: "Telebirr", holder: "Selam Seller", number: "0912345678", password: "right" }),
+  product: ({ productId }) => admin.approve(productId, adminId)
+};
 
 test("shoppers can't come across a stall before it opens", async () => {
   const stall = await createStall({ status: "APPROVED" });
@@ -49,9 +66,36 @@ test("shoppers can't come across a stall before it opens", async () => {
   await follows.follow(buyer.id, stall.id);
 });
 
+test("the seller sees what is left, with the product that is closest to the shop", async () => {
+  const stall = await createStall({ status: "DRAFT", title: "First jug" });
+  const setup = async () => (await dashboard.getDashboard(stall.userId)).setup;
+  const nothing = { hasPhoto: false, hasDelivery: false, hasAccount: false, product: null };
+  assert.deepEqual(await setup(), { ...nothing, product: { id: stall.productId, title: "First jug", status: "DRAFT" } });
+
+  await db.product.update({ where: { id: stall.productId }, data: { status: "ARCHIVED" } });
+  assert.deepEqual(await setup(), nothing);
+
+  const waiting = await createProduct(stall.id, { title: "Second jug" });
+  await createProduct(stall.id, { status: "REJECTED", title: "Third jug" });
+  await steps.hasPhoto(stall);
+  await steps.hasDelivery(stall);
+  assert.deepEqual(await setup(), { hasPhoto: true, hasDelivery: true, hasAccount: false, product: { id: waiting, title: "Second jug", status: "PENDING_REVIEW" } });
+
+  // Someone who takes all the prices away again sends everything for free, so that isn't done.
+  await delivery.replace(stall.userId, { dispatchDays: 1, rates: [] });
+  assert.equal((await setup()).hasDelivery, false);
+
+  await steps.hasDelivery(stall);
+  await steps.hasAccount(stall);
+  assert.equal(await isSeen(stall), false);
+  await open(stall);
+  assert.equal(await setup(), null);
+});
+
 test("what was in a cart already can't be bought while the stall is closed", async () => {
-  const stall = await createStall({ status: "APPROVED" });
+  const stall = await createStall();
   const buyer = await createUser();
+  await steps.product(stall);
   await db.cart.create({ data: { userId: buyer.id, items: { create: { productId: stall.productId, quantity: 1 } } } });
 
   const { items: [item] } = await cart.getCart({ userId: buyer.id });
@@ -61,7 +105,7 @@ test("what was in a cart already can't be bought while the stall is closed", asy
 
 test("at the launch, a stall that has had something in the shop stays open, and an empty one gets the list", async () => {
   const [archived, sold, empty, waiting] = [await createStall(), await createStall(), await createStall({ status: "DRAFT" }), await createStall()];
-  await admin.approve(archived.productId, adminId);
+  await steps.product(archived);
   await db.product.update({ where: { id: archived.productId }, data: { status: "ARCHIVED" } });
   await db.product.update({ where: { id: sold.productId }, data: { status: "ARCHIVED" } });
   await db.order.create({ data: { orderNumber: "OPENING-" + randomUUID(), subtotalCents: 2000, totalCents: 2000, shippingAddress: {}, contactName: "Vera", contactEmail: "vera@example.invalid", linkKey: randomUUID(),

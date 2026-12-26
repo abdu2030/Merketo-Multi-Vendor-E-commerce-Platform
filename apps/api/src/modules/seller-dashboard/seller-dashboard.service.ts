@@ -3,6 +3,7 @@ import { ReturnStatus } from "@prisma/client";
 import { countUnread } from "../chats/whose-chat";
 import { PrismaService } from "../prisma/prisma.service";
 import { withPause } from "../stalls/stall-pause";
+import { findSetup } from "../stalls/stall-setup";
 import { UpdateStoreSettingsDto } from "./dto/update-store-settings.dto";
 import { unsentAt } from "./seller-today.service";
 
@@ -32,6 +33,8 @@ export class SellerDashboardService {
         phone: sellerProfile.phone,
       },
       store,
+      /** What the stall has of everything it needs. Null once it is open. */
+      setup: store && !store.openedAt ? await findSetup(this.prisma, store.id) : null,
       metrics: {
         products: productCount,
         orderItems: orderItemCount,
