@@ -9,7 +9,7 @@ export const keepableSelect = {
   refunds: refundableSelect.refunds
 } as const satisfies Prisma.OrderSelect;
 
-type KeepableOrder = {
+export type KeepableOrder = {
   deliveries: (RefundableOrder["deliveries"][number] & { earnedCents: number | null })[];
   items: (RefundableOrder["items"][number] & { soldCents: number | null; feeCents: number | null })[];
   refunds: RefundableOrder["refunds"];
