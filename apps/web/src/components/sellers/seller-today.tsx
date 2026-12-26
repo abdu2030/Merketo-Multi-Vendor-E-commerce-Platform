@@ -43,7 +43,7 @@ export function SellerToday() {
     );
   }
 
-  const { rating, runningLow, sales, toSend } = today;
+  const { nextPayout, rating, runningLow, sales, toSend } = today;
   const waitingReturns = overview?.waiting.returns ?? 0;
   const lastDays = `last ${sales.days.length} days`;
 
@@ -97,6 +97,15 @@ export function SellerToday() {
             label={`Orders, ${lastDays}`}
             note={sales.orders ? `${formatMoney(sales.cents / sales.orders, sales.currency)} on average` : undefined}
             value={formatCount(sales.orders)}
+          />
+          <Figure
+            label={`Next payout, Friday ${formatDays(nextPayout.day, nextPayout.day, "short")}`}
+            note={
+              <Link className="link" href="/dashboard/seller/payouts">
+                {nextPayout.hasAccount ? `After our ${nextPayout.feeBasisPoints / 100}% fee` : "Add where to send it"}
+              </Link>
+            }
+            value={formatMoney(Math.max(nextPayout.amountCents, 0), "USD")}
           />
           <Figure
             label="Rating"

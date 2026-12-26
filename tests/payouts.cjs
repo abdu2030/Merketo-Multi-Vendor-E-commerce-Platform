@@ -193,6 +193,16 @@ test("a seller sees what comes next, what comes later and why, and what came bef
   assert.deepEqual([made.day, made.amountCents, made.status, made.account, paidCents], ["2027-01-01", 900, "PENDING", null, 0]);
 });
 
+test("the stall's front page knows about the next payout, and whether we can send it", async () => {
+  const stall = await createStall();
+  await sell(stall, { arrived: -8, things: [2000], delivery: 500 });
+  await sell(stall, { arrived: 2, things: [9000] });
+
+  assert.deepEqual(await payouts.getNext(stall.storeId, FRIDAY), { day: "2027-01-08", amountCents: 2300, feeBasisPoints: 1000, hasAccount: false });
+  await accounts.change(stall.userId, { ...telebirr, password: "right" });
+  assert.equal((await payouts.getNext(stall.storeId, FRIDAY)).hasAccount, true);
+});
+
 test("a statement has every sale and refund of a payout, for its own stall only", async () => {
   const stall = await createStall({ account: true });
   const first = await sell(stall, { arrived: -9, things: [2000], delivery: 300 });

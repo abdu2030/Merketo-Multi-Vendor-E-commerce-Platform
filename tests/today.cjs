@@ -6,13 +6,14 @@ const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
 
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { PayoutsService } = require("../apps/api/dist/modules/payouts/payouts.service");
 const { SellerDashboardService } = require("../apps/api/dist/modules/seller-dashboard/seller-dashboard.service");
 const { SellerTodayService } = require("../apps/api/dist/modules/seller-dashboard/seller-today.service");
 const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
-const today = new SellerTodayService(prisma);
+const today = new SellerTodayService(prisma, new PayoutsService(prisma));
 const dashboard = new SellerDashboardService(prisma);
 const NOW = new Date("2026-12-25T21:30:00Z");
 

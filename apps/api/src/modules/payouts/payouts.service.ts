@@ -32,18 +32,24 @@ export class PayoutsService {
   /** What a seller gets next, what comes later and what they got before. */
   async getAll(userId: string, now = new Date()) {
     const { id: storeId } = await findOpenStall(this.prisma, userId);
-    const [{ later, next }, payouts] = await Promise.all([
+    const [waiting, payouts] = await Promise.all([
       this.findWaiting(storeId, now),
       this.prisma.payout.findMany({ where: { storeId }, orderBy: { dueOn: "desc" }, select: payoutSelect })
     ]);
 
     return {
       feeBasisPoints: FEE_BASIS_POINTS,
-      next: { day: nextFriday(now), ...describeWaiting(next) },
-      later: describeWaiting(later),
+      ...waiting,
       paidCents: sum(payouts.filter(({ status }) => status === PayoutStatus.PAID).map(({ amountCents }) => amountCents)),
       payouts: payouts.map(describePayout)
     };
+  }
+
+  /** For the stall's front page. */
+  async getNext(storeId: string, now = new Date()) {
+    const [{ next }, accounts] = await Promise.all([this.findWaiting(storeId, now), this.prisma.payoutAccount.count({ where: { storeId } })]);
+
+    return { day: next.day, amountCents: next.amountCents, feeBasisPoints: FEE_BASIS_POINTS, hasAccount: accounts > 0 };
   }
 
   /** Every sale and refund in one payout. */
@@ -78,7 +84,7 @@ export class PayoutsService {
   }
 
   /** The orders that a stall still gets money for, split into those of the next Friday and the rest. */
-  async findWaiting(storeId: string, now = new Date()) {
+  private async findWaiting(storeId: string, now: Date) {
     const friday = nextFriday(now);
     const orders = await this.prisma.order.findMany({
       where: { balanceLines: { some: { storeId, payoutId: null } } },
@@ -101,9 +107,9 @@ export class PayoutsService {
       .filter(({ amountCents }) => amountCents);
 
     return {
-      next: rows.filter(({ day }) => day === friday),
+      next: { day: friday, ...describeWaiting(rows.filter(({ day }) => day === friday)) },
       // The ones without a day come last.
-      later: rows.filter(({ day }) => day !== friday).sort((a, b) => (a.day ?? "9").localeCompare(b.day ?? "9"))
+      later: describeWaiting(rows.filter(({ day }) => day !== friday).sort((a, b) => (a.day ?? "9").localeCompare(b.day ?? "9")))
     };
   }
 }
