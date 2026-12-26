@@ -11,6 +11,7 @@ import { SellerPayoutsController } from "./seller-payouts.controller";
 @Module({
   imports: [AuditLogsModule, PrismaModule],
   controllers: [AdminPayoutsController, SellerPayoutsController],
-  providers: [AdminPayoutsService, PayoutAccountsService, PayoutMaker, PayoutsService]
+  providers: [AdminPayoutsService, PayoutAccountsService, PayoutMaker, PayoutsService],
+  exports: [PayoutsService]
 })
 export class PayoutsModule {}

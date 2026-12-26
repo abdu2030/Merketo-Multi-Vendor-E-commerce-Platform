@@ -3,6 +3,7 @@ import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
 import { isTimeZone } from "class-validator";
 import { toDay } from "../delivery/delivery";
 import { keepableSelect } from "../payouts/balance";
+import { PayoutsService } from "../payouts/payouts.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { buildPublicVisibilityWhere } from "../products/products.service";
 import { reviewsOf } from "../stalls/stalls.service";
@@ -20,16 +21,20 @@ export const unsentAt = (storeId: string) =>
 
 @Injectable()
 export class SellerTodayService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly payouts: PayoutsService
+  ) {}
 
   /** What a seller has to do first, and how the stall is doing. */
   async getToday(userId: string, theirTimeZone = "", now = new Date()) {
     const storeId = await this.findStore(userId);
     // A new browser can know a time zone that this server has never heard of. That is no reason to show nothing.
     const timeZone = isTimeZone(theirTimeZone) ? theirTimeZone : "UTC";
-    const [toSend, sales, rating, runningLow] = await Promise.all([
+    const [toSend, sales, nextPayout, rating, runningLow] = await Promise.all([
       this.findToSend(storeId),
       this.addUpSales(storeId, timeZone, now),
+      this.payouts.getNext(storeId, now),
       this.prisma.review.aggregate({ where: reviewsOf(storeId), _avg: { rating: true }, _count: { rating: true } }),
       this.findRunningLow(storeId)
     ]);
@@ -37,6 +42,7 @@ export class SellerTodayService {
     return {
       toSend,
       sales,
+      nextPayout,
       rating: { average: Number((rating._avg.rating ?? 0).toFixed(2)), reviews: rating._count.rating },
       runningLow
     };
