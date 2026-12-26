@@ -6,6 +6,7 @@ import {
   renderOrderReturnEmail,
   renderPasswordResetEmail,
   renderPayoutAccountEmail,
+  renderPayoutEmail,
   renderReviewNewsEmail,
   renderSellerDecisionEmail,
   renderSellerNewOrderEmail,
@@ -58,6 +59,22 @@ describe("email templates", () => {
     expect(email.text).toContain("Bank <of> Test, to the account that ends in 5678.");
     expect(email.text).toContain("Choose a new password: https://marketo.example/password-reset");
     expect(email.html).toContain("Bank &lt;of&gt; Test");
+  });
+
+  it("tells a seller that their payout is on its way, or that it didn't get through", () => {
+    const payout = {
+      kind: "payout" as const, to: "selam@example.invalid", recipientName: "Selam", payoutId: "cpayout1", day: "2027-01-01", amountCents: 158400, currency: "USD",
+      bank: "Telebirr", ending: "5678", payoutsUrl: "https://marketo.example/dashboard/seller/payouts"
+    };
+    const sent = renderPayoutEmail({ ...payout, news: "SENT", reference: "FT-42" });
+    const failed = renderPayoutEmail({ ...payout, news: "FAILED", reason: "The name on the account is another one." });
+
+    expect(sent.subject).toBe("We sent you $1,584.00");
+    expect(sent.text).toContain("Your payout of Friday 1 January is on its way to Telebirr, to the account that ends in 5678.\nThe reference is FT-42.");
+    expect(sent.text).toContain("See what is in it: https://marketo.example/dashboard/seller/payouts/cpayout1");
+    expect(failed.subject).toBe("Your payout of $1,584.00 didn’t get through");
+    expect(failed.text).toContain("Reason: The name on the account is another one.");
+    expect(failed.text).toContain("Check your details: https://marketo.example/dashboard/seller/payouts\n");
   });
 
   it("escapes user-controlled notification content in HTML", () => {
