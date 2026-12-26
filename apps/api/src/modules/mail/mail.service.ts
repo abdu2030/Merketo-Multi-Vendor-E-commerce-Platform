@@ -145,8 +145,10 @@ export class MailService implements OnModuleDestroy {
         return renderShippingUpdateEmail({
           recipientName: job.recipientName,
           orderNumber: job.orderNumber,
-          productTitle: job.productTitle,
+          storeName: job.storeName,
+          items: job.items ?? (job.productTitle ? [job.productTitle] : []),
           status: job.status,
+          isCorrection: job.isCorrection,
           courier: job.courier,
           trackingNumber: job.trackingNumber,
           trackingPage: job.trackingPage,
