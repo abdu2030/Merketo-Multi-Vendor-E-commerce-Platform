@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException
@@ -332,6 +333,24 @@ export class AuthService {
     });
 
     return { changed: true };
+  }
+
+  /** For a change that nobody should be able to make by finding a computer that is still signed in. */
+  async confirmPassword(userId: string, password: string) {
+    // Counted apart from signing in, so that someone who guesses here doesn't keep the owner out.
+    const attempts = `confirm:${userId}`;
+
+    this.loginRateLimit.assertCanAttempt(attempts);
+    // Counted before we know the answer, or many guesses at the same moment would all get one.
+    this.loginRateLimit.recordFailedAttempt(attempts);
+
+    const { passwordHash } = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+
+    if (!(await this.passwordService.verifyPassword(password, passwordHash))) {
+      throw new ForbiddenException("That isn’t your password.");
+    }
+
+    this.loginRateLimit.clear(attempts);
   }
 
   async refresh(refreshToken: string) {

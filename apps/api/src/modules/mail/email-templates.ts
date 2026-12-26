@@ -501,6 +501,22 @@ export function renderReviewNewsEmail(input: Extract<QueuedEmailJob, { kind: "re
   };
 }
 
+export function renderPayoutAccountEmail(input: Extract<QueuedEmailJob, { kind: "payout-account" }> & { payoutsUrl: string; resetUrl: string }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const subject = "Your payout details have changed";
+  const body = [
+    `From now on we send the money you earn to ${input.bank}, to the account that ends in ${input.ending}.`,
+    "If you didn’t change this, someone else can get into your account. Choose a new password first, and then put your own details back."
+  ];
+  const links = [{ label: "Choose a new password", url: input.resetUrl }];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "See your payouts", input.payoutsUrl, links),
+    html: emailLayout({ preheader: body[0], heading: subject, greeting: `Hi ${name},`, body, actionLabel: "See your payouts", actionUrl: input.payoutsUrl, links })
+  };
+}
+
 /** The newest order has the button, and older ones have a link. */
 export function renderOrderLinksEmail(input: { recipientName: string; orders: { orderNumber: string; placedAt: string; url: string }[] }): EmailTemplate {
   const name = input.recipientName.trim() || "there";

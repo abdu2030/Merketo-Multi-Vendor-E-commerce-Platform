@@ -102,6 +102,30 @@ describe("AuthService", () => {
     };
   }
 
+  it("asks for the password before a change that moves money, and not without end", async () => {
+    const limit = new LoginRateLimitService({ get: () => undefined } as unknown as ConfigService);
+    const { service, prisma } = createService({
+      loginRateLimit: {
+        assertCanAttempt: (who) => limit.assertCanAttempt(who),
+        recordFailedAttempt: (who) => limit.recordFailedAttempt(who),
+        clear: (who) => limit.clear(who)
+      },
+      password: { verifyPassword: jest.fn(async (password) => password === "Right123") }
+    });
+    prisma.user.findUniqueOrThrow.mockResolvedValue({ passwordHash: "hash" });
+
+    await expect(service.confirmPassword("user_1", "Right123")).resolves.toBeUndefined();
+
+    // All at the same moment, because that is how a program guesses.
+    const guesses = await Promise.allSettled(Array.from({ length: 8 }, () => service.confirmPassword("user_1", "Wrong123")));
+
+    expect(guesses.map((guess) => guess.status === "rejected" && guess.reason.status)).toEqual([403, 403, 403, 403, 403, 429, 429, 429]);
+
+    // Even the right one has to wait now, and nobody else does.
+    await expect(service.confirmPassword("user_1", "Right123")).rejects.toMatchObject({ status: 429 });
+    await expect(service.confirmPassword("user_2", "Right123")).resolves.toBeUndefined();
+  });
+
   it("requires enrollment for an admin, including after password recovery", async () => {
     const { service, prisma, jwt } = createService();
     prisma.user.findUnique.mockResolvedValue(buildUser({ role: Role.ADMIN }));
@@ -922,6 +946,7 @@ function buildPrisma() {
     $transaction: jest.fn(),
     user: {
       findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
       findFirst: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),

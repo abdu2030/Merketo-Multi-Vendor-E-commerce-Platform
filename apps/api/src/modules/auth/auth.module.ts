@@ -14,6 +14,6 @@ import { PasswordService } from "./password.service";
   imports: [NotificationsModule],
   controllers: [AuthController],
   providers: [AuthService, EmailActionRateLimitService, JwtAuthGuard, JwtTokenService, LoginRateLimitService, PasswordService, RolesGuard],
-  exports: [EmailActionRateLimitService, JwtAuthGuard, JwtTokenService, RolesGuard]
+  exports: [AuthService, EmailActionRateLimitService, JwtAuthGuard, JwtTokenService, RolesGuard]
 })
 export class AuthModule {}

@@ -142,6 +142,13 @@ export type QueuedEmailJob = EmailRecipient & (
       text: string;
     }
   | {
+      /** A seller changed where their money goes. */
+      kind: "payout-account";
+      bank: string;
+      /** The last characters of the number. */
+      ending: string;
+    }
+  | {
       kind: "order-links";
       /** The newest first. */
       orders: { linkKey: string; orderNumber: string; placedAt: string }[];

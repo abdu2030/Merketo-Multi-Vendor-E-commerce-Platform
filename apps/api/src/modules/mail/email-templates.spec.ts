@@ -5,6 +5,7 @@ import {
   renderOrderConfirmationEmail,
   renderOrderReturnEmail,
   renderPasswordResetEmail,
+  renderPayoutAccountEmail,
   renderReviewNewsEmail,
   renderSellerDecisionEmail,
   renderSellerNewOrderEmail,
@@ -40,6 +41,23 @@ describe("email templates", () => {
     expect(email.text).toContain("https://marketo.example/products/speckled-tumbler");
     expect(email.html).toContain("Fern &amp; Clay");
     expect(email.html).not.toContain("because you have a Velabro account");
+  });
+
+  it("tells a seller that their money goes somewhere else now, and what to do if they didn't ask for it", () => {
+    const email = renderPayoutAccountEmail({
+      kind: "payout-account",
+      to: "selam@example.invalid",
+      recipientName: "Selam",
+      bank: "Bank <of> Test",
+      ending: "5678",
+      payoutsUrl: "https://marketo.example/dashboard/seller/payouts",
+      resetUrl: "https://marketo.example/password-reset"
+    });
+
+    expect(email.subject).toBe("Your payout details have changed");
+    expect(email.text).toContain("Bank <of> Test, to the account that ends in 5678.");
+    expect(email.text).toContain("Choose a new password: https://marketo.example/password-reset");
+    expect(email.html).toContain("Bank &lt;of&gt; Test");
   });
 
   it("escapes user-controlled notification content in HTML", () => {

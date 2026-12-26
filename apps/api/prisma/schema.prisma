@@ -289,6 +289,7 @@ model Store {
   refunds         Refund[]
   returns         OrderReturn[]
   balanceLines    BalanceLine[]
+  payoutAccounts  PayoutAccount[]
 
   @@index([status])
   @@map("stores")
@@ -820,6 +821,22 @@ model BalanceLine {
   @@index([storeId])
   @@index([orderId])
   @@map("balance_lines")
+}
+
+/// Where a stall gets its money. Every change is a new one and the newest counts, so an older payout still shows where it went.
+model PayoutAccount {
+  id        String   @id @default(cuid())
+  storeId   String
+  /// A bank, or a mobile money service such as Telebirr.
+  bank      String
+  /// The name on the account.
+  holder    String
+  number    String
+  createdAt DateTime @default(now())
+  store     Store    @relation(fields: [storeId], references: [id])
+
+  @@index([storeId, createdAt])
+  @@map("payout_accounts")
 }
 
 model Payout {
