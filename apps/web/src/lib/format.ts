@@ -20,6 +20,12 @@ export function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
 }
 
+/** 1 January 2027, from a day such as "2027-01-01". */
+export function formatDay(day: string) {
+  // Read in UTC, or people west of London would see the day before.
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC", year: "numeric" }).format(new Date(day));
+}
+
 /** 28 to 30 December, from days such as "2026-12-28". */
 export function formatDays(from: string, to: string, month: "long" | "short" = "long") {
   // Read in UTC, or people west of London would see the day before.
