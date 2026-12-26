@@ -14,6 +14,7 @@ const { SellerDeliveryService } = require("../apps/api/dist/modules/delivery/sel
 const { PayoutAccountsService } = require("../apps/api/dist/modules/payouts/payout-accounts.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
+const { SalePricesService } = require("../apps/api/dist/modules/sale-prices/sale-prices.service");
 const { SellerDashboardService } = require("../apps/api/dist/modules/seller-dashboard/seller-dashboard.service");
 const { SellerProductsService } = require("../apps/api/dist/modules/seller-products/seller-products.service");
 const { SellerUploadsService } = require("../apps/api/dist/modules/seller-uploads/seller-uploads.service");
@@ -34,6 +35,7 @@ const accounts = new PayoutAccountsService(prisma, { confirmPassword: async () =
 const admin = new AdminProductsService(prisma, auditLogs, opening);
 const mine = new SellerProductsService(prisma, cloudinary);
 const dashboard = new SellerDashboardService(prisma);
+const sales = new SalePricesService(prisma);
 const cart = new CartService(prisma, { invalidate: async () => {} });
 const shop = new ProductsService(prisma);
 const stalls = new StallsService(prisma, shop);
@@ -159,6 +161,29 @@ test("the seller sees what is left, with the product that is closest to the shop
   assert.equal(await setup(), null);
 });
 
+test("the days that a price counts begin when the stall opens, not when we approve the product", async () => {
+  const stall = await createStall();
+  const mug = () => db.product.findUniqueOrThrow({ where: { id: stall.productId } });
+  await steps.product(stall);
+  assert.deepEqual([(await mug()).status, (await mug()).inShopSince], ["APPROVED", null]);
+
+  // Nobody could buy it at this price, so there is no old price to show yet.
+  await assert.rejects(sales.set(stall.userId, stall.productId, { priceCents: 1000, startsOn: day(40), endsOn: day(45) }), { status: 409, message: "Only something that is in the shop can have a sale price." });
+  assert.deepEqual(await sales.getAll(stall.userId), []);
+  // It went back for another look and was approved again.
+  await mine.update(stall.userId, stall.productId, { title: "Mug with a handle", priceCents: 3000 });
+  await steps.product(stall);
+
+  for (const name of ["hasPhoto", "hasDelivery", "hasAccount"]) await steps[name](stall);
+  const { openedAt } = await read(stall);
+  const { inShopSince, leftShopAt } = await mug();
+  assert.ok(Math.abs(inShopSince - openedAt) < 5000);
+  assert.equal(leftShopAt, null);
+  const [{ isInShop, wait }] = await sales.getAll(stall.userId);
+  assert.deepEqual([isInShop, wait.until >= day(30)], [true, true]);
+  await assert.rejects(sales.set(stall.userId, stall.productId, { priceCents: 1000, startsOn: day(20), endsOn: day(25) }), { status: 409 });
+});
+
 test("what was in a cart already can't be bought while the stall is closed", async () => {
   const stall = await createStall();
   const buyer = await createUser();
@@ -218,6 +243,7 @@ test("a suspended stall stays hidden until we let it back in", async () => {
   assert.equal(await isSeen(stall), true);
 });
 
+const day = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 const read = ({ id }) => db.store.findUniqueOrThrow({ where: { id } });
 
 /** Everywhere that a shopper could come across it. It is either on all of them or on none. */
