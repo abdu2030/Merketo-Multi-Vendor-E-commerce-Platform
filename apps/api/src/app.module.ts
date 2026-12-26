@@ -11,6 +11,7 @@ import { AdminProductsModule } from "./modules/admin-products/admin-products.mod
 import { AuthModule } from "./modules/auth/auth.module";
 import { CartModule } from "./modules/cart/cart.module";
 import { CategoriesModule } from "./modules/categories/categories.module";
+import { ChatsModule } from "./modules/chats/chats.module";
 import { CheckoutModule } from "./modules/checkout/checkout.module";
 import { DeliveryModule } from "./modules/delivery/delivery.module";
 import { DiscountsModule } from "./modules/discounts/discounts.module";
@@ -51,6 +52,7 @@ const nodeEnv = process.env.NODE_ENV?.trim() || "development";
     JobsModule,
     AuthModule,
     CartModule,
+    ChatsModule,
     CheckoutModule,
     DeliveryModule,
     DiscountsModule,
