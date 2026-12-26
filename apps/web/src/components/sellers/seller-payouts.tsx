@@ -2,14 +2,21 @@
 
 import { useOwnData } from "@/components/auth/use-own-data";
 import { PayoutStatus } from "@/components/payouts/payout-status";
+import { PayoutDetails } from "@/components/sellers/payout-details";
 import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
 import { useOnReturn } from "@/components/ui/use-on-return";
 import { formatDate, formatDay, formatDays, formatMoney, plural } from "@/lib/format";
-import { DAYS_AFTER_ARRIVAL, getSellerPayouts, WaitingOrder, WaitingOrders } from "@/lib/payouts";
+import { DAYS_AFTER_ARRIVAL, getPayoutAccount, getSellerPayouts, WaitingOrder, WaitingOrders } from "@/lib/payouts";
+
+async function getPage(accessToken: string) {
+  const [payouts, account] = await Promise.all([getSellerPayouts(accessToken), getPayoutAccount(accessToken)]);
+
+  return { ...payouts, account };
+}
 
 /** What a stall gets next, what comes later, and what it got before. */
 export function SellerPayouts() {
-  const { data, error, isLoading, reload } = useOwnData(getSellerPayouts, "We couldn’t load your payouts. Please try again.");
+  const { data, error, isLoading, reload } = useOwnData(getPage, "We couldn’t load your payouts. Please try again.");
   const notice = error ? (
     <Notice className="mt-6">
       {error}{" "}
@@ -30,7 +37,7 @@ export function SellerPayouts() {
     );
   }
 
-  const { feeBasisPoints, later, next, paidCents, payouts } = data;
+  const { account, feeBasisPoints, later, next, paidCents, payouts } = data;
   const friday = `Friday ${formatDays(next.day, next.day)}`;
 
   return (
@@ -42,6 +49,7 @@ export function SellerPayouts() {
         </p>
       </PageHead>
       {notice}
+      {account ? null : <Notice className="mt-6">Tell us where your money should go. Until then we can’t pay you.</Notice>}
 
       <div className="my-10">
         <Figures>
@@ -60,6 +68,8 @@ export function SellerPayouts() {
         <Orders nothing="Once an order has been with its buyer for a week, it shows up here." orders={next} title={`On ${friday}`} />
         <Orders nothing="Orders that aren’t ready to be paid out show up here." orders={later} title="Later" />
       </div>
+
+      <PayoutDetails account={account} onSaved={reload} />
 
       <section className="mt-12">
         <h2 className="text-[1.375rem]">What you got so far</h2>

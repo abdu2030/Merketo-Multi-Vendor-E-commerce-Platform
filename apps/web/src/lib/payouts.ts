@@ -11,6 +11,9 @@ export type PayoutAccount = {
   since: string;
 };
 
+/** As it is typed. The password is there because someone who finds an open computer mustn't be able to send the money to themselves. */
+export type PayoutAccountForm = { bank: string; holder: string; number: string; password: string };
+
 /** Without a day, something has to happen before anyone knows when the money comes. */
 export type WaitingOrder = { orderNumber: string; placedAt: string; amountCents: number; day: string | null; waitsFor: "RETURN" | "SENDING" | null };
 
@@ -36,6 +39,14 @@ export type SellerPayouts = {
   /** The newest first. */
   payouts: Payout[];
 };
+
+export async function getPayoutAccount(accessToken: string) {
+  return (await apiRequest<{ account: PayoutAccount | null }>("/seller/payouts/account", { token: accessToken })).account;
+}
+
+export async function savePayoutAccount(accessToken: string, form: PayoutAccountForm) {
+  return (await apiRequest<{ account: PayoutAccount }>("/seller/payouts/account", { method: "PUT", token: accessToken, body: JSON.stringify(form) })).account;
+}
 
 export function getSellerPayouts(accessToken: string) {
   return apiRequest<SellerPayouts>("/seller/payouts", { token: accessToken });
