@@ -19,6 +19,8 @@ import { giveBackAsSeller, type GiveBackChoice } from "@/lib/refunds";
 import { isOpen } from "@/lib/returns";
 import { groupByOrder, groupByParcel, needsSending, type ParcelInput, type SellerFulfillmentStatus, type SellerOrderItem, updateParcel } from "@/lib/seller-orders";
 
+const PACKING_SLIPS = "/dashboard/seller/orders/packing-slips";
+
 const statusOptions: Array<{ label: string; value: SellerFulfillmentStatus | "" }> = [
   { label: "All", value: "" },
   { label: "Paid", value: "PAID" },
@@ -131,7 +133,16 @@ export function SellerOrders() {
 
   return (
     <>
-      <PageHead title="Orders" />
+      <PageHead
+        actions={
+          groupByOrder(items.filter(needsSending)).length > 1 ? (
+            <Link className="btn btn-outline btn-small" href={PACKING_SLIPS}>
+              Print all packing slips
+            </Link>
+          ) : null
+        }
+        title="Orders"
+      />
 
       <div className="-mx-4 mt-5 flex gap-7 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0">
         {statusOptions.map((option) => (
@@ -252,6 +263,11 @@ function OrderRow({ children, items }: { children: ReactNode; items: SellerOrder
           ))}
           {delivery && items.some(needsSending) ? <DueDay className="mt-1 font-semibold" sendBy={delivery.sendBy} /> : null}
           <div className="mt-1 flex flex-wrap gap-x-6">
+            {address ? (
+              <Link className="link py-1 text-sm" href={`${PACKING_SLIPS}?order=${order.id}`}>
+                Packing slip<span className="sr-only"> for {order.orderNumber}</span>
+              </Link>
+            ) : null}
             <WriteTo
               access={stallChats(accessToken)}
               chatId={chatId}

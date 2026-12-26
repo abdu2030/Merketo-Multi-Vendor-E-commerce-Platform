@@ -106,6 +106,31 @@ export function groupByParcel(items: SellerOrderItem[]) {
   return groupBy(items, (item) => (needsSending(item) ? "" : [item.sellerFulfillmentStatus, item.courier, item.trackingNumber].join("|")));
 }
 
+export type PackingSlip = {
+  items: SellerOrderItem[];
+  /** What the buyer bought from this stall in the same order, and gets in another parcel. */
+  separately: SellerOrderItem[];
+};
+
+/** A slip for everything that still has to be sent, or for one order. One that is on its way already can be printed again. */
+export function toPackingSlips(items: SellerOrderItem[], orderId?: string): PackingSlip[] {
+  return groupByOrder(items)
+    .filter(([{ order }]) => !orderId || order.id === orderId)
+    .flatMap((ordered) => {
+      const parcels = groupByParcel(ordered);
+      const toSend = parcels.filter(([item]) => needsSending(item));
+      const onTheWay = orderId ? parcels.filter(([item]) => item.sellerFulfillmentStatus === "SHIPPED") : [];
+
+      return (toSend.length ? toSend : onTheWay).map((parcel) => ({
+        items: parcel,
+        separately: ordered.filter((item) => !parcel.includes(item) && (needsSending(item) || hasLeftStall(item.sellerFulfillmentStatus)))
+      }));
+    })
+    .sort((a, b) => dueDay(a).localeCompare(dueDay(b)));
+}
+
+const dueDay = ({ items: [{ delivery, order }] }: PackingSlip) => delivery?.sendBy ?? order.placedAt.slice(0, 10);
+
 export function getSellerOrders(accessToken: string) {
   return apiRequest<SellerOrdersResponse>("/seller/orders", { token: accessToken });
 }

@@ -1,7 +1,7 @@
 import { dayFromNow, formatDays } from "@/lib/format";
 
 /** When an order has to leave the stall. */
-export function DueDay({ className, sendBy }: { className: string; sendBy: string }) {
+export function DueDay({ className = "", sendBy }: { className?: string; sendBy: string }) {
   const today = dayFromNow();
   const day = formatDays(sendBy, sendBy, "short");
 
