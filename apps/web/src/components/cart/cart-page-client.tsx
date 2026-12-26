@@ -17,6 +17,7 @@ import { signInPath } from "@/lib/after-sign-in";
 import { groupByStore } from "@/lib/by-store";
 import { CartItem, CartSummary, getCartSummary, removeCartItem, updateCartItem } from "@/lib/cart";
 import { formatMoney, messageFrom } from "@/lib/format";
+import { describePause } from "@/lib/named-stall";
 
 /** Starts again for each person, so that nobody sees the cart of whoever was signed in before them. */
 export function CartPageClient() {
@@ -195,6 +196,7 @@ function CartPage() {
                 <Link className="inline-block py-1 font-semibold underline-offset-4 hover:underline" href={`/stalls/${store.slug}`}>
                   {store.name}
                 </Link>
+                {store.pause ? <p className="pb-2 text-sm font-semibold text-tomato">{describePause(store.name, store.pause)}</p> : null}
                 {items.map((item) => (
                   <CartLine
                     isPending={pendingItemId === item.id}
@@ -207,6 +209,7 @@ function CartPage() {
                 <StallDelivery
                   className="border-t border-line py-3 text-sm"
                   delivery={quote.delivery}
+                  isPaused={Boolean(store.pause)}
                   itemsCents={items.reduce((sum, item) => sum + item.pricing.lineTotalCents, 0)}
                   storeId={store.id}
                 />
@@ -227,7 +230,7 @@ function CartPage() {
               </div>
             </>
           ) : null}
-          {canCheckout ? null : <Notice className="mt-4 lg:bg-paper">Something here has sold out or changed. Change or remove it, then check out.</Notice>}
+          {canCheckout ? null : <Notice className="mt-4 lg:bg-paper">Something here can’t be bought right now. Change or remove it, then check out.</Notice>}
           <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-4 py-3 lg:static lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0">
             <button className="btn w-full" disabled={!canCheckout} onClick={handleCheckout} type="button">
               Check out, {total}
@@ -274,6 +277,8 @@ function CartLine({
   const { optionLabel, pricing, product, quantity, stock, validation } = item;
   const name = optionLabel ? `${product.title}, ${optionLabel}` : product.title;
   const mostAllowed = Math.max(1, stock.availableQuantity);
+  // The stall says it once, above everything that comes from there.
+  const issues = validation.issues.filter(({ code }) => code !== "STALL_PAUSED");
 
   return (
     <article className="flex gap-3.5 border-t border-line py-4 first-of-type:border-t-0 sm:gap-5">
@@ -286,7 +291,7 @@ function CartLine({
         </Link>
         {optionLabel ? <p className="break-words text-sm text-muted">{optionLabel}</p> : null}
         {quantity > 1 ? <p className="text-sm text-muted">{formatMoney(pricing.unitPriceCents, pricing.currency)} each</p> : null}
-        {validation.issues.map((issue) => (
+        {issues.map((issue) => (
           <p className="mt-1 text-sm font-semibold text-tomato" key={issue.code}>
             {issue.message}
           </p>
@@ -309,7 +314,7 @@ function CartLine({
               <button
                 aria-label={`One more ${name}`}
                 className="grid h-full w-10 place-items-center text-lg hover:bg-linen disabled:cursor-not-allowed disabled:text-edge"
-                disabled={isPending || quantity >= mostAllowed}
+                disabled={isPending || quantity >= mostAllowed || Boolean(product.store.pause)}
                 onClick={() => onUpdateQuantity(quantity + 1)}
                 type="button"
               >

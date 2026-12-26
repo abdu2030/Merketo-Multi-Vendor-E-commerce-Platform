@@ -1,5 +1,5 @@
 import { keepCartKey, requestAsCartOwner } from "./cart-owner";
-import type { NamedStall } from "./named-stall";
+import type { NamedStall, StallPause } from "./named-stall";
 import type { OrderKey } from "./orders";
 
 export const CART_UPDATED_EVENT = "marketplace:cart-updated";
@@ -38,7 +38,7 @@ export type CartItem = {
       name: string;
       slug: string;
     };
-    store: NamedStall & { id: string };
+    store: NamedStall & { id: string; pause: StallPause | null };
     image: CartImage | null;
   };
   pricing: {
@@ -118,8 +118,8 @@ export function addCartItem(accessToken: string | null, item: { productId: strin
   return addToCart(accessToken, "/cart/items", item);
 }
 
-/** Something from an order that isn't in the cart again, or not as many of it. CHOICE means that it comes in options now. */
-export type MissingItem = { itemId: string; reason: "GONE" | "CHOICE" | "SOLD_OUT" | "FEWER"; available: number };
+/** Something from an order that isn't in the cart again, or not as many of it. CHOICE means that it comes in options now, and PAUSED that its stall is on a break. */
+export type MissingItem = { itemId: string; reason: "GONE" | "PAUSED" | "CHOICE" | "SOLD_OUT" | "FEWER"; available: number };
 
 /** Puts whatever an order had, and is still for sale, into the cart. Doing it twice changes nothing. */
 export function buyAgain(accessToken: string | null, order: OrderKey) {
