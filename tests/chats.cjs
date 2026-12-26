@@ -19,7 +19,7 @@ const emails = [];
 const emailQueue = { enqueue: async (_id, job) => emails.push(job) };
 const chats = new ChatsService(prisma);
 const mailer = new ChatMailer(prisma, emailQueue);
-const reports = new ReportedChatsService(prisma, new AuditLogsService(prisma));
+const reports = new ReportedChatsService(prisma, new AuditLogsService(prisma), emailQueue);
 const dashboard = new SellerDashboardService(prisma);
 
 let categoryId;
@@ -237,8 +237,12 @@ test("an administrator reads a conversation only after a report, and can close i
   await chats.write(buyer, chatId, "No, thank you.");
 
   await reports.report(buyer, chatId, { reason: "PAY_ELSEWHERE" });
+  const before = emails.length;
   const decided = await Promise.allSettled([1, 2].map(() => reports.decide(adminId, chatId, { decision: "CLOSE", reason: "Asked for money outside Velabro." })));
   assert.deepEqual(decided.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+  assert.deepEqual(emails.slice(before).map(({ about, forStall, from, kind, reason }) => [kind, forStall, from, about, reason]).sort((a, b) => a[1] - b[1]), [
+    ["chat-closed", false, stall.name, mug.title, "Asked for money outside Velabro."], ["chat-closed", true, "Hana B.", mug.title, "Asked for money outside Velabro."]
+  ]);
   await assert.rejects(chats.write(buyer, chatId, "Hello?"), { status: 409 });
   await assert.rejects(chats.write(seller, chatId, "Hello?"), { status: 409 });
   await assert.rejects(chats.askAboutProduct(buyer.userId, mug.id, "Hello?"), { status: 409 });
@@ -274,6 +278,12 @@ test("the one that waits longest is first, and two administrators can't both dec
   // A report that nobody decided about is still there for the next one, and a closed one has none.
   assert.equal(Boolean(reportedAt), left.length > 0);
   assert.equal(Boolean(closedAt && left.length), false);
+
+  // The seller of a stall that we closed too can't read it, so the email would send them nowhere.
+  await db.store.update({ where: { id: stall.id }, data: { status: "SUSPENDED" } });
+  const before = emails.length;
+  await reports.decide(adminId, second, { decision: "CLOSE", reason: "It was rude." });
+  assert.deepEqual(emails.slice(before).map(({ forStall }) => forStall), [false]);
 });
 
 test("long conversations and long lists come in pages", async () => {

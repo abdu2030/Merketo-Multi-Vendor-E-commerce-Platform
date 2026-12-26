@@ -158,6 +158,11 @@ export type QueuedEmailJob = EmailRecipient & (
       kind: "chat-message";
       text: string;
     } & ChatNews)
+  | ({
+      /** An administrator closed a conversation. */
+      kind: "chat-closed";
+      reason: string;
+    } & ChatNews)
   | {
       /** A seller changed where their money goes. */
       kind: "payout-account";

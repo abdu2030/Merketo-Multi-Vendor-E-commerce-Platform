@@ -167,6 +167,7 @@ export class MailService implements OnModuleDestroy {
           orderUrl: job.orderId ? this.buyerOrderUrl({ ...job, orderId: job.orderId }) : `${this.frontendUrl}/dashboard/orders`,
           forVisitor: Boolean(job.linkKey)
         });
+      case "chat-closed":
       case "chat-message":
         return renderChatEmail({ ...job, chatUrl: this.chatUrl(job), forVisitor: Boolean(job.linkKey) });
       case "payout-account":

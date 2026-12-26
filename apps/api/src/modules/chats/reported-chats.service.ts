@@ -1,7 +1,10 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { ChatSide, Prisma } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
+import { EmailQueueService } from "../jobs/email-queue.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { openStallWhere } from "../products/products.service";
+import { chatEmailSelect, emailAboutClosing } from "./chat-emails";
 import { NOT_THERE } from "./chats.service";
 import { chatSelect, describeTopic, readMessages } from "./describe-chat";
 import { ChatDecision, DecideChatDto, ListReportedChatsDto, ReportChatDto } from "./dto/chat.dto";
@@ -15,7 +18,8 @@ const closed = { closedAt: { not: null } } satisfies Prisma.ChatWhereInput;
 export class ReportedChatsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditLogs: AuditLogsService
+    private readonly auditLogs: AuditLogsService,
+    private readonly emailQueue: EmailQueueService
   ) {}
 
   /** Each side counts once until an administrator decides, and gets the same answer when it asks again. */
@@ -78,6 +82,15 @@ export class ReportedChatsService {
       await tx.chatReport.deleteMany({ where: { chatId: id } });
       await this.auditLogs.create({ actorUserId: adminId, action: `ADMIN_CHAT_${decision}`, entity: "Chat", entityId: id, metadata: { reports, ...(reason ? { reason } : {}) } }, tx);
     });
+
+    if (decision === "CLOSE") {
+      const chat = await this.prisma.chat.findUniqueOrThrow({ where: { id }, select: chatEmailSelect });
+      // A seller whose stall we closed too can't read it any more.
+      const isStallOpen = await this.prisma.chat.count({ where: { id, store: openStallWhere } });
+      const readers = isStallOpen ? [ChatSide.BUYER, ChatSide.STALL] : [ChatSide.BUYER];
+      const now = Date.now();
+      await Promise.all(readers.map((reader) => this.emailQueue.enqueue(`chat-closed-${id}-${now}-${reader}`, emailAboutClosing(chat, reader, reason))));
+    }
   }
 }
 
