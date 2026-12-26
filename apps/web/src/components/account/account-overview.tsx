@@ -92,7 +92,7 @@ export function AccountOverview() {
 /** Buyers see the invitation to sell at the bottom of every page already. */
 function nextStepFor(role?: AuthUser["role"]) {
   if (role === "SELLER") {
-    return { action: "Go to your stall", href: "/dashboard/seller", text: "See what needs sending and what’s running low.", title: "Your stall is open" };
+    return { action: "Go to your stall", href: "/dashboard/seller", text: "See what needs doing first.", title: "Run your stall" };
   }
 
   if (role === "ADMIN") {

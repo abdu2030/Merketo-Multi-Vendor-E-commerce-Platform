@@ -71,8 +71,14 @@ export function ProductReview() {
       throw caught;
     });
     setProducts((current) => current?.filter(({ id }) => id !== product.id) ?? null);
+
+    // The stall may have opened with it, and then its other products go straight into the shop.
+    if (!product.store.openedAt) {
+      void load();
+    }
+
     setDeciding(null);
-    setDone(decision === "approve" ? `${product.title} is in the shop.` : `${product.title} wasn’t accepted.`);
+    setDone(decision === "approve" ? `${product.title} is ${product.store.openedAt ? "in the shop" : "approved"}.` : `${product.title} wasn’t accepted.`);
     void refresh();
   }
 
@@ -175,7 +181,9 @@ export function ProductReview() {
           onDecide={decide}
           text={
             deciding.decision === "approve"
-              ? "Shoppers will see it in the shop straight away."
+              ? deciding.product.store.openedAt
+                ? "Shoppers will see it in the shop straight away."
+                : "This stall isn’t open yet. Shoppers see it as soon as the stall has everything it needs."
               : "It stays hidden from shoppers. The stall can read your reason, so say what they should change."
           }
           title={deciding.decision === "approve" ? `Approve ${deciding.product.title}?` : `Turn down ${deciding.product.title}?`}
