@@ -53,7 +53,9 @@ export class SellerProductsService {
   }
 
   async getOne(userId: string, productId: string) {
-    return formatSellerProduct(await this.findOwnedProduct(userId, productId));
+    const product = await this.findOwnedProduct(userId, productId);
+
+    return { ...formatSellerProduct(product), turnedDownBecause: product.status === ProductStatus.REJECTED ? await this.findReason(productId) : null };
   }
 
   /** A name and a category are enough to begin. Asking twice, after a bad connection, gives the same draft. */
@@ -346,6 +348,18 @@ export class SellerProductsService {
     }
 
     return (await this.wasOnSale(id)) ? undefined : this.createUniqueProductSlug(wanted, id);
+  }
+
+  /** Why an administrator turned it down. Reasons from before sellers could see them aren't shown. */
+  private async findReason(productId: string) {
+    const decision = await this.prisma.auditLog.findFirst({
+      where: { entity: "Product", entityId: productId, action: "PRODUCT_REJECTED" },
+      orderBy: { createdAt: "desc" },
+      select: { metadata: true }
+    });
+    const { isForSeller, reason } = (decision?.metadata ?? {}) as { isForSeller?: boolean; reason?: string };
+
+    return (isForSeller && reason) || null;
   }
 
   private async findApprovedStore(userId: string) {

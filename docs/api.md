@@ -132,7 +132,7 @@ Errors use:
 | GET | `/seller/products` | Seller | List seller products |
 | GET | `/seller/products/stock` | Seller | How many are left of everything that isn't archived, with each option |
 | PATCH | `/seller/products/stock` | Seller | New numbers for up to 500 things at once. All of them are saved, or none |
-| GET | `/seller/products/:id` | Seller | Product detail |
+| GET | `/seller/products/:id` | Seller | Product detail, and why it was turned down |
 | POST | `/seller/products/drafts` | Seller | Start a draft with a name and a category. The same request again gives the same draft |
 | POST | `/seller/products` | Seller | Create product |
 | PATCH | `/seller/products/:id` | Seller | Update product |
@@ -321,7 +321,7 @@ Admin routes require an authenticated `ADMIN` user.
 | GET | `/admin/products/pending` | Pending product moderation |
 | GET | `/admin/products/:id` | Product moderation detail |
 | PATCH | `/admin/products/:id/approve` | Approve product |
-| PATCH | `/admin/products/:id/reject` | Reject product |
+| PATCH | `/admin/products/:id/reject` | Reject product. The seller can read the reason |
 | GET | `/admin/categories` | Category list |
 | GET | `/admin/categories/tree` | Category tree |
 | POST | `/admin/categories` | Create category |

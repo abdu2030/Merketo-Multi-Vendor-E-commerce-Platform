@@ -171,7 +171,7 @@ export function ProductReview() {
           text={
             deciding.decision === "approve"
               ? "Shoppers will see it in the shop straight away."
-              : "It stays hidden from shoppers, and your reason is kept on record."
+              : "It stays hidden from shoppers. The stall can read your reason, so say what they should change."
           }
           title={deciding.decision === "approve" ? `Approve ${deciding.product.title}?` : `Turn down ${deciding.product.title}?`}
         />
