@@ -197,7 +197,7 @@ The answer is 409 when `seen` is not what is in stock now, unless the number is 
 | GET | `/categories/tree` | No | Public category tree |
 | GET | `/products` | No | Public product list. `?deliverTo=ET&arrivesWithin=7` keeps what gets to that country in 7 days (3, 7, 14 or 30) |
 | GET | `/products/:slug` | No | Public product detail. `?deliverTo=ET` adds the cost and dates of delivery to that country |
-| GET | `/products?colours=Blue&sizes=42&stalls=fern-clay` | No | Repeat a filter for more than one. `withChoices=true` also lists what there is to choose |
+| GET | `/products?colours=Blue&sizes=42&stalls=fern-clay` | No | Repeat a filter for more than one. `withChoices=true` also lists what there is to choose. `sale=true` keeps what costs less than usual now |
 | GET | `/search/suggestions?q=` | No | Products, stalls and categories for a half-typed search |
 | GET | `/home` | No | The published home page, or null while nothing is published |
 | GET | `/home/collections/:slug` | No | One published collection with all its products |
