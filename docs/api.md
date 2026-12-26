@@ -129,6 +129,9 @@ Errors use:
 | PATCH | `/seller/store/settings` | Seller | Update store settings, such as the texts and `awningColor` |
 | PUT | `/seller/store/pause` | Seller | Close the stall for a while. With `reopensOn`, a day such as `2027-01-10`, it opens again by itself. See [stall-pause.md](stall-pause.md) |
 | DELETE | `/seller/store/pause` | Seller | Open it again now |
+| GET | `/seller/store/sale-prices` | Seller | What is in the shop, each with its sale and the first day that a sale can start. |
+| PUT | `/seller/store/sale-prices/:productId` | Seller | Set or change a sale: `priceCents`, `endsOn` and, to start later, `startsOn` |
+| DELETE | `/seller/store/sale-prices/:productId` | Seller | End a sale now, or cancel one that is planned |
 | GET | `/seller/store/delivery` | Seller | Delivery prices and the days needed to send an order |
 | PUT | `/seller/store/delivery` | Seller | Replace all of them |
 | GET | `/seller/products` | Seller | List seller products |
