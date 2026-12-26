@@ -11,6 +11,11 @@ export class WriteDto {
   text!: string;
 }
 
+export class WriteToStallDto extends WriteDto {
+  @IsCuid({ message: "Choose the stall to write to." })
+  storeId!: string;
+}
+
 export class ReadChatDto {
   /** The oldest message that is on the page already. */
   @IsOptional()

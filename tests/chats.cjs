@@ -71,8 +71,61 @@ test("nobody else can read a conversation or write in it", async () => {
   assert.deepEqual((await chats.getOne(buyer, chatId, elsewhere.message.id)).messages.filter(({ id }) => id !== message.id), []);
 });
 
-test("long conversations come in pages", async () => {
-  const { buyer, mug } = await createShop();
+test("each stall in an order has its own conversation, also for someone without an account", async () => {
+  const { buyer, mug, seller, stall } = await createShop();
+  const other = await createShop();
+  const { id: orderId, orderNumber } = await createOrder([mug, other.mug], { buyerId: buyer.userId });
+  const theirs = { id: orderId, buyerId: buyer.userId };
+
+  const [first, second, elsewhere] = await Promise.all([
+    chats.askAboutOrder(theirs, stall.id, "Where is it?"),
+    chats.askAboutOrder(theirs, stall.id, "It hasn’t arrived."),
+    chats.askAboutOrder(theirs, other.stall.id, "Thank you, it’s lovely.")
+  ]);
+  assert.equal(first.chatId, second.chatId);
+  assert.notEqual(first.chatId, elsewhere.chatId);
+  const seen = await chats.getOne(seller, first.chatId);
+  assert.deepEqual([seen.about.name, seen.about.orderId, seen.messages.length], [`Order ${orderNumber}`, orderId, 2]);
+  assert.equal((await db.orderItem.findUnique({ where: { id: seen.about.orderItemId } })).storeId, stall.id);
+  await assert.rejects(chats.askAboutOrder({ id: orderId, buyerId: other.buyer.userId }, stall.id, "Hello"), { status: 404 });
+  await assert.rejects(chats.askAboutOrder(theirs, (await createShop()).stall.id, "Hello"), { status: 404 });
+
+  const linkKey = randomUUID();
+  const visit = await createOrder([mug], { linkKey, contactName: "Noor Haddad", contactEmail: "noor@example.invalid" });
+  const visitor = { side: "BUYER", linkKey };
+  const asked = await chats.askAboutOrder({ linkKey }, stall.id, "Can you wrap it?");
+  assert.deepEqual([(await chats.getOne(seller, asked.chatId)).buyerName, (await chats.getOne(seller, asked.chatId)).about.orderId], ["Noor H.", visit.id]);
+  await chats.write(seller, asked.chatId, "Of course.");
+  assert.equal((await chats.getOne(visitor, asked.chatId)).messages.length, 2);
+  await assert.rejects(chats.getOne(visitor, first.chatId), { status: 404 });
+});
+
+test("a seller writes first about an order in their stall, and only about that", async () => {
+  const { buyer, mug, seller, stall } = await createShop();
+  const other = await createShop();
+  const { id: orderId } = await createOrder([mug], { buyerId: buyer.userId });
+
+  const [mine, theirs] = await Promise.all([
+    chats.writeToBuyer(seller.userId, orderId, "Blue is sold out. Is green fine?"),
+    chats.askAboutOrder({ id: orderId, buyerId: buyer.userId }, stall.id, "When will you send it?")
+  ]);
+  assert.equal(mine.chatId, theirs.chatId);
+  await assert.rejects(chats.writeToBuyer(other.seller.userId, orderId, "Hello"), { status: 404 });
+  await assert.rejects(chats.writeToBuyer(buyer.userId, orderId, "Hello"), { status: 404 });
+  const own = await createOrder([mug], { buyerId: seller.userId });
+  await assert.rejects(chats.writeToBuyer(seller.userId, own.id, "Hello"), { status: 403 });
+  const { email: contactEmail } = await db.user.findUnique({ where: { id: seller.userId } });
+  const visit = await createOrder([mug], { linkKey: randomUUID(), contactEmail, contactName: "Liya" });
+  await assert.rejects(chats.writeToBuyer(seller.userId, visit.id, "Hello"), { status: 403 });
+  await assert.rejects(chats.askAboutOrder({ linkKey: visit.linkKey }, stall.id, "Hello"), { status: 403 });
+
+  await db.store.update({ where: { id: stall.id }, data: { status: "SUSPENDED" } });
+  await assert.rejects(chats.writeToBuyer(seller.userId, orderId, "Hello"), { status: 404 });
+  await assert.rejects(chats.write(seller, mine.chatId, "Hello"), { status: 404 });
+});
+
+test("long conversations and long lists come in pages", async () => {
+  const { buyer, mug, seller, stall } = await createShop();
   const { chatId } = await chats.askAboutProduct(buyer.userId, mug.id, "0");
   const lastWeek = Date.now() - 7 * 86_400_000;
   await db.chatMessage.updateMany({ where: { chatId }, data: { createdAt: new Date(lastWeek) } });
@@ -83,17 +136,32 @@ test("long conversations come in pages", async () => {
   const oldest = await chats.getOne(buyer, chatId, earlier.messages[0].id);
   assert.deepEqual([newest.hasEarlier, earlier.hasEarlier, oldest.hasEarlier], [true, true, false]);
   assert.deepEqual([...oldest.messages, ...earlier.messages, ...newest.messages].map(({ text }) => Number(text)), Array.from({ length: 65 }, (_, n) => n));
+
+  for (let n = 0; n < 20; n += 1) {
+    const { id: orderId } = await createOrder([mug], { buyerId: buyer.userId });
+    await chats.askAboutOrder({ id: orderId, buyerId: buyer.userId }, stall.id, `Order ${n}`);
+  }
+
+  await chats.write(seller, chatId, "Last of all");
+  const [one, two] = [await chats.list(seller, 1), await chats.list(seller, 2)];
+  assert.deepEqual([one.items.length, one.hasMore, two.items.length, two.hasMore], [20, true, 1, false]);
+  assert.deepEqual([one.items[0].id, one.items[1].last.text, two.items[0].last.text], [chatId, "Order 19", "Order 0"]);
 });
 
 test("nobody writes to their own stall, or to one that was closed", async () => {
   const { buyer, mug, seller, stall } = await createShop();
   await assert.rejects(chats.askAboutProduct(seller.userId, mug.id, "Hello"), { status: 403 });
+  const own = await createOrder([mug], { buyerId: seller.userId });
+  await assert.rejects(chats.askAboutOrder({ id: own.id, buyerId: seller.userId }, stall.id, "Hello"), { status: 403 });
   const draft = await createProduct(stall, { status: "DRAFT" });
   await assert.rejects(chats.askAboutProduct(buyer.userId, draft.id, "Hello"), { status: 404 });
 
   const { chatId } = await chats.askAboutProduct(buyer.userId, mug.id, "Hello");
+  const { id: orderId } = await createOrder([mug], { buyerId: buyer.userId });
   await db.store.update({ where: { id: stall.id }, data: { status: "SUSPENDED" } });
   await assert.rejects(chats.write(buyer, chatId, "Hello?"), { status: 409 });
+  await assert.rejects(chats.askAboutOrder({ id: orderId, buyerId: buyer.userId }, stall.id, "Hello?"), { status: 409 });
+  assert.equal(await db.chat.count({ where: { orderId } }), 0);
   await assert.rejects(chats.getOne(seller, chatId), { status: 404 });
   // What was written stays there for the buyer.
   assert.equal((await chats.getOne(buyer, chatId)).messages.length, 1);
@@ -117,4 +185,12 @@ async function createShop() {
 const createProduct = (stall, data = {}) =>
   db.product.create({
     data: { storeId: stall.id, categoryId, title: `Mug ${randomUUID()}`, slug: randomUUID(), description: "Fixture", priceCents: 1000, stockQuantity: 9, status: "APPROVED", ...data }
+  });
+
+const createOrder = (products, data) =>
+  db.order.create({
+    data: {
+      orderNumber: randomUUID(), status: "PAID", subtotalCents: 1000, totalCents: 1000, shippingAddress: {}, ...data,
+      items: { create: products.map(({ id, storeId, title }) => ({ storeId, productId: id, productTitle: title, unitPriceCents: 1000, quantity: 1, totalCents: 1000 })) }
+    }
   });

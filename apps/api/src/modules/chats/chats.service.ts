@@ -1,9 +1,11 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { ChatSide, Prisma } from "@prisma/client";
+import { buyerOf, contactSelect, Theirs } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { buildPublicVisibilityWhere, openStallWhere } from "../products/products.service";
+import { stallOf } from "../reviews/what-to-review";
 import { chatSelect, describeChat, describeMessage, readMessages } from "./describe-chat";
-import { chatsOf, lockChat, Party } from "./whose-chat";
+import { chatsOf, lockChat, Party, stallOfSeller } from "./whose-chat";
 
 const CHATS_ON_A_PAGE = 20;
 const NOT_THERE = "This conversation wasn’t found.";
@@ -64,6 +66,49 @@ export class ChatsService {
     });
   }
 
+  async askAboutOrder(theirs: Theirs, storeId: string, text: string) {
+    const order = await this.prisma.order.findFirst({
+      where: { ...theirs, items: { some: { storeId } } },
+      select: orderSelect
+    });
+
+    if (!order) {
+      throw new NotFoundException("Order was not found.");
+    }
+
+    return this.writeAboutOrder(order, storeId, ChatSide.BUYER, text);
+  }
+
+  /** A seller only starts about an order. Nobody gets messages from stalls they never bought from. */
+  async writeToBuyer(userId: string, orderId: string, text: string) {
+    const store = await this.prisma.store.findFirst({ where: stallOfSeller(userId), select: { id: true } });
+    const order = store && (await this.prisma.order.findFirst({ where: { id: orderId, items: { some: { storeId: store.id } } }, select: orderSelect }));
+
+    if (!order) {
+      throw new NotFoundException("Order was not found.");
+    }
+
+    return this.writeAboutOrder(order, store.id, ChatSide.STALL, text);
+  }
+
+  /** One conversation for each stall in an order, whoever starts it. */
+  private async writeAboutOrder(order: OrderRecord, storeId: string, side: ChatSide, text: string) {
+    const { buyerId, id: orderId } = order;
+
+    // Also when they bought it without their account.
+    if (await this.prisma.store.count({ where: { id: storeId, ...stallOf(buyerOf(order).email) } })) {
+      throw new ForbiddenException("You bought this from your own stall.");
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      // Both sides can start at the same moment, and then the second one joins the first.
+      await tx.chat.createMany({ data: { orderId, storeId, buyerId }, skipDuplicates: true });
+      const { id } = await tx.chat.findUniqueOrThrow({ where: { orderId_storeId: { orderId, storeId } }, select: { id: true } });
+
+      return this.add(tx, id, side, text);
+    });
+  }
+
   write(party: Party, id: string, text: string) {
     return this.prisma.$transaction(async (tx) => {
       if (!(await tx.chat.count({ where: { AND: [{ id }, chatsOf(party)] } }))) {
@@ -92,3 +137,7 @@ export class ChatsService {
     return { chatId, message: describeMessage(message) };
   }
 }
+
+const orderSelect = { id: true, buyerId: true, ...contactSelect, buyer: { select: { email: true, fullName: true } } } satisfies Prisma.OrderSelect;
+
+type OrderRecord = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
