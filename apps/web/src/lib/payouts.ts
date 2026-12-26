@@ -40,6 +40,19 @@ export type SellerPayouts = {
   payouts: Payout[];
 };
 
+/** What a payout is made of. The fee comes off the two others. A refund has amounts below zero, also for the fee that comes back with it. */
+type Parts = { itemsCents: number; deliveryCents: number; feeCents: number };
+
+export type StatementLine = Parts & { id: string; orderNumber: string; amountCents: number; createdAt: string };
+
+export type PayoutStatement = Payout & {
+  /** The bank's name for the transfer. */
+  reference: string | null;
+  failureReason: string | null;
+  totals: Parts;
+  lines: StatementLine[];
+};
+
 export async function getPayoutAccount(accessToken: string) {
   return (await apiRequest<{ account: PayoutAccount | null }>("/seller/payouts/account", { token: accessToken })).account;
 }
@@ -50,4 +63,8 @@ export async function savePayoutAccount(accessToken: string, form: PayoutAccount
 
 export function getSellerPayouts(accessToken: string) {
   return apiRequest<SellerPayouts>("/seller/payouts", { token: accessToken });
+}
+
+export function getSellerPayout(accessToken: string, id: string) {
+  return apiRequest<PayoutStatement>(`/seller/payouts/${encodeURIComponent(id)}`, { token: accessToken });
 }

@@ -57,9 +57,9 @@ export function Figure({ label, note, value }: { label: string; note?: ReactNode
   );
 }
 
-export function SummaryRow({ label, value }: { label: string; value: ReactNode }) {
+export function SummaryRow({ className = "", label, value }: { className?: string; label: string; value: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-6 py-1">
+    <div className={`flex items-baseline justify-between gap-6 py-1 ${className}`}>
       <dt className="text-muted">{label}</dt>
       <dd className="text-right">{value}</dd>
     </div>

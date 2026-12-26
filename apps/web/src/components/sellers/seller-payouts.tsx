@@ -3,6 +3,7 @@
 import { useOwnData } from "@/components/auth/use-own-data";
 import { PayoutStatus } from "@/components/payouts/payout-status";
 import { PayoutDetails } from "@/components/sellers/payout-details";
+import Link from "@/components/ui/link";
 import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
 import { useOnReturn } from "@/components/ui/use-on-return";
 import { formatDate, formatDay, formatDays, formatMoney, plural } from "@/lib/format";
@@ -39,6 +40,7 @@ export function SellerPayouts() {
 
   const { account, feeBasisPoints, later, next, paidCents, payouts } = data;
   const friday = `Friday ${formatDays(next.day, next.day)}`;
+  const failed = payouts.filter(({ status }) => status === "FAILED");
 
   return (
     <>
@@ -50,6 +52,14 @@ export function SellerPayouts() {
       </PageHead>
       {notice}
       {account ? null : <Notice className="mt-6">Tell us where your money should go. Until then we can’t pay you.</Notice>}
+      {failed.map(({ amountCents, day, id }) => (
+        <Notice className="mt-6" key={id}>
+          Your payout of {formatMoney(amountCents, "USD")} on {formatDay(day)} didn’t get through.{" "}
+          <Link className="link" href={`/dashboard/seller/payouts/${id}`}>
+            See why
+          </Link>
+        </Notice>
+      ))}
 
       <div className="my-10">
         <Figures>
@@ -65,20 +75,22 @@ export function SellerPayouts() {
       ) : null}
 
       <div className="grid gap-x-14 gap-y-10 xl:grid-cols-2">
-        <Orders nothing="Once an order has been with its buyer for a week, it shows up here." orders={next} title={`On ${friday}`} />
+        <Orders hidesDay nothing="Once an order has been with its buyer for a week, it shows up here." orders={next} title={`On ${friday}`} />
         <Orders nothing="Orders that aren’t ready to be paid out show up here." orders={later} title="Later" />
       </div>
 
       <PayoutDetails account={account} onSaved={reload} />
 
       <section className="mt-12">
-        <h2 className="text-[1.375rem]">What you got so far</h2>
+        <h2 className="text-[1.375rem]">All your payouts</h2>
         {payouts.length ? (
           <ul className="mt-3 max-w-3xl border-b border-line">
             {payouts.map((payout) => (
               <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t border-line py-3" key={payout.id}>
                 <div className="min-w-0">
-                  <p className="font-medium">Friday {formatDay(payout.day)}</p>
+                  <Link className="link font-medium" href={`/dashboard/seller/payouts/${payout.id}`}>
+                    Friday {formatDay(payout.day)}
+                  </Link>
                   <p className="text-sm">
                     <PayoutStatus payout={payout} />
                   </p>
@@ -95,7 +107,7 @@ export function SellerPayouts() {
   );
 }
 
-function Orders({ nothing, orders: { count, orders }, title }: { nothing: string; orders: WaitingOrders; title: string }) {
+function Orders({ hidesDay = false, nothing, orders: { count, orders }, title }: { hidesDay?: boolean; nothing: string; orders: WaitingOrders; title: string }) {
   return (
     <section className="min-w-0">
       <h2 className="text-[1.375rem]">{title}</h2>
@@ -105,7 +117,7 @@ function Orders({ nothing, orders: { count, orders }, title }: { nothing: string
             <li className="flex items-baseline justify-between gap-6 border-t border-line py-2.5" key={order.orderNumber}>
               <div className="min-w-0">
                 <p className="truncate font-medium">{order.orderNumber}</p>
-                <p className="text-sm text-muted">{describe(order)}</p>
+                <p className="text-sm text-muted">{describe(order, hidesDay)}</p>
               </div>
               <p className="flex-none font-semibold">{formatMoney(order.amountCents, "USD")}</p>
             </li>
@@ -119,12 +131,12 @@ function Orders({ nothing, orders: { count, orders }, title }: { nothing: string
   );
 }
 
-function describe({ amountCents, day, placedAt, waitsFor }: WaitingOrder) {
+function describe({ amountCents, day, placedAt, waitsFor }: WaitingOrder, hidesDay: boolean) {
   if (amountCents < 0) {
     return "The buyer got money back";
   }
 
-  const when = waitsFor === "SENDING" ? "you haven’t sent it yet" : waitsFor === "RETURN" ? "its return isn’t settled yet" : day ? `paid out on Friday ${formatDays(day, day)}` : "";
+  const when = waitsFor === "SENDING" ? "you haven’t sent it yet" : waitsFor === "RETURN" ? "its return isn’t settled yet" : day && !hidesDay ? `paid out on Friday ${formatDays(day, day)}` : "";
 
   return [`Bought ${formatDate(placedAt)}`, when].filter(Boolean).join(", ");
 }
