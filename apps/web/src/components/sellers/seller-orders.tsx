@@ -1,13 +1,13 @@
 "use client";
 
-import Link from "@/components/ui/link";
-import { type ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { WriteTo } from "@/components/chats/write-to";
-import { DueDay } from "@/components/sellers/due-day";
 import { GiveBackDialog } from "@/components/orders/give-back-dialog";
-import { type ParcelDraft, ParcelForm, readDraft, savedDraft } from "@/components/sellers/parcel-form";
+import { DueDay } from "@/components/sellers/due-day";
+import { type ParcelDraft, ParcelForm, savedDraft } from "@/components/sellers/parcel-form";
 import { useStallOrders } from "@/components/sellers/use-stall-orders";
+import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { StatusText } from "@/components/ui/status";
@@ -17,12 +17,7 @@ import { stallChats, writeToBuyer } from "@/lib/chats";
 import { formatDate, formatMoney, messageFrom } from "@/lib/format";
 import { giveBackAsSeller, type GiveBackChoice } from "@/lib/refunds";
 import { isOpen } from "@/lib/returns";
-import {
-  needsSending,
-  SellerFulfillmentStatus,
-  SellerOrderItem,
-  updateSellerOrderFulfillment,
-} from "@/lib/seller-orders";
+import { groupByOrder, groupByParcel, needsSending, type ParcelInput, type SellerFulfillmentStatus, type SellerOrderItem, updateParcel } from "@/lib/seller-orders";
 
 const statusOptions: Array<{ label: string; value: SellerFulfillmentStatus | "" }> = [
   { label: "All", value: "" },
@@ -39,17 +34,29 @@ const isClosed = ({ sellerFulfillmentStatus: status }: SellerOrderItem) => statu
 /** The buyer, the seller or an administrator was first. */
 const hasChanged = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 409;
 
+type Drafts = Partial<Record<string, ParcelDraft>>;
+
+function findDraft(drafts: Drafts, parcel: SellerOrderItem[]) {
+  const draft = parcel.map(({ id }) => drafts[id]).find(Boolean);
+
+  // When everything that the seller chose is gone, the number they typed isn't about what is left.
+  return draft?.things.length && !parcel.some(({ id }) => draft.things.includes(id)) ? undefined : draft;
+}
+
+const withDraft = (drafts: Drafts, parcel: SellerOrderItem[], draft: ParcelDraft | undefined): Drafts => ({ ...drafts, ...Object.fromEntries(parcel.map(({ id }) => [id, draft])) });
+
 export function SellerOrders() {
   const { accessToken } = useAuth();
   const { error: loadError, isLoading, orders, refresh, returns, showSaved } = useStallOrders();
   const [status, setStatus] = useState<SellerFulfillmentStatus | "">("");
-  const [drafts, setDrafts] = useState<Record<string, ParcelDraft>>({});
-  const [pendingItemId, setPendingItemId] = useState<string | null>(null);
+  /** What a seller typed and hasn't saved. Everything in a parcel has it, so it stays with the rest when one of them is cancelled. */
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [pendingId, setPendingId] = useState<string | null>(null);
   const [refundingId, setRefundingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const items = orders?.items ?? [];
-  const shown = status ? items.filter(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus === status) : items;
+  const shown = groupByOrder(items).filter((ordered) => !status || ordered.some(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus === status));
   const isListed = Boolean(orders);
 
   useEffect(() => {
@@ -62,31 +69,32 @@ export function SellerOrders() {
     }
   }, [isListed]);
 
-  async function saveFulfillment(item: SellerOrderItem, draft: ParcelDraft) {
-    if (!accessToken || pendingItemId) {
+  async function save(parcel: SellerOrderItem[], input: ParcelInput, draft: ParcelDraft) {
+    if (!accessToken || pendingId) {
       return;
     }
 
-    setPendingItemId(item.id);
+    const [first] = parcel;
+    setPendingId(first.id);
     setError("");
     setSuccess("");
 
     try {
-      const saved = await updateSellerOrderFulfillment(accessToken, item.id, readDraft(draft));
+      const { items: saved } = await updateParcel(accessToken, first.order.id, input);
       showSaved(saved);
       setDrafts((current) => {
-        const { [item.id]: latest, ...others } = current;
+        const latest = findDraft(current, parcel);
 
-        // What someone typed while it was being saved isn't saved yet.
-        return latest === draft ? others : current;
+        // What someone typed while it was being saved isn't saved yet. After a parcel was divided, it would be about something else.
+        return latest && latest !== draft && latest.things.length >= parcel.length ? current : withDraft(current, parcel, undefined);
       });
-      setSuccess(`Saved. The buyer can see the change to ${item.productTitle}.`);
+      setSuccess(input.status === "SHIPPED" ? `Saved. The buyer of ${first.order.orderNumber} gets an email with the tracking number.` : `Saved. The buyer can see the change in ${first.order.orderNumber}.`);
       void refresh();
     } catch (caughtError) {
       setError(messageFrom(caughtError, "We couldn’t save that. Please try again."));
       if (hasChanged(caughtError)) void refresh();
     } finally {
-      setPendingItemId(null);
+      setPendingId(null);
     }
   }
 
@@ -120,7 +128,6 @@ export function SellerOrders() {
 
   const refunding = items.find(({ id }) => id === refundingId);
   const findOrder = ({ order }: SellerOrderItem) => items.filter((other) => other.order.id === order.id);
-  const findSentWith = (item: SellerOrderItem) => findOrder(item).find(({ id, sellerFulfillmentStatus }) => id !== item.id && sellerFulfillmentStatus === "SHIPPED");
 
   return (
     <>
@@ -162,19 +169,27 @@ export function SellerOrders() {
       {isLoading && !orders ? <Loading>Loading your orders...</Loading> : null}
       {orders && shown.length ? (
         <ul aria-busy={isLoading} className="border-b border-line">
-          {shown.map((item) => (
-            <OrderRow item={item} key={item.id} onRefund={() => setRefundingId(item.id)}>
-              {isClosed(item) ? null : (
-                <ParcelForm
-                  couriers={orders.couriers}
-                  draft={drafts[item.id] ?? savedDraft(item, orders.couriers)}
-                  isPending={pendingItemId === item.id}
-                  item={item}
-                  onDraftChange={(draft) => setDrafts((current) => ({ ...current, [item.id]: draft }))}
-                  onSave={(draft) => void saveFulfillment(item, draft)}
-                  sentAlready={findSentWith(item)}
-                />
-              )}
+          {shown.map((ordered) => (
+            <OrderRow items={ordered} key={ordered[0].order.id}>
+              {groupByParcel(ordered).map((parcel) => {
+                const [{ id }] = parcel;
+                const draft = findDraft(drafts, parcel) ?? savedDraft(parcel, orders.couriers);
+
+                return (
+                  <Parcel hasOthers={ordered.length > 1} items={parcel} key={id} onRefund={setRefundingId}>
+                    {isClosed(parcel[0]) ? null : (
+                      <ParcelForm
+                        couriers={orders.couriers}
+                        draft={draft}
+                        isPending={pendingId === id}
+                        items={parcel}
+                        onDraftChange={(changed) => setDrafts((current) => withDraft(current, parcel, changed))}
+                        onSave={(input) => void save(parcel, input, draft)}
+                      />
+                    )}
+                  </Parcel>
+                );
+              })}
             </OrderRow>
           ))}
         </ul>
@@ -207,69 +222,96 @@ export function SellerOrders() {
   );
 }
 
-function OrderRow({ children, item, onRefund }: { children: ReactNode; item: SellerOrderItem; onRefund: () => void }) {
+/** One order, with a way to print its slip and to write to the buyer. Its parcels go inside. */
+function OrderRow({ children, items }: { children: ReactNode; items: SellerOrderItem[] }) {
   const { accessToken } = useAuth();
+  const [{ buyer, chatId, delivery, discount, order, payment, refunds }] = items;
+  const inMoney = (cents: number) => formatMoney(cents, payment?.currency ?? "USD");
+  /** Until it has arrived. */
+  const address = items.find(({ shippingAddress }) => shippingAddress)?.shippingAddress;
 
   return (
-    <li className="grid gap-x-8 gap-y-4 border-t border-line py-5 first:border-t-0 focus:bg-linen focus:ring-[10px] focus:ring-linen xl:grid-cols-[minmax(0,1fr)_minmax(0,200px)_440px]" id={item.id}>
-      <div className="flex min-w-0 gap-4">
-        <Photo alt="" className="h-[72px] w-[72px] flex-none" src={item.productImage} />
+    <li className="border-t border-line py-6 first:border-t-0 focus:bg-linen focus:ring-[10px] focus:ring-linen" id={order.id}>
+      <div className="grid gap-x-8 gap-y-4 xl:grid-cols-[minmax(0,1fr)_440px]">
         <div className="min-w-0">
-          <h2 className="break-words font-sans text-base font-medium tracking-normal">
-            <Link className="py-1 underline-offset-4 hover:underline" href={`/products/${item.product.slug}`}>
-              {item.productTitle}
-            </Link>
-            {item.quantity > 1 ? ` × ${item.quantity}` : ""}
-          </h2>
-          {item.optionLabel ? <p className="break-words font-semibold">{item.optionLabel}</p> : null}
-          <p className="break-words text-sm text-muted">
-            {item.order.orderNumber}, {item.buyer.fullName}
+          <h2 className="break-words font-sans text-lg font-semibold tracking-normal">{order.orderNumber}</h2>
+          <p className="break-words text-muted">
+            {buyer.fullName}, paid {formatDate(order.placedAt)}, {inMoney(items.reduce((total, { totalCents }) => total + totalCents, 0))}
           </p>
-          <p className="text-sm text-muted">
-            Paid {formatDate(item.order.placedAt)}, {formatMoney(item.totalCents, item.payment?.currency ?? "USD")}
-          </p>
-          {item.delivery ? (
+          {delivery ? <p className="text-sm text-muted">Delivery for the whole order: {delivery.priceCents ? inMoney(delivery.priceCents) : "free"}</p> : null}
+          {discount ? (
             <p className="text-sm text-muted">
-              Delivery for the whole order: {item.delivery.priceCents ? formatMoney(item.delivery.priceCents, item.payment?.currency ?? "USD") : "free"}
+              Your code {discount.code} took {inMoney(discount.cents)} off this order
             </p>
           ) : null}
-          {item.discount ? (
-            <p className="text-sm text-muted">
-              Your code {item.discount.code} took {formatMoney(item.discount.cents, item.payment?.currency ?? "USD")} off this order
-            </p>
-          ) : null}
-          {item.refunds.map(({ amountCents, createdAt, decidedBy, id, reason }) => (
+          {refunds.map(({ amountCents, createdAt, decidedBy, id, reason }) => (
             <p className="break-words text-sm text-muted" key={id}>
-              {{ ADMIN: "Velabro gave", BUYER: "The buyer cancelled and got", SELLER: "You gave" }[decidedBy]} {formatMoney(amountCents, item.payment?.currency ?? "USD")} back for this order on {formatDate(createdAt)}
+              {{ ADMIN: "Velabro gave", BUYER: "The buyer cancelled and got", SELLER: "You gave" }[decidedBy]} {inMoney(amountCents)} back for this order on {formatDate(createdAt)}
               {reason ? `: ${reason}` : ""}
             </p>
           ))}
-          {item.delivery && needsSending(item) ? <DueDay className="text-sm font-semibold" sendBy={item.delivery.sendBy} /> : null}
-          <p className="mt-1.5">
-            <StatusText label={describeStep(item)} status={item.sellerFulfillmentStatus} />
-          </p>
+          {delivery && items.some(needsSending) ? <DueDay className="mt-1 font-semibold" sendBy={delivery.sendBy} /> : null}
           <div className="mt-1 flex flex-wrap gap-x-6">
             <WriteTo
               access={stallChats(accessToken)}
-              chatId={item.chatId}
-              name={item.buyer.fullName}
-              onSend={(text) => writeToBuyer(accessToken!, item.order.id, text)}
-              title={`Write to ${item.buyer.fullName} about ${item.order.orderNumber}`}
+              chatId={chatId}
+              name={buyer.fullName}
+              onSend={(text) => writeToBuyer(accessToken!, order.id, text)}
+              title={`Write to ${buyer.fullName} about ${order.orderNumber}`}
             >
-              Message the buyer<span className="sr-only"> of {item.productTitle}</span>
+              Message the buyer<span className="sr-only"> of {order.orderNumber}</span>
             </WriteTo>
-            {item.left.totalCents || needsSending(item) ? (
-              <button className="link py-1 text-sm" onClick={onRefund} type="button">
-                {needsSending(item) ? "Cancel or give money back" : "Give money back"}
-                <span className="sr-only"> for {item.productTitle}</span>
-              </button>
-            ) : null}
           </div>
         </div>
+        {address ? <SendTo address={address} name={buyer.fullName} /> : null}
       </div>
-      {item.shippingAddress ? <SendTo address={item.shippingAddress} name={item.buyer.fullName} /> : null}
       {children}
     </li>
+  );
+}
+
+const nameOf = ({ optionLabel, productTitle }: SellerOrderItem) => (optionLabel ? `${productTitle} (${optionLabel})` : productTitle);
+
+/** What goes together, or went, with the form that moves all of it. */
+function Parcel({ children, hasOthers, items, onRefund }: { children: ReactNode; hasOthers: boolean; items: SellerOrderItem[]; onRefund: (itemId: string) => void }) {
+  const [first] = items;
+  // Some of it can be further than the rest while it is still at the stall.
+  const isPaid = items.some(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus === "PAID");
+
+  return (
+    <div
+      aria-label={`Parcel with ${items.map(nameOf).join(", ")}`}
+      className="mt-5 grid gap-x-8 gap-y-4 xl:grid-cols-[minmax(0,1fr)_440px]"
+      role="group"
+    >
+      <div className="grid min-w-0 content-start gap-4">
+        <p>
+          <StatusText label={describeStep(first)} status={isPaid ? "PAID" : first.sellerFulfillmentStatus} />
+        </p>
+        {items.map((item) => (
+          <div className="flex min-w-0 gap-4" key={item.id}>
+            <Photo alt="" className="h-[72px] w-[72px] flex-none" src={item.productImage} />
+            <div className="min-w-0">
+              <h3 className="break-words font-sans text-base font-medium tracking-normal">
+                <Link className="py-1 underline-offset-4 hover:underline" href={`/products/${item.product.slug}`}>
+                  {item.productTitle}
+                </Link>
+                {item.quantity > 1 ? ` × ${item.quantity}` : ""}
+              </h3>
+              {item.optionLabel ? <p className="break-words font-semibold">{item.optionLabel}</p> : null}
+              {hasOthers ? <p className="text-sm text-muted">{formatMoney(item.totalCents, item.payment?.currency ?? "USD")}</p> : null}
+              {item.left.totalCents || needsSending(item) ? (
+                <button className="link py-1 text-sm" onClick={() => onRefund(item.id)} type="button">
+                  {needsSending(item) ? "Cancel or give money back" : "Give money back"}
+                  <span className="sr-only"> for {nameOf(item)}</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -287,7 +329,7 @@ function SendTo({ address, name }: { address: DeliveryAddress; name: string }) {
   const number = address.phone?.replace(/(\+.*)\(0\)/, "$1").replace(/[^+\d]/g, "");
 
   return (
-    <address className="break-words pl-[88px] not-italic xl:pl-0">
+    <address className="break-words not-italic">
       <p className="text-sm text-muted">Send to</p>
       <p>{name}</p>
       {addressLines(address).map((line, index) => (

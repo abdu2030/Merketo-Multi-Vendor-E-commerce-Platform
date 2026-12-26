@@ -40,6 +40,7 @@ export type SellerDashboardOverview = {
 
 /** An order that your stall still has to send, or the part of it that is still there. */
 export type OrderToSend = {
+  id: string;
   orderNumber: string;
   placedAt: string;
   /** The last day to send it. Null for orders from before the stall promised one. */

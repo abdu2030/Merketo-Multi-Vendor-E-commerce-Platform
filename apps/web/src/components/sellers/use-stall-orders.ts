@@ -20,7 +20,7 @@ export function useStallOrders() {
   }, [countAgain, reloadOrders, reloadReturns]);
 
   /** Shows what was just saved, before the newest list is there. */
-  const showSaved = (saved: SellerOrderItem) => changeOrders((current) => current && { ...current, items: current.items.map((item) => (item.id === saved.id ? saved : item)) });
+  const showSaved = (saved: SellerOrderItem[]) => changeOrders((current) => current && { ...current, items: current.items.map((item) => saved.find(({ id }) => id === item.id) ?? item) });
 
   return { error: ofOrders.error || ofReturns.error, isLoading: ofOrders.isLoading || ofReturns.isLoading, orders, refresh, returns, showSaved };
 }

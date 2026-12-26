@@ -155,7 +155,7 @@ test("someone without an account writes about their order, and the seller finds 
   await stall.goto("/dashboard/seller");
   await expect(stall.getByText("A buyer wrote to you.")).toBeVisible();
   await stall.goto("/dashboard/seller/orders");
-  await stall.getByRole("link", { name: "Message the buyer of Message mug" }).click();
+  await stall.getByRole("link", { name: /^Message the buyer of / }).click();
   await expect(stall.getByRole("heading", { level: 1, name: "Vera V." })).toBeVisible();
   await stall.getByLabel("Write to Vera V.").fill("I’ll send you another one.");
   await stall.getByRole("button", { name: "Send" }).click();

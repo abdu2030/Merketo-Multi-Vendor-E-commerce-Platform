@@ -1,10 +1,11 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { ThingsInParcel } from "@/components/sellers/things-in-parcel";
 import { Field } from "@/components/ui/field";
-import type { SellerFulfillmentStatus, SellerOrderItem } from "@/lib/seller-orders";
+import { hasLeftStall, type ParcelInput, type SellerFulfillmentStatus, type SellerOrderItem } from "@/lib/seller-orders";
 
-const statusOptions: Array<{ label: string; value: SellerFulfillmentStatus }> = [
+const statusOptions: { label: string; value: SellerFulfillmentStatus }[] = [
   { label: "Paid, not started", value: "PAID" },
   { label: "Being packed", value: "PROCESSING" },
   { label: "Sent", value: "SHIPPED" },
@@ -20,84 +21,83 @@ export type ParcelDraft = {
   courier: string;
   otherCourier: string;
   trackingNumber: string;
+  /** What the seller chose for this parcel. The rest goes in another one. */
+  things: string[];
 };
 
 /** What the form shows until the seller changes something. */
-export function savedDraft({ courier, sellerFulfillmentStatus: status, trackingNumber }: SellerOrderItem, couriers: string[]): ParcelDraft {
+export function savedDraft(items: SellerOrderItem[], couriers: string[]): ParcelDraft {
+  const [{ courier, sellerFulfillmentStatus, trackingNumber }] = items;
   const isListed = courier !== null && couriers.includes(courier);
 
   return {
-    status: statusOptions.some(({ value }) => value === status) ? status : "PAID",
+    // What is still at the stall can be at two steps. The parcel isn't further than the first one.
+    status: items.some(({ sellerFulfillmentStatus: status }) => status === "PAID") ? "PAID" : sellerFulfillmentStatus,
     courier: courier && !isListed ? ANOTHER : (courier ?? ""),
     otherCourier: courier && !isListed ? courier : "",
-    trackingNumber: trackingNumber ?? ""
+    trackingNumber: trackingNumber ?? "",
+    things: items.map(({ id }) => id)
   };
 }
 
-const hasLeftStall = (status: SellerFulfillmentStatus) => status === "SHIPPED" || status === "DELIVERED";
+/** An order can be divided when some of it leaves, or has left already. Until then, all of it is at the stall. */
+const canDivide = (items: SellerOrderItem[], status: SellerFulfillmentStatus) => items.length > 1 && (hasLeftStall(status) || hasLeftStall(items[0].sellerFulfillmentStatus));
 
 /** What to save. Something that is still at the stall has no courier yet. */
-export function readDraft({ courier, otherCourier, status, trackingNumber }: ParcelDraft) {
+function readDraft(items: SellerOrderItem[], { courier, otherCourier, status, things, trackingNumber }: ParcelDraft): ParcelInput {
+  const itemIds = items.map(({ id }) => id).filter((id) => !canDivide(items, status) || things.includes(id));
+
   return hasLeftStall(status)
-    ? { status, courier: (courier === ANOTHER ? otherCourier : courier).trim(), trackingNumber: trackingNumber.trim() }
-    : { status, courier: "", trackingNumber: "" };
+    ? { itemIds, status, courier: (courier === ANOTHER ? otherCourier : courier).trim(), trackingNumber: trackingNumber.trim() }
+    : { itemIds, status, courier: "", trackingNumber: "" };
 }
 
-/** Says how far something is, and who brings it. */
+type Problem = "courier" | "otherCourier" | "trackingNumber" | "things";
+
+/** Says how far a parcel is. When some of it goes separately, the seller leaves that out. */
 export function ParcelForm({
   couriers,
   draft,
   isPending,
-  item,
+  items,
   onDraftChange,
-  onSave,
-  sentAlready
+  onSave
 }: {
   couriers: string[];
   draft: ParcelDraft;
   isPending: boolean;
-  item: SellerOrderItem;
+  items: SellerOrderItem[];
   onDraftChange: (draft: ParcelDraft) => void;
-  onSave: (draft: ParcelDraft) => void;
-  /** Something else from the same order that is on its way, most likely in the same parcel. */
-  sentAlready?: SellerOrderItem;
+  onSave: (input: ParcelInput) => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
   const [showsProblems, setShowsProblems] = useState(false);
-  const next = readDraft(draft);
-  const hasChanges =
-    next.status !== item.sellerFulfillmentStatus ||
-    (hasLeftStall(next.status) && (next.courier !== (item.courier ?? "") || next.trackingNumber !== (item.trackingNumber ?? "")));
+  const saved = savedDraft(items, couriers);
+  const [{ courier: savedCourier, trackingNumber: savedNumber }] = items;
+  const next = readDraft(items, draft);
+  const hasChanges = next.status !== saved.status || (hasLeftStall(next.status) && (next.courier !== (savedCourier ?? "") || next.trackingNumber !== (savedNumber ?? "")));
+  const tellsBuyer = hasChanges && (next.status === "SHIPPED" || (next.status === "DELIVERED" && saved.status !== "DELIVERED"));
   // In the order of the fields, so that the first one can be pointed at.
-  const problems: Partial<Record<"courier" | "otherCourier" | "trackingNumber", string>> = {};
+  const problems: Partial<Record<Problem, string>> = {};
 
+  if (next.status === "SHIPPED" && !draft.courier) problems.courier = "Choose who brings the parcel.";
   if (hasLeftStall(next.status) && draft.courier === ANOTHER && !next.courier) problems.otherCourier = "Enter the courier’s name.";
-
-  if (next.status === "SHIPPED") {
-    if (!draft.courier) problems.courier = "Choose who brings the parcel.";
-    if (!next.trackingNumber) problems.trackingNumber = "Enter the number, so the buyer can follow the parcel.";
-  }
+  if (next.status === "SHIPPED" && !next.trackingNumber) problems.trackingNumber = "Enter the number, so the buyer can follow the parcel.";
+  if (!next.itemIds.length) problems.things = "Choose at least one.";
 
   /** What belongs on the control of a field that may have a problem. */
-  const describe = (name: keyof typeof problems) => ({
+  const describe = (name: Problem) => ({
     "aria-describedby": showsProblems && problems[name] ? `${id}-${name}` : undefined,
     "aria-invalid": showsProblems && Boolean(problems[name]),
     name
   });
-  const explain = (name: keyof typeof problems) => ({ problem: showsProblems ? problems[name] : undefined, problemId: `${id}-${name}` });
+  const explain = (name: Problem) => ({ problem: showsProblems ? problems[name] : undefined, problemId: `${id}-${name}` });
 
-  function chooseStatus(status: SellerFulfillmentStatus) {
-    const isBlank = !draft.courier && !draft.trackingNumber;
-
+  /** Another choice can bring up a new field, which nobody has had the chance to fill in. */
+  function choose(change: Partial<ParcelDraft>) {
     setShowsProblems(false);
-    onDraftChange(sentAlready && isBlank && hasLeftStall(status) ? { ...savedDraft(sentAlready, couriers), status } : { ...draft, status });
-  }
-
-  function chooseCourier(courier: string) {
-    // Another choice can bring up a new field, which nobody has had the chance to fill in.
-    setShowsProblems(false);
-    onDraftChange({ ...draft, courier });
+    onDraftChange({ ...draft, ...change });
   }
 
   function save() {
@@ -105,16 +105,16 @@ export function ParcelForm({
     setShowsProblems(Boolean(first));
 
     if (first) {
-      (form.current?.elements.namedItem(first) as HTMLElement | null)?.focus();
+      form.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
       return;
     }
 
-    onSave(draft);
+    onSave(next);
   }
 
   return (
     <form
-      className="grid max-w-[440px] grid-cols-2 items-start gap-3 self-start xl:col-start-3"
+      className="grid max-w-[440px] grid-cols-2 items-start gap-3 self-start"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -123,10 +123,10 @@ export function ParcelForm({
       ref={form}
     >
       <Field label="Status">
-        <select className="field h-11" onChange={(event) => chooseStatus(event.target.value as SellerFulfillmentStatus)} value={draft.status}>
-          {statusOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
+        <select className="field h-11" onChange={(event) => choose({ status: event.target.value as SellerFulfillmentStatus })} value={draft.status}>
+          {statusOptions.map(({ label, value }) => (
+            <option key={value} value={value}>
+              {label}
             </option>
           ))}
         </select>
@@ -134,7 +134,7 @@ export function ParcelForm({
       {hasLeftStall(draft.status) ? (
         <>
           <Field label="Courier" {...explain("courier")}>
-            <select {...describe("courier")} className="field h-11" onChange={(event) => chooseCourier(event.target.value)} value={draft.courier}>
+            <select {...describe("courier")} className="field h-11" onChange={(event) => choose({ courier: event.target.value })} value={draft.courier}>
               <option value="">Choose one</option>
               {couriers.map((name) => (
                 <option key={name} value={name}>
@@ -155,7 +155,7 @@ export function ParcelForm({
               />
             </Field>
           ) : null}
-          <Field label="Tracking number" {...explain("trackingNumber")}>
+          <Field className="col-span-2" label="Tracking number" {...explain("trackingNumber")}>
             <input
               {...describe("trackingNumber")}
               className="field h-11"
@@ -166,9 +166,20 @@ export function ParcelForm({
           </Field>
         </>
       ) : null}
-      {/* As far down as the labels above the other fields. */}
-      <button className="btn mt-[26px] h-11 px-4" disabled={!hasChanges || isPending} type="submit">
-        {isPending ? "Saving" : "Save"}
+      {hasChanges && canDivide(items, next.status) ? (
+        <ThingsInParcel
+          className="col-span-2"
+          control={describe("things")}
+          items={items}
+          legend={next.status === "SHIPPED" ? "In this parcel" : "What is this about?"}
+          onChange={(things) => onDraftChange({ ...draft, things })}
+          things={draft.things}
+          {...explain("things")}
+        />
+      ) : null}
+      {/* Beside a single field, it is as far down as the label above that. */}
+      <button className={`btn h-11 px-4 ${hasLeftStall(draft.status) ? "col-span-2 justify-self-start" : "mt-[26px]"}`} disabled={!hasChanges || isPending} type="submit">
+        {isPending ? "Saving" : tellsBuyer ? "Save and tell the buyer" : "Save"}
       </button>
     </form>
   );

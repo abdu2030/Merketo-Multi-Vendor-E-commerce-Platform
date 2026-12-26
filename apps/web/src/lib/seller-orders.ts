@@ -82,24 +82,47 @@ export function needsSending({ sellerFulfillmentStatus: status }: SellerOrderIte
   return status === "PAID" || status === "PROCESSING";
 }
 
+export function hasLeftStall(status: SellerFulfillmentStatus) {
+  return status === "SHIPPED" || status === "DELIVERED";
+}
+
+function groupBy(items: SellerOrderItem[], keyOf: (item: SellerOrderItem) => string) {
+  const groups = new Map<string, SellerOrderItem[]>();
+
+  for (const item of items) {
+    groups.set(keyOf(item), [...(groups.get(keyOf(item)) ?? []), item]);
+  }
+
+  return [...groups.values()];
+}
+
+/** What your stall sells in each order. The things in one order stay together. */
+export function groupByOrder(items: SellerOrderItem[]) {
+  return groupBy(items, ({ order }) => order.id);
+}
+
+/** What goes together, out of one order. Everything that is still at the stall most likely leaves in one parcel. */
+export function groupByParcel(items: SellerOrderItem[]) {
+  return groupBy(items, (item) => (needsSending(item) ? "" : [item.sellerFulfillmentStatus, item.courier, item.trackingNumber].join("|")));
+}
+
 export function getSellerOrders(accessToken: string) {
   return apiRequest<SellerOrdersResponse>("/seller/orders", { token: accessToken });
 }
 
-export type SellerOrderFulfillmentInput = {
+export type ParcelInput = {
+  /** What goes together. */
+  itemIds: string[];
   status: SellerFulfillmentStatus;
-  courier?: string;
-  trackingNumber?: string;
+  courier: string;
+  trackingNumber: string;
 };
 
-export function updateSellerOrderFulfillment(
-  accessToken: string,
-  itemId: string,
-  input: SellerOrderFulfillmentInput,
-) {
-  return apiRequest<SellerOrderItem>(`/seller/orders/${itemId}/fulfillment`, {
+/** Moves a whole parcel. The buyer gets one email when it leaves, and one when it has arrived. */
+export function updateParcel(accessToken: string, orderId: string, input: ParcelInput) {
+  return apiRequest<{ items: SellerOrderItem[] }>(`/seller/orders/${orderId}/parcel`, {
     method: "PATCH",
     token: accessToken,
-    body: JSON.stringify(input),
+    body: JSON.stringify(input)
   });
 }

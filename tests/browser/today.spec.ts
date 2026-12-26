@@ -150,7 +150,7 @@ test("sending an order starts at that order, and takes it off the list", async (
   await row.getByLabel("Courier").selectOption({ index: 1 });
   await row.getByLabel("Tracking number").fill("1234567890");
   await row.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Saved. The buyer can see the change to Late mug.")).toBeVisible();
+  await expect(page.getByText(`Saved. The buyer of LATE-${run} gets an email with the tracking number.`)).toBeVisible();
   await expect(page.getByRole("link", { name: "Orders 6", exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "Today", exact: true }).click();
