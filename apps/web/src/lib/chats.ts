@@ -22,6 +22,8 @@ export type ChatSummary = ChatTopic & { isUnread: boolean; last: Omit<ChatMessag
 /** The newest messages, in the order they were written. */
 export type ChatMessages = { messages: ChatMessage[]; hasEarlier: boolean };
 
+export type SentMessage = { chatId: string; message: ChatMessage };
+
 /** Whose messages they are, where the API keeps them, and where their pages are. */
 export type ChatAccess = {
   orderPage: (about: ChatTopic["about"]) => string;
@@ -46,6 +48,10 @@ export const nameOf = ({ buyerName, stall }: ChatTopic, side: ChatSide) => (side
 
 export function getChat({ path, token }: ChatAccess, id: string, before?: string) {
   return apiRequest<ChatSummary & ChatMessages>(`${path}/${id}${before ? `?before=${before}` : ""}`, { token });
+}
+
+export function writeMessage(access: ChatAccess, id: string, text: string) {
+  return post<SentMessage>(access, `/${id}/messages`, { text });
 }
 
 export function markChatRead(access: ChatAccess, id: string, messageId: string) {

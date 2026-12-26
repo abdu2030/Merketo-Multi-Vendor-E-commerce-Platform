@@ -6,7 +6,7 @@ import { useEffect } from "react";
  * Asks before someone closes the page, or follows a link, with changes that aren't saved.
  * A page that goes on saving after a link was followed only has to ask when it is closed.
  */
-export function useLeaveWarning(isActive: boolean, { isLinkSafe = false } = {}) {
+export function useLeaveWarning(isActive: boolean, { isLinkSafe = false, question = "Leave without saving your changes?" } = {}) {
   useEffect(() => {
     if (!isActive) {
       return;
@@ -16,7 +16,7 @@ export function useLeaveWarning(isActive: boolean, { isLinkSafe = false } = {}) 
     const onClick = (event: MouseEvent) => {
       const link = event.target instanceof Element ? event.target.closest("a[href]:not([href^='#'])") : null;
 
-      if (link && !isLinkSafe && !window.confirm("Leave without saving your changes?")) {
+      if (link && !isLinkSafe && !window.confirm(question)) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -29,5 +29,5 @@ export function useLeaveWarning(isActive: boolean, { isLinkSafe = false } = {}) 
       window.removeEventListener("beforeunload", onLeave);
       document.removeEventListener("click", onClick, true);
     };
-  }, [isActive, isLinkSafe]);
+  }, [isActive, isLinkSafe, question]);
 }
