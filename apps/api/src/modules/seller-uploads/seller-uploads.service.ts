@@ -104,7 +104,7 @@ export class SellerUploadsService {
       // Shoppers only see photos that we have checked. The time tells an administrator that something changed while they looked.
       const { status } = await tx.product.update({
         where: { id: productId },
-        data: { status: before === ProductStatus.APPROVED ? ProductStatus.PENDING_REVIEW : undefined, updatedAt: new Date() },
+        data: { ...(before === ProductStatus.APPROVED ? { status: ProductStatus.PENDING_REVIEW, leftShopAt: new Date() } : {}), updatedAt: new Date() },
         select: { status: true }
       });
       const image = await tx.productImage.create({
