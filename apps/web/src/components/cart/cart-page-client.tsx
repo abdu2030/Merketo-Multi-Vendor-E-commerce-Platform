@@ -8,6 +8,7 @@ import { SessionRetryCard } from "@/components/auth/session-retry";
 import { StallDelivery } from "@/components/checkout/stall-delivery";
 import { TotalRows, totalWith } from "@/components/checkout/total-rows";
 import { useCartDelivery } from "@/components/checkout/use-cart-delivery";
+import { Price } from "@/components/products/price";
 import { DeliverTo, useDeliverTo } from "@/components/shop/deliver-to";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { Awning, stallColor } from "@/components/ui/awning";
@@ -325,7 +326,9 @@ function CartLine({
               Remove<span className="sr-only"> {name}</span>
             </button>
           </div>
-          <p className="font-semibold">{formatMoney(pricing.lineTotalCents, pricing.currency)}</p>
+          <p className="flex flex-wrap justify-end gap-x-2.5 text-right">
+            <Price currency={pricing.currency} oldPriceCents={pricing.oldUnitPriceCents && pricing.oldUnitPriceCents * quantity} priceCents={pricing.lineTotalCents} />
+          </p>
         </div>
       </div>
     </article>
