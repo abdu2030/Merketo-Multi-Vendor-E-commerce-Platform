@@ -2,7 +2,7 @@ import { listChoices } from "./product-filters";
 
 const product = (stall: string, optionNames: string[], ...options: string[][]) => ({
   optionNames,
-  store: { name: stall, slug: stall.toLowerCase() },
+  store: { name: stall, slug: stall.toLowerCase(), awningColor: null },
   variants: options.map((optionValues) => ({ optionValues }))
 });
 
@@ -16,7 +16,7 @@ describe("what a shopper can filter by", () => {
     ]);
 
     expect(choices).toEqual({
-      stalls: [{ name: "Zed", slug: "zed" }, { name: "Ada", slug: "ada" }, { name: "Bea", slug: "bea" }],
+      stalls: ["Zed", "Ada", "Bea"].map((name) => ({ name, slug: name.toLowerCase(), awningColor: null })),
       colours: ["Blue", "Green", "Red"],
       sizes: ["S", "Small", "M", "Large", "XL", "9", "10"]
     });

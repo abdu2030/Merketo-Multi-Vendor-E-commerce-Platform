@@ -3,6 +3,7 @@ import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
 import { ARRIVAL_LIMITS, arrivesWithin, deliveryTermsSelect, quoteDelivery } from "../delivery/delivery";
 import { findCountry } from "../delivery/places";
 import { PrismaService } from "../prisma/prisma.service";
+import { stallNameSelect } from "../stalls/stall-name";
 import { ListProductsQueryDto, ProductSort } from "./dto/list-products-query.dto";
 import { listChoices } from "./product-filters";
 import { correctSpelling, listWords, rateMatch, toSearchWords } from "./search-text";
@@ -129,8 +130,7 @@ export class ProductsService {
         take,
         select: {
           id: true,
-          name: true,
-          slug: true,
+          ...stallNameSelect,
           description: true,
           bannerUrl: true,
           products: { where: buildPublicVisibilityWhere(), orderBy: { createdAt: "desc" }, take: MOST_STALL_PRODUCTS, select: publicProductSelect }
@@ -166,7 +166,7 @@ export class ProductsService {
         where: { ...named, products: { some: visible } },
         orderBy: { name: "asc" },
         take: MOST_SUGGESTED_PLACES,
-        select: { name: true, slug: true }
+        select: stallNameSelect
       }),
       this.prisma.category.findMany({
         where: { ...named, isActive: true },
@@ -261,7 +261,7 @@ export class ProductsService {
       where: buildPublicProductWhere({ q, storeId, storeSlug } as ListProductsQueryDto, categoryIds),
       orderBy: { createdAt: "desc" },
       take: MOST_READ_FOR_CHOICES,
-      select: { optionNames: true, store: { select: { name: true, slug: true, ...deliveryTermsSelect } }, variants: { select: { optionValues: true } } }
+      select: { optionNames: true, store: { select: { ...stallNameSelect, ...deliveryTermsSelect } }, variants: { select: { optionValues: true } } }
     });
     const country = findCountry(deliverTo ?? "");
     const stalls = [...new Map(products.map(({ store }) => [store.slug, store])).values()];
@@ -362,8 +362,7 @@ const publicProductSelect = {
   store: {
     select: {
       id: true,
-      name: true,
-      slug: true,
+      ...stallNameSelect,
       logoUrl: true
     }
   },

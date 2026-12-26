@@ -97,6 +97,7 @@ jobs:
       - run: node --test tests/buy-again.cjs
       - run: node --test tests/today.cjs
       - run: node --test tests/payouts.cjs
+      - run: node --test tests/stalls.cjs
       - run: node --test tests/reviews.cjs
       - run: node --test tests/checkout-payments.cjs
       - run: npx playwright install --with-deps chromium

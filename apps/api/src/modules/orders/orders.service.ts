@@ -6,6 +6,7 @@ import { cancellableAt, RefundableOrder, refundableSelect, RefundRecord } from "
 import { describeReturn } from "../returns/describe-return";
 import { returnableAt, ReturnRecord, returnsSelect } from "../returns/what-can-come-back";
 import { describeWriting, ownReviewSelect, stallOf, writtenBy } from "../reviews/what-to-review";
+import { StallName, stallNameSelect } from "../stalls/stall-name";
 import { trackingPage } from "./couriers";
 import { contactSelect } from "./order-buyer";
 import { hasLeftStall, StepDates, stepDatesSelect } from "./parcel-steps";
@@ -154,8 +155,7 @@ export const orderDetailSelect = {
       store: {
         select: {
           id: true,
-          name: true,
-          slug: true
+          ...stallNameSelect
         }
       }
     }
@@ -226,7 +226,7 @@ export type OrderDetailRecord = Omit<OrderListRecord, "items"> & {
     courier: string | null;
     trackingNumber: string | null;
     product: { id: string; slug: string; status: string };
-    store: { id: string; name: string; slug: string };
+    store: StallName & { id: string };
   }>;
   payment: {
     id: string;
