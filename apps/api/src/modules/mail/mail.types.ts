@@ -102,8 +102,14 @@ export type QueuedEmailJob = EmailRecipient & (
       orderId: string;
       linkKey?: string;
       orderNumber: string;
-      productTitle: string;
+      /** These two are missing in what was queued before a parcel had one email. */
+      storeName?: string;
+      items?: string[];
+      /** Only in what was queued before that. */
+      productTitle?: string;
       status: "SHIPPED" | "DELIVERED";
+      /** It was on its way already, and the courier or the number is another one. */
+      isCorrection?: boolean;
       courier?: string;
       trackingNumber?: string;
       /** The courier's own page about this parcel. */

@@ -142,7 +142,7 @@ describe("email templates", () => {
     const shippingUpdate = renderShippingUpdateEmail({
       recipientName: "Buyer One",
       orderNumber: "ORD-TEST",
-      productTitle: "Seller Product",
+      items: ["1 × Seller Product"],
       status: "SHIPPED",
       trackingNumber: "TRACK123",
       orderUrl: "https://marketo.example/dashboard/orders/order_1"
@@ -155,13 +155,17 @@ describe("email templates", () => {
   });
 
   it("tells who brings a parcel, and links to the courier's page until it has arrived", () => {
-    const update = { recipientName: "Buyer", orderNumber: "ORD-1", productTitle: "Mug", courier: "Smith & Sons", trackingNumber: "JD1", trackingPage: "https://courier.example/?a=1&b=2", orderUrl: "https://marketo.example/order" };
+    const update = { recipientName: "Buyer", orderNumber: "ORD-1", storeName: "Fern & Clay", items: ["2 × Mug (Colour: Blue)", "1 × Bowl"], courier: "Smith & Sons", trackingNumber: "JD1", trackingPage: "https://courier.example/?a=1&b=2", orderUrl: "https://marketo.example/order" };
     const sent = renderShippingUpdateEmail({ ...update, status: "SHIPPED" });
 
-    expect(sent.text).toContain("\nSmith & Sons, tracking number JD1\n\nView order: https://marketo.example/order\nTrack parcel: https://courier.example/?a=1&b=2\n");
+    expect(sent.subject).toBe("Your parcel from Fern & Clay is on the way");
+    expect(sent.text).toContain("\nFern & Clay sent this:\n2 × Mug (Colour: Blue)\n1 × Bowl\nSmith & Sons, tracking number JD1\n\nView order: https://marketo.example/order\nTrack parcel: https://courier.example/?a=1&b=2\n");
     expect(sent.html).toContain("Smith &amp; Sons, tracking number JD1");
     expect(sent.html).toMatch(/<a href="https:\/\/courier\.example\/\?a=1&amp;b=2"[^>]*>Track parcel<\/a>/);
-    expect(renderShippingUpdateEmail({ ...update, status: "DELIVERED" }).html).not.toContain("Track parcel");
+    const arrived = renderShippingUpdateEmail({ ...update, status: "DELIVERED" });
+    expect(arrived.subject).toBe("Your parcel from Fern & Clay has arrived");
+    expect(arrived.html).not.toMatch(/Track parcel|JD1/);
+    expect(renderShippingUpdateEmail({ ...update, isCorrection: true, status: "SHIPPED" }).subject).toBe("New tracking details for order ORD-1");
     expect(renderShippingUpdateEmail({ ...update, status: "SHIPPED", trackingPage: "javascript:alert(1)" }).html).not.toContain("javascript:");
   });
 

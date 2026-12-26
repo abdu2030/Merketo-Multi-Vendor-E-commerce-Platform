@@ -75,8 +75,10 @@ type EmailLink = { label: string; url: string };
 type ShippingUpdateEmailInput = {
   recipientName: string;
   orderNumber: string;
-  productTitle: string;
+  storeName?: string;
+  items: string[];
   status: "SHIPPED" | "DELIVERED";
+  isCorrection?: boolean;
   courier?: string;
   trackingNumber?: string;
   trackingPage?: string;
@@ -286,20 +288,25 @@ export function renderSellerNewOrderEmail(input: SellerNewOrderEmailInput): Emai
 
 export function renderShippingUpdateEmail(input: ShippingUpdateEmailInput): EmailTemplate {
   const name = input.recipientName.trim() || "there";
+  const storeName = input.storeName ?? "The stall";
+  const parcel = input.storeName ? `Your parcel from ${input.storeName}` : "Your parcel";
   const delivered = input.status === "DELIVERED";
-  const subject = delivered
-    ? `Order ${input.orderNumber} delivery update`
-    : `Order ${input.orderNumber} is on the way`;
-  const body = [
-    delivered
-      ? `${input.productTitle} was marked as delivered.`
-      : `${input.productTitle} has shipped.`
-  ];
-
+  const isCorrection = input.isCorrection && !delivered;
+  const what = delivered
+    ? `${storeName} says that this has arrived:`
+    : isCorrection
+      ? `${storeName} changed the courier or the tracking number. This is in the parcel:`
+      : `${storeName} sent this:`;
+  const subject = delivered ? `${parcel} has arrived` : isCorrection ? `New tracking details for order ${input.orderNumber}` : `${parcel} is on the way`;
+  const body = [what, ...input.items];
   const trackingNumber = input.trackingNumber?.trim();
 
-  if (trackingNumber) {
+  if (trackingNumber && !delivered) {
     body.push(input.courier ? `${input.courier}, tracking number ${trackingNumber}` : `Tracking number: ${trackingNumber}`);
+  }
+
+  if (delivered) {
+    body.push(`Is something missing or not right? Open order ${input.orderNumber} to write to the stall or to return something.`);
   }
 
   const links = input.trackingPage && !delivered ? [{ label: "Track parcel", url: input.trackingPage }] : [];
@@ -308,8 +315,8 @@ export function renderShippingUpdateEmail(input: ShippingUpdateEmailInput): Emai
     subject,
     text: buildText(name, subject, body, "View order", input.orderUrl, links),
     html: emailLayout({
-      preheader: body[0],
-      heading: delivered ? "Your delivery was updated" : "Your order is on the way",
+      preheader: [what, ...input.items].join(" "),
+      heading: delivered ? "Your parcel has arrived" : isCorrection ? "New tracking details" : "Your parcel is on the way",
       greeting: `Hi ${name},`,
       body,
       actionLabel: "View order",

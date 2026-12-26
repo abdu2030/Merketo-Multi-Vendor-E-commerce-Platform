@@ -36,7 +36,7 @@ describe("MailService SMTP security", () => {
       return html + text;
     };
     const confirmation = { ...order, kind: "order-confirmation", itemCount: 1, totalCents: 1250, currency: "USD" } as const;
-    const update = { ...order, kind: "shipping-update", productTitle: "Mug", status: "SHIPPED" } as const;
+    const update = { ...order, kind: "shipping-update" as const, storeName: "Fern", items: ["1 × Mug"], status: "SHIPPED" as const };
     const refund = { ...order, kind: "notification", title: "Your payment was refunded", message: "It takes a few days." } as const;
 
     for (const email of [await sent({ ...confirmation, linkKey: "secret-key" }), await sent({ ...update, linkKey: "secret-key" })]) {
@@ -47,6 +47,8 @@ describe("MailService SMTP security", () => {
     expect(await sent({ ...refund, forVisitor: true })).not.toMatch(/dashboard|you have a Velabro account/);
     expect(await sent(confirmation)).toContain("https://marketo.example/dashboard/orders/order_1");
     expect(await sent(update)).toContain("https://marketo.example/dashboard/orders/order_1");
+    // It was queued before a parcel had one email.
+    expect(await sent({ ...order, kind: "shipping-update", productTitle: "Old mug", status: "SHIPPED" })).toContain("Old mug");
     expect(await sent(refund)).toContain("https://marketo.example/dashboard");
   });
 
