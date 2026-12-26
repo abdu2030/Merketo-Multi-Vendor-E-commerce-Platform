@@ -8,7 +8,7 @@ export type ChatSide = "BUYER" | "STALL";
 export type ChatTopic = {
   id: string;
   /** Either an order or a product. The product has no page once it is no longer on sale. */
-  about: { orderId: string | null; orderItemId: string | null; name: string; photo: string | null; productSlug: string | null };
+  about: { orderId: string | null; name: string; photo: string | null; productSlug: string | null };
   stall: NamedStall & { pause: StallPause | null };
   /** A first name and an initial. */
   buyerName: string;
@@ -50,7 +50,7 @@ export function visitorChats(linkKey: string): ChatAccess {
 }
 
 export const stallChats = (token: string | null): ChatAccess => ({
-  orderPage: ({ orderItemId }) => `/dashboard/seller/orders#${orderItemId}`,
+  orderPage: ({ orderId }) => `/dashboard/seller/orders#${orderId}`,
   page: "/dashboard/seller/messages",
   path: "/seller/chats",
   side: "STALL",

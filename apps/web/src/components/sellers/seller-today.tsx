@@ -94,7 +94,7 @@ export function SellerToday() {
       {toSend.count ? (
         <Rows all={<Link className="link" href="/dashboard/seller/orders">See all your orders</Link>} className="mt-6" count={toSend.count}>
           {toSend.orders.map((order) => (
-            <OrderRow key={order.orderNumber} order={order} />
+            <OrderRow key={order.id} order={order} />
           ))}
         </Rows>
       ) : (
@@ -181,7 +181,7 @@ function Rows({ all, children, className, count }: { all: ReactNode; children: R
   );
 }
 
-function OrderRow({ order: { city, isBeingPacked, items, orderNumber, placedAt, sendBy } }: { order: OrderToSend }) {
+function OrderRow({ order: { city, id: orderId, isBeingPacked, items, orderNumber, placedAt, sendBy } }: { order: OrderToSend }) {
   const more = items.length - MOST_LINES;
   const quantity = items.reduce((total, item) => total + item.quantity, 0);
 
@@ -206,7 +206,7 @@ function OrderRow({ order: { city, isBeingPacked, items, orderNumber, placedAt, 
           {sendBy ? <DueDay className="font-semibold" sendBy={sendBy} /> : <p className="font-semibold">Paid {formatDate(placedAt)}</p>}
           {isBeingPacked ? <p className="text-muted">Being packed</p> : null}
         </div>
-        <Link className="btn btn-outline btn-small flex-none" href={`/dashboard/seller/orders#${items[0].id}`}>
+        <Link className="btn btn-outline btn-small flex-none" href={`/dashboard/seller/orders#${orderId}`}>
           Send<span className="sr-only"> order {orderNumber}</span>
         </Link>
       </div>

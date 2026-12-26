@@ -10,6 +10,7 @@ const run = randomUUID();
 const password = randomUUID();
 const seller = `tracking-seller-${run}@example.invalid`;
 const visitor = `tracking-visitor-${run}@example.invalid`;
+const changing = `tracking-changing-${run}@example.invalid`;
 const linkKey = "tracking-" + run;
 const day = (days: number) => new Date(new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10));
 
@@ -23,11 +24,12 @@ test.beforeAll(async () => {
     store: { create: { name: "Tracked Pots", slug: "tracked-" + run, description: "Fixture", status: "APPROVED", products: { create: [list("Sent mug"), list("Sent bowl")] } } } } } },
     include: { sellerProfile: { include: { store: { include: { products: { orderBy: { id: "asc" } } } } } } } });
   const { id: storeId, products } = sellerProfile!.store!;
-  const order = (orderNumber: string, key: string, placedAt: Date) => db.order.create({ data: { orderNumber, linkKey: key, placedAt, status: "PAID", contactName: "Vera Visitor", contactEmail: visitor, subtotalCents: 5000, totalCents: 5000,
+  const order = (orderNumber: string, key: string, placedAt: Date, titles = products.map(({ title }) => title), contactEmail = visitor) => db.order.create({ data: { orderNumber, linkKey: key, placedAt, status: "PAID", contactName: "Vera Visitor", contactEmail, subtotalCents: 5000, totalCents: 5000,
     shippingAddress: { line1: "Visitor Street 1", city: "Addis Ababa", country: "ET" },
     deliveries: { create: { storeId, priceCents: 0, sendBy: day(1), arrivesFrom: day(3), arrivesTo: day(5) } },
-    items: { create: products.map(({ id, title }) => ({ productId: id, storeId, productTitle: title, unitPriceCents: 2500, quantity: 1, totalCents: 2500, sellerFulfillmentStatus: "PAID" as const })) } } });
+    items: { create: titles.map((title, index) => ({ productId: products[0].id, storeId, productTitle: title, createdAt: new Date(Date.now() + index), unitPriceCents: 2500, quantity: 1, totalCents: 2500, sellerFulfillmentStatus: "PAID" as const })) } } });
   await order("TRACK-" + run, linkKey, day(0));
+  await order("CHANGE-" + run, "change-" + run, day(-1), ["First cup", "Second cup", "Third cup"], changing);
   await db.order.create({ data: { orderNumber: "OLDER-" + run, linkKey: "older-" + run, placedAt: day(-40), status: "DELIVERED", contactName: "Vera Visitor", contactEmail: visitor, subtotalCents: 0, totalCents: 0, shippingAddress: {} } });
 });
 test.afterAll(async () => {
@@ -37,7 +39,7 @@ test.afterAll(async () => {
 
 const main = (page: Page) => page.getByRole("main");
 const parcels = (page: Page) => page.getByRole("region", { name: "Parcel from Tracked Pots" });
-const mailTo = async (address: string, kind: string) => (await emails.getJobs()).filter(({ data }) => data.to === address && data.kind === kind).map(({ data }) => data);
+const mailTo = async (address: string, kind: string) => (await emails.getJobs(undefined, 0, -1, true)).filter(({ data }) => data.to === address && data.kind === kind).map(({ data }) => data);
 
 async function expectToFit(page: Page) {
   await page.setViewportSize({ width: 390, height: 900 });
@@ -62,53 +64,71 @@ test("a seller says who brings a parcel, and the buyer can follow it", async ({ 
   await expect(buyer.getByRole("link", { name: /^Track parcel/ })).toHaveCount(0);
 
   await openOrders(page);
-  const mug = main(page).getByRole("listitem").filter({ hasText: "Sent mug" });
-  const bowl = main(page).getByRole("listitem").filter({ hasText: "Sent bowl" });
-  await expect(mug.getByLabel("Status")).toHaveValue("PAID");
-  await expect(mug.getByLabel("Courier")).toHaveCount(0);
-  await mug.getByLabel("Status").selectOption("SHIPPED");
-  await mug.getByRole("button", { name: "Save" }).click();
+  const parcelsOf = main(page).getByRole("listitem").filter({ hasText: "TRACK-" + run }).getByRole("group", { name: /^Parcel with/ });
+  const parcel = (title: string) => parcelsOf.filter({ hasText: title });
+  // Everything that is still at the stall leaves in one parcel, unless the seller says otherwise.
+  await expect(parcelsOf).toHaveCount(1);
+  const together = parcel("Sent mug");
+  await expect(together.getByLabel("Status")).toHaveValue("PAID");
+  await expect(together.getByLabel("Courier")).toHaveCount(0);
+  // Being packed is about all of it, so there is nothing to choose.
+  await together.getByLabel("Status").selectOption("PROCESSING");
+  await expect(together.getByRole("checkbox")).toHaveCount(0);
+  await together.getByLabel("Status").selectOption("SHIPPED");
+  await together.getByRole("button", { name: "Save and tell the buyer" }).click();
   // It says what is missing beside each field, and starts with the first one.
-  await expect(mug.getByLabel("Courier")).toBeFocused();
-  await expect(mug.getByLabel("Courier")).toHaveAccessibleDescription("Choose who brings the parcel.");
-  await expect(mug.getByLabel("Tracking number")).toHaveAccessibleDescription(/^Enter the number/);
-  await mug.getByLabel("Courier").selectOption("DHL");
-  await mug.getByLabel("Tracking number").fill(" JD 014 ");
+  await expect(together.getByLabel("Courier")).toBeFocused();
+  await expect(together.getByLabel("Courier")).toHaveAccessibleDescription("Choose who brings the parcel.");
+  await expect(together.getByLabel("Tracking number")).toHaveAccessibleDescription(/^Enter the number/);
+  await together.getByLabel("Courier").selectOption("DHL");
+  await together.getByLabel("Tracking number").fill(" JD 014 ");
   await expectToFit(page);
-  await mug.getByRole("button", { name: "Save" }).click();
-  await expect(mug.getByText(/^Sent \d/)).toBeVisible();
-  await expect(mug.getByRole("button", { name: "Save" })).toBeDisabled();
-
-  // The other thing in this order most likely goes in the same parcel, but it doesn't have to.
-  await bowl.getByLabel("Status").selectOption("SHIPPED");
-  await expect(bowl.getByLabel("Courier")).toHaveValue("DHL");
-  await expect(bowl.getByLabel("Tracking number")).toHaveValue("JD 014");
-  await bowl.getByRole("button", { name: "Save" }).click();
-  await expect(bowl.getByText(/^Sent \d/)).toBeVisible();
+  await together.getByRole("button", { name: "Save" }).click();
+  await expect(main(page).getByRole("status")).toHaveText(`Saved. The buyer of TRACK-${run} gets an email with the tracking number.`);
+  await expect(together.getByText(/^Sent \d/)).toBeVisible();
+  await expect(together.getByRole("button", { name: "Save" })).toBeDisabled();
   await buyer.reload();
   await expect(buyer.getByRole("heading", { name: "Your parcel is on the way" })).toBeVisible();
   await expect(parcels(buyer)).toHaveCount(1);
+  const news = async () => (await mailTo(visitor, "shipping-update")).map(({ courier, isCorrection, items, trackingPage }) => [[...items].sort(), courier, isCorrection, Boolean(trackingPage)]);
+  expect(await news()).toEqual([[["1 × Sent bowl", "1 × Sent mug"], "DHL", false, true]]);
 
-  await bowl.getByLabel("Courier").selectOption("Another courier");
-  await bowl.getByRole("button", { name: "Save" }).click();
-  await expect(bowl.getByLabel("Name of the courier")).toBeFocused();
-  await bowl.getByLabel("Name of the courier").fill("Zemen Express");
-  await bowl.getByLabel("Tracking number").fill("Z-");
+  // The bowl went with somebody else after all, so the number is only about the mug.
+  await together.getByLabel("Courier").selectOption("Another courier");
+  const inParcel = together.getByRole("group", { name: "In this parcel" });
+  await inParcel.getByRole("checkbox", { name: "Sent mug" }).uncheck();
+  await inParcel.getByRole("checkbox", { name: "Sent bowl" }).uncheck();
+  await together.getByRole("button", { name: "Save" }).click();
+  await expect(together.getByLabel("Name of the courier")).toBeFocused();
+  await together.getByLabel("Name of the courier").fill("Zemen Express");
+  await together.getByRole("button", { name: "Save" }).click();
+  await expect(inParcel.getByRole("checkbox").first()).toBeFocused();
+  await expect(inParcel.getByRole("checkbox").first()).toHaveAccessibleDescription("Choose at least one.");
+  await inParcel.getByRole("checkbox", { name: "Sent bowl" }).check();
+  await together.getByLabel("Tracking number").fill("Z-");
+  await expectToFit(page);
+  await together.getByRole("button", { name: "Save" }).click();
+  await expect(parcelsOf).toHaveCount(2);
+  const [mug, bowl] = [parcel("Sent mug"), parcel("Sent bowl")];
+  await expect(mug.getByLabel("Tracking number")).toHaveValue("JD 014");
+  await expect(bowl.getByLabel("Tracking number")).toHaveValue("Z-");
 
-  // The answer to the first save comes back while someone is still typing. What they typed stays.
+  // The answer to a save comes back while someone is still typing. What they typed stays.
   let answer = () => {};
   const typed = new Promise<void>((resolve) => (answer = resolve));
-  await page.route("**/fulfillment", async (route) => {
+  await page.route("**/parcel", async (route) => {
     await typed;
     await route.continue();
   }, { times: 1 });
+  await bowl.getByLabel("Tracking number").fill("Z-8");
   await bowl.getByRole("button", { name: "Save" }).click();
   await bowl.getByLabel("Tracking number").fill("Z-9");
   answer();
-  await expect(main(page).getByText("Saved. The buyer can see the change to Sent bowl.")).toBeVisible();
+  await expect(bowl.getByRole("button", { name: "Save and tell the buyer" })).toBeEnabled();
   await expect(bowl.getByLabel("Tracking number")).toHaveValue("Z-9");
   await bowl.getByRole("button", { name: "Save" }).click();
   await expect(bowl.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  expect((await news()).slice(1)).toEqual(Array(3).fill([["1 × Sent bowl"], "Zemen Express", true, false]));
 
   await buyer.reload();
   await expect(parcels(buyer)).toHaveCount(2);
@@ -122,11 +142,8 @@ test("a seller says who brings a parcel, and the buyer can follow it", async ({ 
   await expect(second.getByRole("link", { name: /^Track parcel/ })).toHaveCount(0);
   await expectToFit(buyer);
 
-  const updates = await mailTo(visitor, "shipping-update");
-  expect(updates.map(({ courier, trackingPage }) => [courier, Boolean(trackingPage)]).sort()).toEqual([["DHL", true], ["DHL", true], ["Zemen Express", false], ["Zemen Express", false]]);
-
   await mug.getByLabel("Status").selectOption("DELIVERED");
-  await mug.getByRole("button", { name: "Save" }).click();
+  await mug.getByRole("button", { name: "Save and tell the buyer" }).click();
   await expect(mug.getByText(/^Delivered \d/)).toBeVisible();
   await buyer.reload();
   await expect(first.getByRole("listitem").filter({ hasText: "Delivered" })).toHaveText(/\d\d:\d\d$/);
@@ -134,12 +151,46 @@ test("a seller says who brings a parcel, and the buyer can follow it", async ({ 
   // A mistake is put right, and the buyer no longer sees a parcel that isn't on its way.
   await mug.getByLabel("Status").selectOption("PROCESSING");
   await expect(mug.getByLabel("Courier")).toHaveCount(0);
-  await mug.getByRole("button", { name: "Save" }).click();
+  await mug.getByRole("button", { name: "Save", exact: true }).click();
   await expect(mug.getByText("Being packed").first()).toBeVisible();
   await buyer.reload();
   await expect(first.getByRole("listitem").filter({ hasText: "Being packed" })).toHaveAttribute("aria-current", "step");
   await expect(buyer.getByRole("link", { name: /^Track parcel/ })).toHaveCount(0);
   await buyer.context().close();
+});
+
+test("what a seller typed stays with what is left when something is cancelled", async ({ page }) => {
+  await openOrders(page);
+  const order = main(page).getByRole("listitem").filter({ hasText: "CHANGE-" + run });
+  const parcel = (title: string) => order.getByRole("group", { name: /^Parcel with/ }).filter({ hasText: title });
+  const cancel = (productTitle: string) => db.orderItem.updateMany({ where: { productTitle, order: { orderNumber: "CHANGE-" + run } }, data: { sellerFulfillmentStatus: "CANCELLED" } });
+  const alert = main(page).getByRole("alert");
+  await parcel("First cup").getByLabel("Status").selectOption("SHIPPED");
+  await parcel("First cup").getByLabel("Courier").selectOption("DHL");
+  await parcel("First cup").getByLabel("Tracking number").fill("JD 77");
+  await cancel("First cup");
+  await parcel("First cup").getByRole("button", { name: "Save and tell the buyer" }).click();
+  await expect(alert).toHaveText("“First cup” was cancelled or refunded, so please don’t send it.");
+  await expect(parcel("First cup").getByLabel("Status")).toHaveCount(0);
+  const rest = parcel("Second cup");
+  await expect(rest.getByLabel("Tracking number")).toHaveValue("JD 77");
+  await expect(rest.getByRole("checkbox")).toHaveCount(2);
+
+  // The number is only about the third cup now. Without that one, it isn't about anything.
+  await rest.getByRole("checkbox", { name: "Second cup" }).uncheck();
+  await cancel("Third cup");
+  await rest.getByRole("button", { name: "Save and tell the buyer" }).click();
+  await expect(alert).toHaveText("“Third cup” was cancelled or refunded, so please don’t send it.");
+  await expect(rest.getByLabel("Status")).toHaveValue("PAID");
+  await expect(rest.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(await mailTo(changing, "shipping-update")).toEqual([]);
+
+  await rest.getByLabel("Status").selectOption("SHIPPED");
+  await rest.getByLabel("Courier").selectOption("DHL");
+  await rest.getByLabel("Tracking number").fill("JD 78");
+  await rest.getByRole("button", { name: "Save and tell the buyer" }).click();
+  await expect(rest.getByText(/^Sent \d/)).toBeVisible();
+  expect((await mailTo(changing, "shipping-update")).map(({ items, trackingNumber }) => [items, trackingNumber])).toEqual([[["1 × Second cup"], "JD 78"]]);
 });
 
 test("someone without an account gets the links to their orders again", async ({ page }) => {

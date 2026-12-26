@@ -2,7 +2,7 @@
 
 A seller says how far a parcel is, not how far each thing in it is. `PATCH /seller/orders/:orderId/parcel` takes the `itemIds` that go together, with one status, courier and tracking number. All of them change, or none do.
 
-There is no table of parcels. Each `order_items` row keeps its own status, courier, tracking number and times, so what one stall sold in one order can also leave in several parcels.
+There is no table of parcels. Each `order_items` row keeps its own status, courier, tracking number and times, so what one stall sold in one order can also leave in several parcels. The seller's pages put together what belongs together, in `groupByParcel()` of `lib/seller-orders.ts`: everything that is still at the stall is one parcel, and what has left is grouped by its status, courier and tracking number.
 
 ## What the API refuses
 

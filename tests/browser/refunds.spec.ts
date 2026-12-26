@@ -131,7 +131,8 @@ async function giveBack(dialog: Locator, reason: string, action: string) {
 test("a seller gives back a part, and then cancels something", async ({ page }) => {
   await signIn(page, seller);
   await page.goto("/dashboard/seller/orders");
-  const row = (title: string) => main(page).getByRole("listitem").filter({ hasText: "PART-" + run }).filter({ hasText: title });
+  const order = main(page).getByRole("listitem").filter({ hasText: "PART-" + run });
+  const row = (title: string) => order.getByRole("group", { name: /^Parcel with/ }).filter({ hasText: title });
   // Nobody can cancel something without giving the money back.
   await expect(row("Refund mug").getByLabel("Status").getByRole("option")).toHaveText(["Paid, not started", "Being packed", "Sent", "Delivered"]);
   await row("Refund mug").getByRole("button", { name: "Cancel or give money back for Refund mug" }).click();
@@ -154,10 +155,10 @@ test("a seller gives back a part, and then cancels something", async ({ page }) 
   await expectToFit(page);
   await giveBack(dialog, "A small crack in the glaze", "Give back $2.50");
   await expect(main(page).getByText(`The buyer of PART-${run} gets $2.50 back.`)).toBeVisible();
-  await expect(row("Refund mug").getByText(/^You gave \$2\.50 back for this order on .*: A small crack in the glaze$/)).toBeVisible();
+  await expect(order.getByText(/^You gave \$2\.50 back for this order on .*: A small crack in the glaze$/)).toBeVisible();
   await expect(row("Refund mug").getByLabel("Status")).toHaveValue("PAID");
 
-  await row("Refund mug").getByRole("button", { name: /^Cancel or give/ }).click();
+  await row("Refund mug").getByRole("button", { name: "Cancel or give money back for Refund mug" }).click();
   await expect(amount).toHaveValue("15.50");
   // Without anything left to send, the buyer gets the delivery back as well.
   const delivery = dialog.getByRole("checkbox", { name: "Delivery" });
