@@ -16,7 +16,7 @@ const MENU_ID = "shop-menu";
 const MOST_CATEGORIES = 7;
 
 export type ShopHeaderProps = {
-  /** The category, or "new" or "stalls", to underline in the menu. */
+  /** The category, or "new", "gifts", "sale" or "stalls", to underline in the menu. */
   active?: string;
   categories?: Category[];
   searchText?: string;
@@ -27,7 +27,9 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
   const pathname = usePathname();
   const cartCount = useCartCount();
   const country = useDeliverTo();
-  const categories = useCategories(initialCategories).filter((category) => !category.parentId);
+  const allCategories = useCategories(initialCategories);
+  const categories = allCategories.filter((category) => !category.parentId);
+  const hasSale = allCategories.some((category) => category.hasSale);
   const [menuOpen, setMenuOpen] = useState(false);
   const account = isSessionUnknown
     ? { href: "/dashboard", label: "Your account" }
@@ -125,6 +127,11 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
           <NavLink active={active === "gifts"} href="/products?maxPrice=50">
             Gifts under $50
           </NavLink>
+          {hasSale ? (
+            <NavLink active={active === "sale"} href="/products?sale=true">
+              <span className="text-tomato">Sale</span>
+            </NavLink>
+          ) : null}
         </div>
       </nav>
 
@@ -143,6 +150,11 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
             <MenuLink href="/products?maxPrice=50" onClick={() => setMenuOpen(false)}>
               Gifts under $50
             </MenuLink>
+            {hasSale ? (
+              <MenuLink href="/products?sale=true" onClick={() => setMenuOpen(false)}>
+                <span className="text-tomato">Sale</span>
+              </MenuLink>
+            ) : null}
             <MenuLink href="/stalls" onClick={() => setMenuOpen(false)}>
               Stalls
             </MenuLink>
