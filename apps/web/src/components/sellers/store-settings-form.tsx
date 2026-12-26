@@ -3,12 +3,15 @@
 import Link from "@/components/ui/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { AwningField } from "@/components/sellers/awning-field";
 import { useSeller } from "@/components/sellers/seller-shell";
+import { stallColor } from "@/components/ui/awning";
 import { Field } from "@/components/ui/field";
 import { StallPhotoField } from "@/components/sellers/stall-photo-field";
 import { Loading, Notice, PageHead } from "@/components/ui/states";
 import { RETURN_DAYS } from "@/lib/brand";
 import { messageFrom } from "@/lib/format";
+import type { StallColor } from "@/lib/named-stall";
 import {
   SellerStoreSettings,
   StoreSettingsInput,
@@ -25,6 +28,7 @@ type FormState = {
   bio: string;
   deliveryNote: string;
   returnsNote: string;
+  awningColor: StallColor;
 };
 
 const emptyForm: FormState = {
@@ -34,6 +38,7 @@ const emptyForm: FormState = {
   bio: "",
   deliveryNote: "",
   returnsNote: "",
+  awningColor: "GREEN",
 };
 
 export function StoreSettingsForm() {
@@ -62,6 +67,7 @@ export function StoreSettingsForm() {
           bio: data.sellerProfile.bio === data.store.description ? "" : (data.sellerProfile.bio ?? ""),
           deliveryNote: data.store.deliveryNote ?? "",
           returnsNote: data.store.returnsNote ?? "",
+          awningColor: stallColor(data.store),
         });
       })
       .catch((caughtError) => {
@@ -72,7 +78,7 @@ export function StoreSettingsForm() {
       .finally(() => setIsLoading(false));
   }, [accessToken]);
 
-  function updateField(field: keyof FormState, value: string) {
+  function updateField<Name extends keyof FormState>(field: Name, value: FormState[Name]) {
     setForm((current) => ({ ...current, [field]: value }));
   }
 
@@ -100,6 +106,8 @@ export function StoreSettingsForm() {
       bio: form.bio.trim() || null,
       deliveryNote: form.deliveryNote.trim() || null,
       returnsNote: form.returnsNote.trim() || null,
+      // Nobody chose the colour that a stall starts with, so it isn't sent as a choice.
+      awningColor: settings && form.awningColor === stallColor(settings.store) ? undefined : form.awningColor,
     };
 
     setIsSubmitting(true);
@@ -127,7 +135,7 @@ export function StoreSettingsForm() {
     );
   }
 
-  const field = (name: keyof FormState) => ({
+  const field = (name: Exclude<keyof FormState, "awningColor">) => ({
     className: "field",
     name,
     onChange: (event: { target: { value: string } }) => updateField(name, event.target.value),
@@ -148,6 +156,7 @@ export function StoreSettingsForm() {
         photoUrl={settings.store.bannerUrl}
       />
       <form className="mt-9 grid max-w-2xl gap-5 border-t border-line pt-8" onSubmit={handleSubmit}>
+        <AwningField onChange={(color) => updateField("awningColor", color)} value={form.awningColor} />
         <Field label="Stall name">
           <input {...field("name")} type="text" />
         </Field>
