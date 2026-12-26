@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOnReturn } from "@/components/ui/use-on-return";
 import { ApiError } from "@/lib/api";
-import { ChatAccess, ChatMessages, ChatSummary, getChat, markChatRead } from "@/lib/chats";
+import { ChatAccess, ChatMessages, ChatSummary, getChat, markChatRead, writeMessage } from "@/lib/chats";
 import { messageFrom } from "@/lib/format";
 
 /** How often the page looks for new messages. */
@@ -50,12 +50,25 @@ export function useChat(access: ChatAccess, id: string, showsEnd: boolean) {
     }
   }, [access, chat, id, showsEnd]);
 
+  async function write(text: string) {
+    try {
+      const { message } = await writeMessage(access, id, text);
+      setChat((current) => current && { ...current, messages: inOrder([...current.messages, message]) });
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        void load();
+      }
+
+      throw caught;
+    }
+  }
+
   async function showEarlier() {
     const earlier = await getChat(access, id, chat!.messages[0].id);
     setChat((current) => current && { ...current, hasEarlier: earlier.hasEarlier, messages: inOrder([...earlier.messages, ...current.messages]) });
   }
 
-  return { chat, load, problem, showEarlier };
+  return { chat, load, problem, showEarlier, write };
 }
 
 /** What is new goes below what is on the page. After a long time away there can be a gap between them, and then it starts over. */

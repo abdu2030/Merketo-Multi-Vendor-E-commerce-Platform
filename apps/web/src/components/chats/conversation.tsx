@@ -1,17 +1,19 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import { MessageForm } from "@/components/chats/message-form";
 import { MessageList } from "@/components/chats/message-list";
 import { useChat } from "@/components/chats/use-chat";
 import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice } from "@/components/ui/states";
 import { ChatAccess, ChatMessages, ChatSummary, ChatTopic, nameOf, otherSide } from "@/lib/chats";
+import { describePause } from "@/lib/named-stall";
 
 /** What you and the other side wrote about one product or one order. */
 export function Conversation({ access, backTo, id }: { access: ChatAccess; backTo: { href: string; label: string }; id: string }) {
   const [showsEnd, setShowsEnd] = useState(true);
-  const { chat, load, problem, showEarlier } = useChat(access, id, showsEnd);
+  const { chat, load, problem, showEarlier, write } = useChat(access, id, showsEnd);
   const back = (
     <Link className="mb-2 inline-block py-1 text-sm text-muted underline underline-offset-4 hover:text-ink" href={backTo.href}>
       {backTo.label}
@@ -44,6 +46,7 @@ export function Conversation({ access, backTo, id }: { access: ChatAccess; backT
   }
 
   const name = nameOf(chat, otherSide(access));
+  const { pause } = chat.stall;
 
   return (
     <div className="max-w-3xl">
@@ -54,7 +57,16 @@ export function Conversation({ access, backTo, id }: { access: ChatAccess; backT
       <div className="mt-6">
         {chat.closedFor !== null ? (
           <Notice tone="note">We closed this conversation, so nobody can write in it any more.{chat.closedFor ? ` The reason: ${chat.closedFor}` : ""}</Notice>
-        ) : null}
+        ) : (
+          <>
+            {pause && access.side === "BUYER" ? (
+              <Notice className="mb-5" tone="note">
+                {describePause(name, pause)} An answer can take longer.
+              </Notice>
+            ) : null}
+            <MessageForm label={`Write to ${name}`} onSend={write} />
+          </>
+        )}
       </div>
     </div>
   );
