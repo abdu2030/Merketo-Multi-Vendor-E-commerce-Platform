@@ -102,6 +102,8 @@ export type OrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
 export type BuyerOrderDetail = OrderDetail & {
   /** For the receipt. */
   buyerName: string | null;
+  /** What they and the stalls wrote to each other about it. */
+  chats: { id: string; storeId: string }[];
   /** What the buyer wrote about these things. */
   reviews: OwnReview[];
   /** What the buyer can review now, and whether it was bought in a size. */
