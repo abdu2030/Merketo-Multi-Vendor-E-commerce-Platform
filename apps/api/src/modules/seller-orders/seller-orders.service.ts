@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { OrderStatus, SellerStatus } from "@prisma/client";
+import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { toDay } from "../delivery/delivery";
 import { EmailQueueService } from "../jobs/email-queue.service";
@@ -11,6 +11,7 @@ import { checkStaysSent } from "../returns/stays-sent";
 import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { describeLeft, RefundableOrder, refundableSelect, RefundRecord } from "../refunds/what-is-left";
+import { UpdateParcelDto } from "./dto/update-parcel.dto";
 import { UpdateSellerOrderFulfillmentDto } from "./dto/update-seller-order-fulfillment.dto";
 
 type SellerOrderFilters = {
@@ -26,15 +27,16 @@ const sellerManagedStatuses = new Set<OrderStatus>([
 
 const movingItemSelect = {
   id: true,
-  orderId: true,
-  productId: true,
-  variantId: true,
+  productTitle: true,
+  optionLabel: true,
   quantity: true,
   sellerFulfillmentStatus: true,
   courier: true,
   trackingNumber: true,
   ...stepDatesSelect
 } as const;
+
+type MovingItem = Prisma.OrderItemGetPayload<{ select: typeof movingItemSelect }>;
 
 @Injectable()
 export class SellerOrdersService {
@@ -51,7 +53,7 @@ export class SellerOrdersService {
         storeId: store.id,
         ...(status ? { sellerFulfillmentStatus: status } : {})
       },
-      orderBy: [{ order: { placedAt: "desc" } }, { createdAt: "desc" }, { id: "asc" }],
+      orderBy: [{ order: { placedAt: "desc" } }, { createdAt: "asc" }, { id: "asc" }],
       select: sellerOrderItemListSelect
     });
     const totalCents = items.reduce((sum, item) => sum + item.totalCents, 0);
@@ -94,7 +96,21 @@ export class SellerOrdersService {
     return formatSellerOrderItemDetail(item);
   }
 
+  /** Moves everything in one parcel together, so the buyer gets one email about it. */
+  /** Moves one thing. The seller's page uses it until it knows about parcels. */
   async updateFulfillment(userId: string, itemId: string, dto: UpdateSellerOrderFulfillmentDto) {
+    const item = await this.prisma.orderItem.findUnique({ where: { id: itemId }, select: { orderId: true } });
+
+    if (!item) {
+      throw new NotFoundException("We couldn’t find that in your orders.");
+    }
+
+    const { items: [saved] } = await this.updateParcel(userId, item.orderId, { ...dto, itemIds: [itemId] });
+
+    return saved;
+  }
+
+  async updateParcel(userId: string, orderId: string, { itemIds, ...dto }: UpdateParcelDto) {
     if (!sellerManagedStatuses.has(dto.status)) {
       throw new BadRequestException("Sellers can set paid, processing, shipped or delivered. To cancel something, give the buyer their money back.");
     }
@@ -103,115 +119,99 @@ export class SellerOrdersService {
     const trackingNumber = hasLeftStall(dto.status) ? normalizeTrackingNumber(dto.trackingNumber) : null;
     const courier = hasLeftStall(dto.status) ? readCourier(dto.courier) : null;
 
+    if (dto.status === OrderStatus.SHIPPED && !courier) {
+      throw new BadRequestException("Choose who brings the parcel. The buyer needs it to follow the number.");
+    }
+
     if (dto.status === OrderStatus.SHIPPED && !trackingNumber) {
-      throw new BadRequestException("Tracking number is required when marking an item as shipped.");
+      throw new BadRequestException("Enter the tracking number, so the buyer can follow the parcel.");
     }
 
     const store = await this.findApprovedStore(userId);
-    const found = await this.prisma.orderItem.findFirst({
-      where: {
-        id: itemId,
-        storeId: store.id
-      },
-      select: movingItemSelect
-    });
+    const inParcel = { id: { in: itemIds }, orderId, storeId: store.id };
 
-    if (!found) {
-      throw new NotFoundException("Seller order item was not found.");
+    if ((await this.prisma.orderItem.count({ where: inParcel })) !== itemIds.length) {
+      throw new NotFoundException("We couldn’t find that in your orders.");
     }
 
-    const { deliverTo, existingItem, linkKey, updatedItem } = await this.prisma.$transaction(async (tx) => {
+    const { changed, items } = await this.prisma.$transaction(async (tx) => {
       // The buyer can cancel at this very moment, so look again once nobody else can change it.
-      await lockOrder(tx, found.orderId);
-      const existingItem = await tx.orderItem.findUniqueOrThrow({ where: { id: itemId }, select: movingItemSelect });
+      await lockOrder(tx, orderId);
+      const before = await tx.orderItem.findMany({ where: inParcel, orderBy: { id: "asc" }, select: movingItemSelect });
+      const closed = before.find(({ sellerFulfillmentStatus }) => isClosed(sellerFulfillmentStatus));
 
-      if (isClosed(existingItem.sellerFulfillmentStatus)) {
-        throw new ConflictException("This was cancelled or refunded, so please don’t send it.");
+      if (closed) {
+        throw new ConflictException(`“${nameWithOption(closed.productTitle, closed.optionLabel)}” was cancelled or refunded, so please don’t send it.`);
       }
 
-      await checkStaysSent(tx, [itemId], dto.status);
-      await tx.orderItem.update({
-        where: { id: itemId },
-        data: {
-          ...moveParcel(existingItem.sellerFulfillmentStatus, dto.status, existingItem),
-          sellerFulfillmentStatus: dto.status,
-          courier,
-          trackingNumber
-        }
-      });
+      await checkStaysSent(tx, itemIds, dto.status);
+      const changed = before.filter((item) => item.sellerFulfillmentStatus !== dto.status || item.courier !== courier || item.trackingNumber !== trackingNumber);
 
-      const items = await tx.orderItem.findMany({ where: { orderId: existingItem.orderId }, select: { sellerFulfillmentStatus: true } });
-      const nextOrderStatus = statusOfOrder(items.map(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus));
+      for (const item of changed) {
+        await tx.orderItem.update({
+          where: { id: item.id },
+          data: { ...moveParcel(item.sellerFulfillmentStatus, dto.status, item), sellerFulfillmentStatus: dto.status, courier, trackingNumber }
+        });
+      }
 
-      await tx.order.update({
-        where: { id: existingItem.orderId },
-        data: { status: nextOrderStatus }
-      });
-
-      await tx.auditLog.create({
-        data: {
+      const statuses = await tx.orderItem.findMany({ where: { orderId }, select: { sellerFulfillmentStatus: true } });
+      await tx.order.update({ where: { id: orderId }, data: { status: statusOfOrder(statuses.map(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus)) } });
+      await tx.auditLog.createMany({
+        data: changed.map((item) => ({
           actorUserId: userId,
           action: "SELLER_ORDER_FULFILLMENT_UPDATED",
           entity: "OrderItem",
-          entityId: itemId,
+          entityId: item.id,
           metadata: {
-            orderId: existingItem.orderId,
+            orderId,
             storeId: store.id,
-            status: {
-              from: existingItem.sellerFulfillmentStatus,
-              to: dto.status
-            },
-            courier: {
-              from: existingItem.courier,
-              to: courier
-            },
-            trackingNumber: {
-              from: existingItem.trackingNumber,
-              to: trackingNumber
-            }
+            status: { from: item.sellerFulfillmentStatus, to: dto.status },
+            courier: { from: item.courier, to: courier },
+            trackingNumber: { from: item.trackingNumber, to: trackingNumber }
           }
-        }
+        }))
       });
 
-      const updatedItem = await tx.orderItem.findUniqueOrThrow({
-        where: { id: itemId },
-        select: sellerOrderItemDetailSelect
-      });
-
-      return { deliverTo: readDeliveryAddress(updatedItem.order.shippingAddress).country, existingItem, linkKey: updatedItem.order.linkKey, updatedItem: formatSellerOrderItemDetail(updatedItem) };
+      return { changed, items: await tx.orderItem.findMany({ where: inParcel, orderBy: { id: "asc" }, select: sellerOrderItemDetailSelect }) };
     });
 
-    const shippingDetailsChanged =
-      existingItem.sellerFulfillmentStatus !== dto.status ||
-      existingItem.courier !== courier ||
-      existingItem.trackingNumber !== trackingNumber;
+    await this.tellBuyer(changed, items, dto.status);
 
-    if (
-      shippingDetailsChanged &&
-      (dto.status === OrderStatus.SHIPPED || dto.status === OrderStatus.DELIVERED)
-    ) {
-      // The queue drops an id it has already seen. With the time in it, changing something back sends an email too.
-      const changeDigest = createHash("sha256")
-        .update(`${dto.status}|${trackingNumber ?? ""}|${courier ?? ""}|${updatedItem.updatedAt.toISOString()}`)
-        .digest("hex")
-        .slice(0, 16);
+    return { items: items.map(formatSellerOrderItemDetail) };
+  }
 
-      await this.emailQueue.enqueue(`shipping-update-${itemId}-${changeDigest}`, {
-        kind: "shipping-update",
-        to: updatedItem.buyer.email,
-        recipientName: updatedItem.buyer.fullName,
-        orderId: updatedItem.order.id,
-        linkKey: linkKey ?? undefined,
-        orderNumber: updatedItem.order.orderNumber,
-        productTitle: nameWithOption(updatedItem.productTitle, updatedItem.optionLabel),
-        status: dto.status,
-        courier: courier ?? undefined,
-        trackingNumber: trackingNumber ?? undefined,
-        trackingPage: trackingPage(courier, trackingNumber, deliverTo) ?? undefined
-      });
+  private async tellBuyer(before: MovingItem[], items: SellerOrderItemDetailRecord[], status: OrderStatus) {
+    // Once it has arrived, a number that is put right is no news.
+    const news = before.filter(({ sellerFulfillmentStatus }) => status === OrderStatus.SHIPPED || (status === OrderStatus.DELIVERED && sellerFulfillmentStatus !== OrderStatus.DELIVERED));
+    const [first] = items.filter(({ id }) => news.some((item) => item.id === id));
+
+    if (!first) {
+      return;
     }
 
-    return updatedItem;
+    const { courier, order, store, trackingNumber } = first;
+    const buyer = buyerOf(order);
+    // The queue drops an id it has already seen. With the time in it, changing something back sends an email too.
+    const digest = createHash("sha256")
+      .update([status, courier, trackingNumber, first.updatedAt.toISOString(), ...news.map(({ id }) => id)].join("|"))
+      .digest("hex")
+      .slice(0, 16);
+
+    await this.emailQueue.enqueue(`shipping-update-${order.id}-${digest}`, {
+      kind: "shipping-update",
+      to: buyer.email,
+      recipientName: buyer.fullName,
+      orderId: order.id,
+      linkKey: order.linkKey ?? undefined,
+      orderNumber: order.orderNumber,
+      storeName: store.name,
+      items: news.map(({ optionLabel, productTitle, quantity }) => `${quantity} × ${nameWithOption(productTitle, optionLabel)}`),
+      status: status === OrderStatus.DELIVERED ? "DELIVERED" : "SHIPPED",
+      isCorrection: news.every(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus === status),
+      courier: courier ?? undefined,
+      trackingNumber: trackingNumber ?? undefined,
+      trackingPage: trackingPage(courier, trackingNumber, readDeliveryAddress(order.shippingAddress).country) ?? undefined
+    });
   }
 
   private async findApprovedStore(userId: string) {

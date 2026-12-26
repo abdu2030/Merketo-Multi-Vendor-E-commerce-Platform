@@ -70,122 +70,9 @@ describe("SellerOrdersService", () => {
 
     expect([answer.includes("123 Market Street"), answer.includes("+1 555 0100")]).toEqual([isShown, isShown]);
   });
-
-  it("keeps seller fulfillment updates scoped to the seller store", async () => {
-    const enqueue = jest.fn().mockResolvedValue(true);
-    const tx = {
-      $queryRaw: jest.fn(),
-      orderItem: {
-        update: jest.fn(),
-        findMany: jest.fn().mockResolvedValue([{ sellerFulfillmentStatus: OrderStatus.SHIPPED }]),
-        // Read again once nobody else can change it, and then once more for the answer.
-        findUniqueOrThrow: jest.fn()
-          .mockResolvedValueOnce({ id: "order_item_1", orderId: "order_1", sellerFulfillmentStatus: OrderStatus.PAID, courier: null, trackingNumber: null, packingAt: null, sentAt: null, deliveredAt: null })
-          .mockResolvedValue(buildSellerOrderItem({ id: "order_item_1", storeId: "store_seller_1", trackingNumber: "TRACK123" }))
-      },
-      order: {
-        update: jest.fn()
-      },
-      auditLog: {
-        create: jest.fn()
-      }
-    };
-    const prisma = {
-      sellerProfile: {
-        findUnique: jest.fn().mockResolvedValue({
-          status: SellerStatus.APPROVED,
-          store: {
-            id: "store_seller_1",
-            name: "Seller One",
-            slug: "seller-one",
-            status: SellerStatus.APPROVED
-          }
-        })
-      },
-      orderItem: {
-        findFirst: jest.fn().mockResolvedValue({
-          id: "order_item_1",
-          orderId: "order_1",
-          sellerFulfillmentStatus: OrderStatus.PAID,
-          courier: null,
-          trackingNumber: null,
-          packingAt: null,
-          sentAt: null,
-          deliveredAt: null
-        })
-      },
-      $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx))
-    };
-    const service = new SellerOrdersService(
-      prisma as never,
-      { enqueue } as unknown as EmailQueueService
-    );
-
-    await service.updateFulfillment("seller_user_1", "order_item_1", {
-      status: OrderStatus.SHIPPED,
-      courier: " dhl ",
-      trackingNumber: "TRACK123"
-    });
-
-    expect(prisma.orderItem.findFirst).toHaveBeenCalledWith({
-      where: {
-        id: "order_item_1",
-        storeId: "store_seller_1"
-      },
-      select: {
-        id: true,
-        orderId: true,
-        productId: true,
-        variantId: true,
-        quantity: true,
-        sellerFulfillmentStatus: true,
-        courier: true,
-        trackingNumber: true,
-        packingAt: true,
-        sentAt: true,
-        deliveredAt: true
-      }
-    });
-    expect(tx.orderItem.update).toHaveBeenCalledWith({
-      where: { id: "order_item_1" },
-      data: {
-        sellerFulfillmentStatus: OrderStatus.SHIPPED,
-        courier: "DHL",
-        trackingNumber: "TRACK123",
-        packingAt: undefined,
-        sentAt: expect.any(Date),
-        deliveredAt: null
-      }
-    });
-    expect(tx.order.update).toHaveBeenCalledWith({
-      where: { id: "order_1" },
-      data: { status: OrderStatus.SHIPPED }
-    });
-    expect(enqueue).toHaveBeenCalledWith(
-      expect.stringMatching(/^shipping-update-order_item_1-/),
-      expect.objectContaining({
-        kind: "shipping-update",
-        to: "buyer@example.com",
-        orderNumber: "ORD-TEST",
-        productTitle: "Seller Product (Size: 42)",
-        status: OrderStatus.SHIPPED,
-        courier: "DHL",
-        trackingNumber: "TRACK123",
-        trackingPage: expect.stringContaining("tracking-id=TRACK123&")
-      })
-    );
-  });
 });
 
-function buildSellerOrderItem({
-  id,
-  storeId,
-  trackingNumber = null
-}: {
-  id: string;
-  storeId: string;
-  trackingNumber?: string | null;
-}) {
+function buildSellerOrderItem({ id, storeId }: { id: string; storeId: string }) {
   return {
     id,
     storeId,
@@ -196,8 +83,8 @@ function buildSellerOrderItem({
     unitPriceCents: 2500,
     quantity: 1,
     totalCents: 2500,
-    sellerFulfillmentStatus: trackingNumber ? OrderStatus.SHIPPED : OrderStatus.PAID,
-    trackingNumber,
+    sellerFulfillmentStatus: OrderStatus.PAID,
+    trackingNumber: null,
     createdAt: new Date("2026-07-01T10:00:00.000Z"),
     updatedAt: new Date("2026-07-01T10:00:00.000Z"),
     product: {

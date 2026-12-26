@@ -7,6 +7,7 @@ import { ParseCuidPipe } from "../../common/validation/cuid";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ListSellerOrdersQueryDto } from "./dto/list-seller-orders-query.dto";
+import { UpdateParcelDto } from "./dto/update-parcel.dto";
 import { UpdateSellerOrderFulfillmentDto } from "./dto/update-seller-order-fulfillment.dto";
 import { SellerOrdersService } from "./seller-orders.service";
 
@@ -33,5 +34,14 @@ export class SellerOrdersController {
     @Body() dto: UpdateSellerOrderFulfillmentDto
   ) {
     return this.sellerOrdersService.updateFulfillment(user.id, itemId, dto);
+  }
+
+  @Patch(":orderId/parcel")
+  updateParcel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("orderId", ParseCuidPipe) orderId: string,
+    @Body() dto: UpdateParcelDto
+  ) {
+    return this.sellerOrdersService.updateParcel(user.id, orderId, dto);
   }
 }
