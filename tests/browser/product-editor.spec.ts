@@ -93,7 +93,7 @@ test("a draft starts with a name, saves itself, and goes for review when nothing
   await page.getByLabel("How many you have").fill("4");
   await page.getByLabel("Add photos").setInputFiles(picture);
   await page.getByRole("button", { name: "Send for review" }).click();
-  await expect(page.getByText("Sent for review. It goes on sale once we’ve checked it.")).toBeVisible();
+  await expect(page.getByText("Sent for review. It’s in the shop once we’ve checked it.")).toBeVisible();
   const { images, priceCents, status, stockQuantity } = await read(id);
   expect([images.length, priceCents, status, stockQuantity]).toEqual([1, 1950, "PENDING_REVIEW", 4]);
 });
@@ -179,13 +179,13 @@ test("a draft that went on sale since this page was opened doesn't save itself a
   await db.product.update({ where: { id }, data: { status: "APPROVED" } });
   await page.getByLabel("Name").fill("Half a na");
   await expect(page.getByText("This product has changed since you opened it. Look at it again, then save.")).toBeVisible();
-  await expect(page.getByText("On sale", { exact: true })).toBeVisible();
+  await expect(page.getByText("In the shop", { exact: true })).toBeVisible();
   await page.getByLabel("Name").fill("Half a name");
   await page.waitForTimeout(1600);
   const { status, title: now } = await read(id);
   expect([status, now]).toEqual(["APPROVED", title]);
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved. We check what’s new first, so it’s off sale until then.")).toBeVisible();
+  await expect(page.getByText("Saved. We check what’s new first, so shoppers can’t see it until then.")).toBeVisible();
 });
 
 test("a finger drags a photo sideways, and still scrolls the page", async ({ browser }) => {
@@ -290,11 +290,11 @@ test("something on sale is only saved when asked, and new words are checked firs
   await page.getByRole("link", { name: "Your products" }).click();
   await expect(page.getByLabel("Price in US dollars")).toHaveValue("25");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved. It’s still on sale.")).toBeVisible();
+  await expect(page.getByText("Saved. It’s still in the shop.")).toBeVisible();
 
   await page.getByLabel("Name").fill(title + " new");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved. We check what’s new first, so it’s off sale until then.")).toBeVisible();
+  await expect(page.getByText("Saved. We check what’s new first, so shoppers can’t see it until then.")).toBeVisible();
   const { priceCents, status } = await read(id);
   expect([priceCents, status]).toEqual([2500, "PENDING_REVIEW"]);
   await page.getByRole("button", { name: "Take it back to drafts" }).click();
@@ -311,7 +311,7 @@ test("a sale in the meantime isn't undone, and the seller sees the new number", 
   expect((await read(id)).stockQuantity).toBe(3);
   await page.getByLabel("How many you have").fill("13");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved. It’s still on sale.")).toBeVisible();
+  await expect(page.getByText("Saved. It’s still in the shop.")).toBeVisible();
   expect((await read(id)).stockQuantity).toBe(13);
 });
 
@@ -342,7 +342,7 @@ test("removing the options doesn't bring back what was sold", async ({ page }) =
   await expect(page.getByText("Check it, then save again. Left now: 2 of 42.")).toBeVisible();
   await expect(page.getByLabel("How many you have")).toHaveValue("7");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved. It’s still on sale.")).toBeVisible();
+  await expect(page.getByText("Saved. It’s still in the shop.")).toBeVisible();
   const { optionNames, stockQuantity, variants } = await read(id);
   expect([optionNames, stockQuantity, variants]).toEqual([[], 7, []]);
 });
@@ -355,7 +355,7 @@ test("a seller reads why something was turned down, and can delete it", async ({
   await db.auditLog.create({ data: { action: "PRODUCT_REJECTED", entity: "Product", entityId: id, metadata: { isForSeller: true, reason: "The photo is too dark." } } });
   await page.getByLabel("Name").fill(title + "?");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("We couldn’t put this on sale: The photo is too dark.")).toBeVisible();
+  await expect(page.getByText("We couldn’t put this in the shop: The photo is too dark.")).toBeVisible();
 
   // It can't be deleted at first. Nothing that was typed is lost.
   await page.route(api + "/seller/products/" + id, (route) => (route.request().method() === "DELETE" ? route.abort() : route.continue()));

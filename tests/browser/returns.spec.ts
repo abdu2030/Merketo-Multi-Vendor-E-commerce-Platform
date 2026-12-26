@@ -263,7 +263,7 @@ test("a seller says where to send it, and gives the money back when it is there"
   // The buyer still has it, so nothing goes on sale unless the seller says so.
   await expect(card.getByText(/They have until \d+ .* to send it\./)).toBeVisible();
   await card.getByRole("button", { name: "Give money back" }).click();
-  await expect(page.getByRole("dialog").getByLabel("Put it back on sale")).not.toBeChecked();
+  await expect(page.getByRole("dialog").getByLabel("Put it back in the shop")).not.toBeChecked();
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
 
   // Someone who starts from the order hears that there is a return.
@@ -281,7 +281,7 @@ test("a seller says where to send it, and gives the money back when it is there"
   const money = page.getByRole("dialog", { name: "Give money back for this return" });
   await expect(money.getByRole("checkbox", { checked: true })).toHaveCount(2);
   await expect(money.getByLabel("Dollars back for Return mug")).toHaveValue("36.00");
-  await expect(money.getByLabel("Put it back on sale")).toBeChecked();
+  await expect(money.getByLabel("Put it back in the shop")).toBeChecked();
   await expectToFit(page);
   await money.getByRole("button", { name: "Give back $36.00" }).click();
   await expect(main(page).getByText("The buyer gets $36.00 back.")).toBeVisible();
@@ -312,7 +312,7 @@ test("a seller says no, or lets the buyer keep it, and starts with the last addr
   await dialog.getByRole("button", { name: "Choose the amount" }).click();
   const money = page.getByRole("dialog", { name: "Give money back for this return" });
   // The buyer still has it.
-  await expect(money.getByLabel("Put it back on sale")).toHaveCount(0);
+  await expect(money.getByLabel("Put it back in the shop")).toHaveCount(0);
   await money.getByLabel("Dollars back for Return mug").fill("10");
   await money.getByRole("button", { name: "Give back $10.00" }).click();
   await expect(card.getByRole("heading", { level: 3 })).toHaveText("The buyer got $10.00 back");
@@ -357,7 +357,7 @@ test("an administrator finds a return where the two don't agree, and decides", a
   await main(page).getByRole("link", { name: "HELP-" + run }).click();
   await expect(card.getByText("The buyer still waits for the money. Find out whether Return Pots has it.")).toBeVisible();
   await card.getByRole("button", { name: "Give money back" }).click();
-  await page.getByRole("dialog").getByLabel("Put it back on sale").uncheck();
+  await page.getByRole("dialog").getByLabel("Put it back in the shop").uncheck();
   await page.getByRole("dialog").getByRole("button", { name: "Give back $36.00" }).click();
   await expect(card.getByRole("heading", { level: 3 })).toHaveText("The buyer got $36.00 back");
   await expect(card.getByRole("button")).toHaveCount(0);

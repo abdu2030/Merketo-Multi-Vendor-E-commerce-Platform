@@ -105,7 +105,7 @@ test("a new stall sees where its first order will show up", async ({ page }) => 
   await title(page, "Nothing to send right now");
   // Sales, and the next payout.
   await expect(main(page).getByText("$0.00", { exact: true })).toHaveCount(2);
-  for (const text of ["New orders show up here as soon as they’re paid.", "None yet", "No sales in the last 14 days.", "Nothing is on sale yet."]) {
+  for (const text of ["New orders show up here as soon as they’re paid.", "None yet", "No sales in the last 14 days.", "Nothing is in the shop yet."]) {
     await expect(main(page).getByText(text, { exact: true })).toBeVisible();
   }
   await expect(page.getByRole("link", { name: "Orders", exact: true })).toBeVisible();

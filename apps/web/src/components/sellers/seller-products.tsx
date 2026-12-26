@@ -84,7 +84,7 @@ export function SellerProducts() {
             }
             title="Add your first product"
           >
-            You need a photo, a price and a few words about it. We check it before it goes on sale.
+            You need a photo, a price and a few words about it. We check it before shoppers see it.
           </Empty>
         </div>
       ) : isLoading ? (
@@ -105,7 +105,7 @@ function ProductRow({ onArchive, product }: { onArchive: () => void; product: Se
         <p className="truncate text-sm text-muted">{category.name}</p>
       </div>
       <div className="col-start-2 flex flex-wrap items-center gap-x-5 gap-y-1 md:contents">
-        <StatusText label={status === "APPROVED" ? "On sale" : undefined} status={status} />
+        <StatusText label={status === "APPROVED" ? "In the shop" : undefined} status={status} />
         <span className={stockQuantity ? "" : status === "DRAFT" ? "text-muted" : "font-semibold text-tomato"}>
           {stockQuantity ? `${stockQuantity} left` : status === "DRAFT" ? "None yet" : "Sold out"}
         </span>

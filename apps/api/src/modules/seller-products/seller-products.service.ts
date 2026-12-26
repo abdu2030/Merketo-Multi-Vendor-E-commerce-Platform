@@ -258,7 +258,7 @@ export class SellerProductsService {
       });
 
       if (isOutOfDraft(status)) {
-        throw new ConflictException("Take it off sale before you delete it.");
+        throw new ConflictException("Take it out of the shop before you delete it.");
       }
 
       if (_count.orderItems) {
