@@ -137,7 +137,7 @@ function PayoutRow({ onOpen, payout }: { onOpen: (step: "failed" | "sent") => vo
           </p>
         </div>
       )}
-      {store.isOpen ? null : <Notice className="mt-3">This stall is paused. Make sure that it should get this.</Notice>}
+      {store.isOpen ? null : <Notice className="mt-3">This stall is suspended. Make sure that it should get this.</Notice>}
       {sendTo ? (
         <dl className="mt-3 max-w-md">
           <SummaryRow label="Bank or service" value={sendTo.bank} />

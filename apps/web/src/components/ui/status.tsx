@@ -26,7 +26,7 @@ const statuses: Record<Status, { dot: string; label: string }> = {
   APPROVED: { dot: "bg-green", label: "Approved" },
   REJECTED: { dot: "bg-tomato", label: "Not accepted" },
   ARCHIVED: { dot: "bg-edge", label: "Archived" },
-  SUSPENDED: { dot: "bg-tomato", label: "Paused" }
+  SUSPENDED: { dot: "bg-tomato", label: "Suspended" }
 };
 
 export function statusLabel(status: Status) {

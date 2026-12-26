@@ -21,7 +21,7 @@ An order is ready 7 days after all of it reached the buyer. The stall itself say
 Every Friday (UTC) the API makes one payout for each stall with everything that is ready. It checks every hour, and there can only be one payout for a stall on a day, so running twice changes nothing. A stall gets none when:
 
 - it hasn't said where to send the money
-- it is paused
+- an administrator suspended it
 - the sum isn't above zero, because more went back than was sold
 
 The money then waits. A stall that says where to send it, or opens again, gets the payout of the last Friday within the hour. A refund after a payout comes off the next one.
