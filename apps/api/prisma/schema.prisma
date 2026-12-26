@@ -117,6 +117,14 @@ enum PayoutStatus {
   CANCELLED
 }
 
+enum AwningColor {
+  GREEN
+  TOMATO
+  COBALT
+  MARIGOLD
+  SKY
+}
+
 enum ReviewStatus {
   PENDING
   APPROVED
@@ -269,6 +277,8 @@ model Store {
   description     String
   logoUrl         String?
   bannerUrl       String?
+  /// Null until the seller chooses one. The site then picks one from the stall's web address.
+  awningColor     AwningColor?
   /// How the seller sends orders and takes them back, in their own words.
   deliveryNote    String?
   returnsNote     String?

@@ -1,4 +1,5 @@
-import { IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import { AwningColor } from "@prisma/client";
+import { IsEnum, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
 
 export class UpdateStoreSettingsDto {
   @IsOptional()
@@ -31,4 +32,8 @@ export class UpdateStoreSettingsDto {
   @IsString()
   @MaxLength(600)
   returnsNote?: string | null;
+
+  @IsOptional()
+  @IsEnum(AwningColor, { message: "Choose one of the colours." })
+  awningColor?: AwningColor | null;
 }
