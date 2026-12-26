@@ -10,6 +10,8 @@ import { Prisma, ProductStatus, SellerStatus, StockHoldStatus } from "@prisma/cl
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { assertNoneSold, lockProducts } from "../products/product-stock";
+import { keepPriceChanges } from "../sale-prices/price-history";
+import { findOwnSale, salesSelect } from "../sale-prices/sale-price";
 import { CreateSellerProductDto } from "./dto/create-seller-product.dto";
 import { StartDraftDto } from "./dto/start-draft.dto";
 import { UpdateSellerProductDto } from "./dto/update-seller-product.dto";
@@ -41,7 +43,7 @@ export class SellerProductsService {
     const store = await this.findApprovedStore(userId);
     const status = normalizeOptionalStatus(filters.status);
 
-    return this.prisma.product.findMany({
+    const products = await this.prisma.product.findMany({
       where: {
         storeId: store.id,
         ...(status ? { status } : {}),
@@ -50,6 +52,8 @@ export class SellerProductsService {
       orderBy: { updatedAt: "desc" },
       select: productListSelect
     });
+
+    return products.map(({ sales, ...product }) => ({ ...product, sale: findOwnSale({ sales }) }));
   }
 
   async getOne(userId: string, productId: string) {
@@ -206,6 +210,8 @@ export class SellerProductsService {
       }
 
       let saved = await read();
+
+      await keepPriceChanges(tx, before, saved);
 
       if (before.status === ProductStatus.APPROVED && !dto.status && hasNewWords(before, saved)) {
         await tx.product.update({ where: { id: productId }, data: { status: ProductStatus.PENDING_REVIEW } });
@@ -502,6 +508,7 @@ const productListSelect = {
   title: true,
   slug: true,
   priceCents: true,
+  sales: salesSelect,
   currency: true,
   stockQuantity: true,
   status: true,
@@ -541,6 +548,8 @@ const productDetailSelect = {
   slug: true,
   description: true,
   priceCents: true,
+  inShopSince: true,
+  sales: salesSelect,
   currency: true,
   stockQuantity: true,
   optionNames: true,
@@ -587,6 +596,7 @@ const productDetailSelect = {
       sku: true,
       imageId: true,
       priceDeltaCents: true,
+      pricedSince: true,
       stockQuantity: true
     }
   }
@@ -594,10 +604,11 @@ const productDetailSelect = {
 
 type SavedProduct = Prisma.ProductGetPayload<{ select: typeof productDetailSelect }>;
 
-function formatSellerProduct(product: SavedProduct) {
+function formatSellerProduct({ inShopSince: _inShopSince, sales, ...product }: SavedProduct) {
   return {
     ...product,
-    variants: product.variants.map(({ priceDeltaCents, ...variant }) => ({
+    sale: findOwnSale({ sales }),
+    variants: product.variants.map(({ priceDeltaCents, pricedSince: _pricedSince, ...variant }) => ({
       ...variant,
       priceCents: product.priceCents + priceDeltaCents
     }))

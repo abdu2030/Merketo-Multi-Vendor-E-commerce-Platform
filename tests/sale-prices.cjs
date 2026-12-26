@@ -10,12 +10,14 @@ const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
 const { SalePricesService } = require("../apps/api/dist/modules/sale-prices/sale-prices.service");
+const { SellerProductsService } = require("../apps/api/dist/modules/seller-products/seller-products.service");
 const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
 const sales = new SalePricesService(prisma);
 const shop = new ProductsService(prisma);
+const products = new SellerProductsService(prisma, {});
 const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }));
 
 const DAY_MS = 86_400_000;
@@ -67,6 +69,30 @@ test("something that came into the shop before we kept this counts from its last
   assert.equal((await findMine(id)).wait.until, day(31));
 });
 
+test("a price that was raised has to stay for 30 days before it can be the old price", async () => {
+  const mug = await createProduct();
+  const sell = () => sales.set(maker, mug.id, { priceCents: 1500, endsOn: day(6) });
+
+  await products.update(maker, mug.id, { priceCents: 9000 });
+  await assert.rejects(sell(), { status: 409, message: /^We haven’t seen it in the shop at this price for 30 days yet\./ });
+  assert.equal((await findMine(mug.id)).wait.until, day(31));
+
+  // A typing mistake that is put right again raises nothing. Nobody ever paid less than $19.00.
+  await products.update(maker, mug.id, { priceCents: 1900 });
+  assert.equal((await findMine(mug.id)).wait, null);
+  await sell();
+  assert.deepEqual(await seen(mug), [1500, 1900, day(6)]);
+});
+
+test("a raise from longer ago doesn't matter any more", async () => {
+  const mug = await createProduct();
+  await products.update(maker, mug.id, { priceCents: 2500 });
+  await db.priceChange.updateMany({ where: { productId: mug.id }, data: { createdAt: at(-30.01) } });
+
+  await sales.set(maker, mug.id, { priceCents: 1500, endsOn: day(6) });
+  assert.deepEqual(await seen(mug), [1500, 2500, day(6)]);
+});
+
 test("one sale doesn't follow another, also when a sale in between never starts", async () => {
   const mug = await createProduct();
   const sell = (startsOn, last) => sales.set(maker, mug.id, { priceCents: 1500, startsOn, endsOn: last });
@@ -110,6 +136,71 @@ test("a sale needs a lower price and days that make sense", async () => {
   assert.deepEqual(await seen({ id }), [1980, 2000, day(0)]);
 });
 
+test("the usual price stays during a sale, and everything else can change", async () => {
+  const [planned, running] = [await createShoe(), await createShoe()];
+  const variants = [{ optionValues: ["Small"], priceCents: 2000 }, { optionValues: ["Large"], priceCents: 2600 }];
+  await sales.set(maker, planned.id, { priceCents: 1500, startsOn: day(1), endsOn: day(6) });
+  await sales.set(maker, running.id, { priceCents: 1500, endsOn: day(6) });
+
+  for (const { id } of [planned, running]) {
+    const save = (sent) => products.update(maker, id, { optionNames: ["Size"], variants: sent });
+    for (const sent of [[variants[0], { ...variants[1], priceCents: 9000 }], [variants[1]], [...variants, { optionValues: ["Tiny"], priceCents: 1000 }]]) {
+      await assert.rejects(save(sent), { status: 409, message: /^This has a sale price until .+ End the sale before you change its usual price\.$/ });
+    }
+
+    // A new choice was typed wrong. Nobody sees an old price for it, so it can be put right.
+    assert.equal((await save([...variants, { optionValues: ["Huge"], priceCents: 30000 }])).variants.length, 3);
+    await comeBack(id);
+    assert.equal((await save([...variants, { optionValues: ["Huge"], priceCents: 3000 }])).variants[2].priceCents, 3000);
+    assert.equal((await save([{ ...variants[0], stockQuantity: 7 }, variants[1], { optionValues: ["Huge"], priceCents: 3000 }])).stockQuantity, 9);
+    assert.equal(await db.priceChange.count({ where: { productId: id } }), 0);
+    await products.archive(maker, id);
+    assert.equal((await findMine(id)).isInShop, false);
+    await sales.end(maker, id);
+  }
+});
+
+test("the same amount comes off every choice, and one that is new or was raised has no old price", async () => {
+  const shoe = await createShoe();
+  const [small, large, wide] = [["Small", 2000], ["Large", 2600], ["Wide", 2700]].map(([size, priceCents]) => ({ optionValues: [size], priceCents }));
+  await db.productVariant.createMany({ data: [["Wide", 600, -60], ["Huge", 1000, 0]].map(([size, priceDeltaCents, days], index) =>
+    ({ productId: shoe.id, optionValues: [size], sortOrder: 2 + index, priceDeltaCents, stockQuantity: 1, pricedSince: at(days) })) });
+  // From $26.00 to $27.00. That is no reason for the others to wait.
+  await products.update(maker, shoe.id, { optionNames: ["Size"], variants: [small, large, wide, { optionValues: ["Huge"], priceCents: 3000 }] });
+  await sales.set(maker, shoe.id, { priceCents: 1500, endsOn: day(6) });
+  const { hasSeveralPrices, oldPriceCents, priceCents, variants } = await shop.getOneBySlug(shoe.slug);
+
+  assert.deepEqual([hasSeveralPrices, priceCents, oldPriceCents], [true, 1500, 2000]);
+  assert.deepEqual(variants.map((variant) => [variant.priceCents, variant.oldPriceCents]), [[1500, 2000], [2100, 2600], [2200, null], [2500, null]]);
+  assert.equal((await findMine(shoe.id)).highestCents, 3000);
+});
+
+test("without its cheapest choice something costs more, so the sale waits", async () => {
+  const [dearer, renamed] = [await createShoe(), await createShoe()];
+  const large = { optionValues: ["Large"], priceCents: 2600 };
+  const sell = (id) => sales.set(maker, id, { priceCents: 800, endsOn: day(6) });
+
+  await products.update(maker, dearer.id, { optionNames: ["Size"], variants: [large] });
+  await comeBack(dearer.id);
+  await assert.rejects(sell(dearer.id), { status: 409, message: /^We haven’t seen it in the shop at this price/ });
+
+  // Another name for the same choice at the same price changes nothing.
+  await products.update(maker, renamed.id, { optionNames: ["Size"], variants: [{ optionValues: ["S"], priceCents: 2000 }, large] });
+  await comeBack(renamed.id);
+  await sell(renamed.id);
+  assert.deepEqual((await shop.getOneBySlug(renamed.slug)).variants.map(({ oldPriceCents }) => oldPriceCents), [2000, 2600]);
+});
+
+test("a price that is saved while a sale is set doesn't slip through", async () => {
+  for (let round = 0; round < 5; round += 1) {
+    const mug = await createProduct();
+    const [price, sale] = await Promise.allSettled([products.update(maker, mug.id, { priceCents: 9000 }), sales.set(maker, mug.id, { priceCents: 1500, endsOn: day(6) })]);
+
+    assert.deepEqual([price.status, sale.status].sort(), ["fulfilled", "rejected"]);
+    assert.deepEqual(await seen(mug), sale.status === "fulfilled" ? [1500, 2000, day(6)] : [9000, null, null]);
+  }
+});
+
 test("nobody changes another stall's sale", async () => {
   const mug = await createProduct();
   await sales.set(maker, mug.id, { priceCents: 1500, endsOn: day(6) });
@@ -133,6 +224,13 @@ const findMine = async (id) => (await sales.getAll(maker)).find((product) => pro
 const storeOf = (userId) => db.store.findFirstOrThrow({ where: { sellerProfile: { userId } } });
 const moveSale = ({ id }, data) => db.productSale.updateMany({ where: { productId: id }, data });
 
+/** An administrator puts it in the shop again, also when it only waited for a check. */
+async function comeBack(id) {
+  const { status } = await db.product.update({ where: { id }, data: { status: (await read(id)).status === "APPROVED" ? "APPROVED" : "PENDING_REVIEW" } });
+
+  return status === "APPROVED" ? undefined : admin.approve(id, maker);
+}
+
 /** What a shopper sees: the price, the old one and the last day of the sale. */
 async function seen({ id }) {
   const [{ oldPriceCents, priceCents, saleEndsOn }] = await shop.getManyById([id]);
@@ -153,3 +251,6 @@ async function createProduct(data = {}, userId = maker) {
   return db.product.create({ data: { storeId, categoryId: category.id, title: "Fixture mug", slug: randomUUID(), description: "Thrown by hand, and fired twice in a small kiln.",
     priceCents: 2000, stockQuantity: 5, status: "APPROVED", inShopSince: at(-60), ...data } });
 }
+
+const createShoe = () => createProduct({ optionNames: ["Size"], variants: { create: [["Small", 0], ["Large", 600]].map(([size, priceDeltaCents], sortOrder) =>
+  ({ optionValues: [size], sortOrder, priceDeltaCents, stockQuantity: 2, pricedSince: at(-60) })) } });
