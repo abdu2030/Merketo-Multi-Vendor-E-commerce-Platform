@@ -11,6 +11,7 @@ import { CartCacheService } from "../cart/cart-cache.service";
 import { CheckoutService } from "../checkout/checkout.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { OrdersController } from "../orders/orders.controller";
+import { SellerPayoutsController } from "../payouts/seller-payouts.controller";
 import { AdminRefundsController, SellerRefundsController } from "../refunds/refunds.controller";
 
 describe("Payment and webhook security", () => {
@@ -134,16 +135,16 @@ describe("Payment and webhook security", () => {
     expect(checkoutDto).not.toMatch(/paymentStatus|orderStatus|status|paid/i);
   });
 
-  it("names every endpoint that gives money back and who may use it, and has none for payouts", () => {
+  it("names every endpoint that moves money or says where it goes, and who may use it", () => {
     const controllerFiles = getSourceFiles(path.resolve(process.cwd(), "src/modules"))
       .filter((file) => file.endsWith(".controller.ts"));
     const exposedMoneyMutations = controllerFiles.flatMap((file) => {
       const source = readFileSync(file, "utf8");
-      const matches = Array.from(source.matchAll(/@(Post|Patch|Delete)\(([^)]*)\)/g));
+      const matches = Array.from(source.matchAll(/@(Post|Put|Patch|Delete)\(([^)]*)\)/g));
 
       return matches
         .map((match) => `${path.basename(file)}:${match[1]}:${match[2]}`)
-        .filter((route) => /cancel|refund|payout/i.test(route));
+        .filter((route) => /cancel|refund|payout|account/i.test(route));
     });
 
     expect(exposedMoneyMutations.sort()).toEqual([
@@ -151,17 +152,19 @@ describe("Payment and webhook security", () => {
       'refunds.controller.ts:Post:":orderId/refunds"',
       'refunds.controller.ts:Post:":orderId/refunds"',
       'refunds.controller.ts:Post:":orderId/refunds/:refundId/settle"',
+      'seller-payouts.controller.ts:Put:"account"',
       // Whoever has the secret link from the email, and only for that order.
       'visitor-orders.controller.ts:Post:":linkKey/cancel"'
     ]);
-    expect([OrdersController, SellerRefundsController, AdminRefundsController].map((controller) => [
+    expect([OrdersController, SellerRefundsController, AdminRefundsController, SellerPayoutsController].map((controller) => [
       Reflect.getMetadata(PATH_METADATA, controller),
       Reflect.getMetadata(GUARDS_METADATA, controller),
       Reflect.getMetadata(ROLES_KEY, controller)
     ])).toEqual([
       ["orders", [JwtAuthGuard], undefined],
       ["seller/orders", [JwtAuthGuard, RolesGuard], [Role.SELLER]],
-      ["admin/orders", [JwtAuthGuard, RolesGuard], [Role.ADMIN]]
+      ["admin/orders", [JwtAuthGuard, RolesGuard], [Role.ADMIN]],
+      ["seller/payouts", [JwtAuthGuard, RolesGuard], [Role.SELLER]]
     ]);
   });
 });

@@ -10,6 +10,7 @@ import {
   renderOrderRefundEmail,
   renderOrderReturnEmail,
   renderPasswordResetEmail,
+  renderPayoutAccountEmail,
   renderReviewNewsEmail,
   renderSellerDecisionEmail,
   renderSellerNewOrderEmail,
@@ -164,6 +165,8 @@ export class MailService implements OnModuleDestroy {
           orderUrl: job.orderId ? this.buyerOrderUrl({ ...job, orderId: job.orderId }) : `${this.frontendUrl}/dashboard/orders`,
           forVisitor: Boolean(job.linkKey)
         });
+      case "payout-account":
+        return renderPayoutAccountEmail({ ...job, payoutsUrl: `${this.frontendUrl}/dashboard/seller/payouts`, resetUrl: `${this.frontendUrl}/password-reset` });
       case "order-links":
         return renderOrderLinksEmail({
           recipientName: job.recipientName,
