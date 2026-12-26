@@ -87,7 +87,24 @@ export type SellerProductChanges = {
   removedPhotoIds?: string[];
 };
 
-export function getSellerProducts(accessToken: string) {
+let lastSave: Promise<unknown> = Promise.resolve();
+
+const LONGEST_WAIT_MS = 5000;
+
+export function whileSaving<Saved>(save: Promise<Saved>) {
+  lastSave = save.catch(() => undefined);
+
+  return save;
+}
+
+/** The page that a seller left may still be saving. The next one waits for it, or it would show what was there before. */
+export function afterSaving() {
+  return Promise.race([lastSave, new Promise((resolve) => setTimeout(resolve, LONGEST_WAIT_MS))]);
+}
+
+export async function getSellerProducts(accessToken: string) {
+  await afterSaving();
+
   return apiRequest<SellerProduct[]>("/seller/products", {
     token: accessToken
   });
@@ -110,6 +127,10 @@ export function updateSellerProduct(productId: string, changes: SellerProductCha
     token: accessToken,
     body: JSON.stringify(changes)
   });
+}
+
+export function deleteProductDraft(productId: string, accessToken: string) {
+  return apiRequest<{ id: string }>(`/seller/products/${productId}`, { method: "DELETE", token: accessToken });
 }
 
 export function archiveSellerProduct(productId: string, accessToken: string) {
