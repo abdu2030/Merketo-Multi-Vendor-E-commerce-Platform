@@ -130,6 +130,24 @@ test("nobody can pay for something that has its price in another currency", asyn
   assert.equal(await stockOf(product), 5);
 });
 
+test("nobody can start paying a stall that is on a break, but whoever was paying already gets their order", async () => {
+  const [mug, bowl] = [await createProduct({ stock: 5 }), await createProduct({ stock: 5 })];
+  const [first, second] = [await createBuyer([[mug, 1]]), await createBuyer([[mug, 1], [bowl, 1]])];
+  const session = await startCheckout(first);
+  const pause = (reopensOn) => db.store.update({ where: { id: mug.storeId }, data: { pausedAt: new Date(), reopensOn } });
+  const { name } = await pause(null);
+
+  await assert.rejects(startCheckout(second), { status: 409, message: name + " is taking a break. Take what comes from there out of your cart to buy the rest." });
+  assert.deepEqual([await stockOf(mug), await stockOf(bowl)], [4, 5]);
+  await payAndNotify(session);
+  assert.deepEqual((await ordersOf(first)).map(({ status }) => status), ["PAID"]);
+
+  // Its day has come, and nobody had to do anything.
+  await pause(new Date(new Date().toISOString().slice(0, 10)));
+  await payAndNotify(await startCheckout(second));
+  assert.equal((await ordersOf(second)).length, 1);
+});
+
 test("the last item is held for the first buyer, so a second buyer cannot pay for it", async () => {
   const product = await createProduct({ stock: 1 });
   const first = await createBuyer([[product, 1]]);

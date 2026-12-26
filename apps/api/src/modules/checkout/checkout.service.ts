@@ -32,6 +32,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, nameWithOption, withChosenVariant } from "../products/product-options";
 import { takeStock } from "../products/product-stock";
 import { recordRefusedRefund } from "../refunds/refund-sender.service";
+import { findPause, pauseSelect } from "../stalls/stall-pause";
 import { findTaxRate, workOutTax } from "../tax/tax";
 import { AddressFieldsDto } from "../users/dto/address-fields.dto";
 import {
@@ -161,6 +162,14 @@ export class CheckoutService {
 
     if (foreign) {
       throw new ConflictException(`${foreign.product.title} has a price in another currency, so nobody can buy it yet. Take it out of your cart.`);
+    }
+
+    const paused = [...new Set(cart.items.flatMap(({ product: { store } }) => (findPause(store) ? store.name : [])))];
+
+    if (paused.length > 0) {
+      // The cart may have been read before the stall closed, and the buyer looks at it next.
+      await this.forgetCachedCart(cart.userId);
+      throw new ConflictException(`${paused.join(" and ")} ${paused.length === 1 ? "is" : "are"} taking a break. Take what comes from there out of your cart to buy the rest.`);
     }
 
     const invalidItems = cart.items.filter((item) => !isPurchasableCartItem(item));
@@ -1184,6 +1193,7 @@ const checkoutCartSelect = {
               id: true,
               name: true,
               status: true,
+              ...pauseSelect,
               ...deliveryTermsSelect,
               sellerProfile: {
                 select: { status: true }
@@ -1336,6 +1346,7 @@ function buildCheckoutSnapshot(
 /**
  * A price change, an edit or a product being archived must not cancel something already paid for.
  * Only an administrator's decision does: a rejected product, or a store that is no longer approved.
+ * A seller who closes the stall for a while still sends what someone was paying for at that moment.
  */
 async function assertStillSold(tx: Prisma.TransactionClient, items: PurchasedItem[]) {
   const products = await tx.product.findMany({
