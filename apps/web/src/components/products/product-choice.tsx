@@ -1,12 +1,14 @@
 "use client";
 
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { Price } from "@/components/products/price";
 import { Photo } from "@/components/ui/photo";
-import { formatMoney } from "@/lib/format";
+import { formatDays, formatMoney } from "@/lib/format";
 import { findVariants, listValues } from "@/lib/options";
 import type { PublicProductDetail, PublicProductImage } from "@/lib/public-products";
+import { describeSaving } from "@/lib/sale-prices";
 
-type Product = Pick<PublicProductDetail, "currency" | "hasSeveralPrices" | "id" | "optionNames" | "priceCents" | "stockQuantity" | "title" | "variants">;
+type Product = Pick<PublicProductDetail, "currency" | "hasSeveralPrices" | "id" | "oldPriceCents" | "optionNames" | "priceCents" | "saleEndsOn" | "stockQuantity" | "title" | "variants">;
 
 const ChoiceContext = createContext<ReturnType<typeof useChoice> | null>(null);
 
@@ -22,15 +24,19 @@ function useChoice(product: Product) {
   const [isReminded, setIsReminded] = useState(false);
   const missing = optionNames.filter((_, index) => !chosen[index]);
   const variant = optionNames.length && !missing.length ? findVariants(variants, chosen)[0] : undefined;
-  const { priceCents, stockQuantity } = variant ?? product;
+  const { oldPriceCents, priceCents, stockQuantity } = variant ?? product;
+  const isFrom = product.hasSeveralPrices && !variant;
 
   return {
     // A colour is enough to show its photo. The size can come later, and may not exist in that colour.
     photoId: (variant ?? variants.find(({ optionValues }) => optionValues[0] === chosen[0]))?.imageId,
     chosen,
+    isFrom,
     isReminded,
     missing,
-    price: `${product.hasSeveralPrices && !variant ? "From " : ""}${formatMoney(priceCents, currency)}`,
+    oldPriceCents,
+    price: `${isFrom ? "From " : ""}${formatMoney(priceCents, currency)}`,
+    priceCents,
     product,
     // Every option is chosen, but the seller doesn't make that combination.
     stockQuantity: optionNames.length && !missing.length && !variant ? 0 : stockQuantity,
@@ -95,10 +101,20 @@ export function ProductPhotos({ photos, title }: { photos: PublicProductImage[];
 }
 
 export function ProductPrice() {
+  const { isFrom, oldPriceCents, priceCents, product } = useProductChoice();
+  const saving = describeSaving({ oldPriceCents, priceCents }, isFrom);
+
   return (
-    <p aria-live="polite" className="figure text-3xl">
-      {useProductChoice().price}
-    </p>
+    <div aria-live="polite">
+      <p className="flex flex-wrap items-baseline gap-x-2.5">
+        <Price className="figure text-3xl" currency={product.currency} isFrom={isFrom} oldPriceCents={oldPriceCents} priceCents={priceCents} />
+      </p>
+      {product.saleEndsOn ? (
+        <p className="mt-0.5 font-semibold text-tomato">
+          {saving ?? "Sale price"}, until {formatDays(product.saleEndsOn, product.saleEndsOn)}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

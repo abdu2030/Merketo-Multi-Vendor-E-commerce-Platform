@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { PhotoLabel } from "@/components/shop/photo-label";
+import { PhotoLabel, PhotoLabels } from "@/components/shop/photo-label";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
 import { formatDay } from "@/lib/format";
@@ -19,7 +19,11 @@ export function StallCard({ heading: Heading = "h3", stall }: { heading?: "h2" |
           className="aspect-[4/3]"
           src={photoUrl ?? first?.image?.url}
         />
-        {pause ? <PhotoLabel>On a break{pause.reopensOn ? ` until ${formatDay(pause.reopensOn)}` : ""}</PhotoLabel> : null}
+        {pause ? (
+          <PhotoLabels>
+            <PhotoLabel>On a break{pause.reopensOn ? ` until ${formatDay(pause.reopensOn)}` : ""}</PhotoLabel>
+          </PhotoLabels>
+        ) : null}
       </div>
       <Awning color={stallColor(stall)} />
       <div className="mt-3.5 flex items-baseline justify-between gap-4">

@@ -3,7 +3,7 @@ import { SITE_URL } from "@/lib/site";
 
 /** The price, stock and rating in the form that search engines read. Shoppers don't see it. */
 export function ProductData({ product }: { product: PublicProductDetail }) {
-  const { averageRating, currency, description, image, images, priceCents, reviewCount, slug, stockQuantity, store, title, variants } = product;
+  const { averageRating, currency, description, image, images, priceCents, reviewCount, saleEndsOn, slug, stockQuantity, store, title, variants } = product;
   const url = `${SITE_URL}/products/${slug}`;
   const photos = (images.length ? images : [image]).flatMap((photo) => photo?.url ?? []);
   const toOffer = (offer: { priceCents: number; stockQuantity: number }, name?: string) => ({
@@ -11,6 +11,7 @@ export function ProductData({ product }: { product: PublicProductDetail }) {
     name,
     price: (offer.priceCents / 100).toFixed(2),
     priceCurrency: currency,
+    priceValidUntil: saleEndsOn ?? undefined,
     availability: `https://schema.org/${offer.stockQuantity > 0 && !store.pause ? "InStock" : "OutOfStock"}`,
     url,
     seller: { "@type": "Organization", name: store.name, url: `${SITE_URL}/stalls/${store.slug}` }

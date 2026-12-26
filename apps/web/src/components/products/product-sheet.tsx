@@ -13,7 +13,7 @@ import type { PublicProductDetail } from "@/lib/public-products";
 
 type SheetProduct = Pick<
   PublicProductDetail,
-  "currency" | "description" | "hasSeveralPrices" | "id" | "images" | "optionNames" | "priceCents" | "stockQuantity" | "tags" | "title" | "variants"
+  "currency" | "description" | "hasSeveralPrices" | "id" | "images" | "oldPriceCents" | "optionNames" | "priceCents" | "saleEndsOn" | "stockQuantity" | "tags" | "title" | "variants"
 >;
 
 /** What only a product in the shop has. A seller's preview goes without. */
@@ -21,13 +21,13 @@ type Live = Pick<PublicProductDetail, "averageRating" | "delivery" | "reviewCoun
 
 /** A product the way shoppers see it. The seller's preview uses the same one, so that the two can't grow apart. */
 export function ProductSheet({ live, product, store }: { live?: Live; product: SheetProduct; store: NamedStall }) {
-  const { currency, description, hasSeveralPrices, id, images, optionNames, priceCents, stockQuantity, tags, title, variants } = product;
+  const { currency, description, hasSeveralPrices, id, images, oldPriceCents, optionNames, priceCents, saleEndsOn, stockQuantity, tags, title, variants } = product;
   const Title = live ? "h1" : "h3";
 
   return (
     <ProductChoice
       className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:gap-14"
-      product={{ currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, title, variants }}
+      product={{ currency, hasSeveralPrices, id, oldPriceCents, optionNames, priceCents, saleEndsOn, stockQuantity, title, variants }}
     >
       <div className="relative">
         <ProductPhotos photos={images} title={title} />
@@ -44,11 +44,11 @@ export function ProductSheet({ live, product, store }: { live?: Live; product: S
           ) : null}
         </div>
         <Title className="mt-4 break-words text-3xl lg:text-5xl">{title}</Title>
-        <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-1">
+        <div className="mt-3.5 flex flex-wrap items-baseline gap-x-5 gap-y-1">
           <ProductPrice />
           {live?.reviewCount ? (
-            <p className="flex items-center gap-1.5">
-              <Star size={16} />
+            <p className="flex items-baseline gap-1.5">
+              <Star className="self-center" size={16} />
               <span className="font-semibold">{live.averageRating.toFixed(1)}</span>
               <a className="ml-1 text-sm underline underline-offset-4" href="#reviews">
                 {plural(live.reviewCount, "review")}

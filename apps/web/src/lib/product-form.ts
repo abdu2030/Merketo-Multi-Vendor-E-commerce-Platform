@@ -135,10 +135,12 @@ export function describeNewStock(before: SellerProductDetail, now: SellerProduct
 }
 
 /** The product as shoppers would see it, with what hasn't been saved yet. */
-export function toSheet(form: ProductForm, { currency, id }: SellerProductDetail) {
+export function toSheet(form: ProductForm, { currency, id, priceCents: usualCents, sale }: SellerProductDetail) {
   const usualPrice = readPrice(form.price) ?? 0;
   const variants = toVariants(form.options, usualPrice, (key) => key || null).map((variant) => ({ ...variant, id: JSON.stringify(variant.optionValues), stockQuantity: Number(variant.stockQuantity) || 0 }));
   const prices = variants.length ? variants.map(({ priceCents }) => priceCents) : [usualPrice];
+  const lessCents = sale?.isOn ? usualCents - sale.priceCents : 0;
+  const reduce = (priceCents: number) => ({ priceCents: priceCents - lessCents, oldPriceCents: lessCents ? priceCents : null });
 
   return {
     currency,
@@ -147,11 +149,12 @@ export function toSheet(form: ProductForm, { currency, id }: SellerProductDetail
     id,
     images: form.photos.map(({ key, url }, sortOrder) => ({ altText: null, id: key, sortOrder, url })),
     optionNames: variants.length ? form.options.options.filter(({ values }) => values.length).map(({ name }) => name.trim() || "Option") : [],
-    priceCents: Math.min(...prices),
+    ...reduce(Math.min(...prices)),
+    saleEndsOn: sale?.isOn ? sale.endsOn : null,
     stockQuantity: variants.length ? variants.reduce((total, { stockQuantity }) => total + stockQuantity, 0) : Number(form.stock) || 0,
     tags: readTags(form.tags),
     title: form.title.trim() || "No name yet",
-    variants
+    variants: variants.map((variant) => ({ ...variant, ...reduce(variant.priceCents) }))
   };
 }
 
