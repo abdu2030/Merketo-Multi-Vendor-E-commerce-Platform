@@ -95,8 +95,8 @@ test("sales, the rating and what is running low are there in plain numbers", asy
   const low = main(page).getByRole("listitem").filter({ hasText: "Restock" });
   await expect(low).toHaveText([/Runner42 Sold out43 1 left/, /Last mug2 left/]);
   await low.first().getByRole("link", { name: "Restock Runner" }).click();
-  await expect(page).toHaveURL(new RegExp("/dashboard/seller/products/" + shoeId + "$"));
-  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Runner");
+  await expect(page).toHaveURL(new RegExp("/dashboard/seller/products/stock#" + shoeId));
+  await expect(page.getByLabel("42")).toBeFocused();
 });
 
 test("a new stall sees where its first order will show up", async ({ page }) => {

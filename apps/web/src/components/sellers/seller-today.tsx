@@ -215,7 +215,7 @@ function LowRow({ product: { id, image, options, stockQuantity, title } }: { pro
         )}
         {more > 0 ? <p className="text-muted">and {formatCount(more)} more</p> : null}
       </div>
-      <Link className="link py-2 text-sm" href={`/dashboard/seller/products/${id}`}>
+      <Link className="link py-2 text-sm" href={`/dashboard/seller/products/stock#${id}`}>
         Restock<span className="sr-only"> {title}</span>
       </Link>
     </li>

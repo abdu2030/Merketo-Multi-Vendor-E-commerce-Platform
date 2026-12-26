@@ -378,3 +378,38 @@ test("a seller reads why something was turned down, and can delete it", async ({
   await page.waitForTimeout(1500);
   expect(saves).toEqual([]);
 });
+
+test("new numbers for many products are saved together, unless something was sold", async ({ page }) => {
+  const [plain, shoe] = [await addProduct(), await addProduct({ title: "Runner " + run.slice(0, 8), stockQuantity: 9, optionNames: ["Size"],
+    variants: { create: [{ optionValues: ["42"], sortOrder: 0, stockQuantity: 0 }, { optionValues: ["43"], sortOrder: 1, stockQuantity: 9 }] } })];
+  await signIn(page, "");
+  await page.getByRole("link", { name: "Change stock" }).click();
+  await page.getByLabel("How many " + plain.title).fill("20");
+  await page.getByRole("button", { name: "Sold out" }).click();
+  // What was typed stays in sight.
+  await expect(page.getByLabel("How many " + plain.title)).toHaveValue("20");
+  await page.getByLabel("Find a product").fill("runner");
+  await expect(page.getByLabel("How many " + plain.title)).toHaveCount(0);
+  const sizes = page.getByRole("group", { name: shoe.title });
+  await sizes.getByLabel("42").fill("6");
+  await db.product.update({ where: { id: plain.id }, data: { stockQuantity: 4 } });
+  await page.getByRole("button", { name: "Save 2 changes" }).click();
+  await expect(page.getByText("The number in stock has changed since you opened this page.")).toBeVisible();
+  expect((await read(shoe.id)).stockQuantity).toBe(9);
+
+  await page.getByLabel("Find a product").fill("");
+  await expect(page.getByRole("listitem").filter({ hasText: plain.title })).toContainText("4 now");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectToFit(page);
+  const slow = await holdFirst(page, "PATCH", "/seller/products/stock");
+  await page.getByRole("button", { name: "Save 2 changes" }).click();
+  await slow.asked;
+  await sizes.getByLabel("43").fill("11");
+  slow.letGo();
+  await expect(page.getByText("Saved. 2 numbers changed.")).toBeVisible();
+  expect([(await read(plain.id)).stockQuantity, (await read(shoe.id)).stockQuantity]).toEqual([20, 15]);
+  await expect(sizes.getByLabel("43")).toHaveValue("11");
+  await page.getByRole("button", { name: "Save 1 change" }).click();
+  await expect(page.getByText("Saved. 1 number changed.")).toBeVisible();
+  expect((await read(shoe.id)).stockQuantity).toBe(17);
+});
