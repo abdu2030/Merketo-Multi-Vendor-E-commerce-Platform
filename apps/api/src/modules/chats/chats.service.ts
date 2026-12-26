@@ -13,7 +13,7 @@ const DAY_MS = 24 * HOUR_MS;
 /** Nobody who means well gets this far. It keeps one person from filling a stall's day. */
 const MOST_MESSAGES_AN_HOUR = 30;
 const MOST_NEW_QUESTIONS_A_DAY = 10;
-const NOT_THERE = "This conversation wasn’t found.";
+export const NOT_THERE = "This conversation wasn’t found.";
 
 /** What buyers and stalls write to each other. */
 @Injectable()
@@ -136,7 +136,11 @@ export class ChatsService {
   private async add(tx: Prisma.TransactionClient, chatId: string, side: ChatSide, text: string) {
     // Messages come one after another, so that the last one is really the last.
     await lockChat(tx, chatId);
-    const { lastMessageAt } = await tx.chat.findUniqueOrThrow({ where: { id: chatId }, select: { lastMessageAt: true } });
+    const { closedAt, lastMessageAt } = await tx.chat.findUniqueOrThrow({ where: { id: chatId }, select: { closedAt: true, lastMessageAt: true } });
+
+    if (closedAt) {
+      throw new ConflictException("We closed this conversation, so nobody can write in it any more.");
+    }
 
     if (side === ChatSide.BUYER && !(await tx.chat.count({ where: { id: chatId, store: openStallWhere } }))) {
       throw new ConflictException("This stall isn’t open any more, so nobody would read your message.");

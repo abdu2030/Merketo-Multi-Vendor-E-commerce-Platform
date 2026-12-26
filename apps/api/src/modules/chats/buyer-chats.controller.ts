@@ -5,7 +5,8 @@ import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { PageQueryDto } from "../stalls/dto/page-query.dto";
 import { ChatsService } from "./chats.service";
-import { MarkReadDto, ReadChatDto, WriteDto, WriteToStallDto } from "./dto/chat.dto";
+import { MarkReadDto, ReadChatDto, ReportChatDto, WriteDto, WriteToStallDto } from "./dto/chat.dto";
+import { ReportedChatsService } from "./reported-chats.service";
 import { Party } from "./whose-chat";
 
 const buyer = ({ id }: AuthenticatedUser): Party => ({ side: "BUYER", userId: id });
@@ -14,7 +15,10 @@ const buyer = ({ id }: AuthenticatedUser): Party => ({ side: "BUYER", userId: id
 @Controller("chats")
 @UseGuards(JwtAuthGuard)
 export class BuyerChatsController {
-  constructor(private readonly chats: ChatsService) {}
+  constructor(
+    private readonly chats: ChatsService,
+    private readonly reports: ReportedChatsService
+  ) {}
 
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Query() { page }: PageQueryDto) {
@@ -50,5 +54,11 @@ export class BuyerChatsController {
   @HttpCode(204)
   markRead(@CurrentUser() user: AuthenticatedUser, @Param("chatId", ParseCuidPipe) id: string, @Body() { messageId }: MarkReadDto) {
     return this.chats.markRead(buyer(user), id, messageId);
+  }
+
+  @Post(":chatId/reports")
+  @HttpCode(204)
+  report(@CurrentUser() user: AuthenticatedUser, @Param("chatId", ParseCuidPipe) id: string, @Body() dto: ReportChatDto) {
+    return this.reports.report(buyer(user), id, dto);
   }
 }

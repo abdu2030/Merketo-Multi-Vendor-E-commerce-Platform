@@ -7,6 +7,7 @@ import {
   SellerApplicationStatus,
   SellerStatus
 } from "@prisma/client";
+import { reportedChat } from "../chats/whose-chat";
 import { unsentPayout } from "../payouts/admin-payouts.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { stuckRefund } from "../refunds/what-is-left";
@@ -28,6 +29,7 @@ export class AdminDashboardService {
       stuckRefunds,
       waitingReturns,
       reportedReviews,
+      reportedChats,
       unsentPayouts
     ] = await Promise.all([
       this.prisma.user.groupBy({
@@ -59,6 +61,7 @@ export class AdminDashboardService {
       this.prisma.refund.count({ where: stuckRefund }),
       this.prisma.orderReturn.count({ where: needsMarketplace() }),
       this.prisma.review.count({ where: reported }),
+      this.prisma.chat.count({ where: reportedChat }),
       this.prisma.payout.count({ where: unsentPayout })
     ]);
     // A payment that went back completely isn't counted at all.
@@ -124,6 +127,7 @@ export class AdminDashboardService {
       stuckRefunds,
       waitingReturns,
       reportedReviews,
+      reportedChats,
       unsentPayouts,
       pendingApprovals: {
         sellerApplications: pendingSellerApplications,

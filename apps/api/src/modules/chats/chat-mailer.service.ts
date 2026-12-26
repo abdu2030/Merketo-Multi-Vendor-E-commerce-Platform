@@ -60,6 +60,7 @@ export class ChatMailer implements OnApplicationBootstrap, OnModuleDestroy {
     const [wrote, emailed] = isStall ? (["buyerWroteAt", "stallEmailedAt"] as const) : (["stallWroteAt", "buyerEmailedAt"] as const);
 
     return {
+      closedAt: null,
       lastMessageAt: { gt: before(OLDEST_MS) },
       [wrote]: { lte: before(WAIT_MS) },
       AND: [
