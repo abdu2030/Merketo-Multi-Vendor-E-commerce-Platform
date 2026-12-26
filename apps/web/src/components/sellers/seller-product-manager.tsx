@@ -5,6 +5,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { ChoosablePhoto, findOptionsProblem, hasNewWords, NEW_PHOTO, noOptions, OptionEditor, OptionsForm, readOptionsForm, toOptionsInput } from "@/components/sellers/option-editor";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
+import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { StatusText } from "@/components/ui/status";
@@ -13,8 +14,8 @@ import { Category, getCategories } from "@/lib/categories";
 import { MOST_PHOTO_BYTES, PHOTO_TYPES, readPhoto } from "@/lib/photo-file";
 import {
   SellerProduct,
+  SellerProductDetail,
   archiveSellerProduct,
-  createSellerProduct,
   getSellerProduct,
   getSellerProducts,
   updateSellerProduct,
@@ -55,7 +56,7 @@ export function SellerProductManager() {
   const { refresh } = useSeller();
   const [products, setProducts] = useState<SellerProduct[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [selectedProduct, setSelectedProduct] = useState<SellerProduct | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<SellerProductDetail | null>(null);
   const [form, setForm] = useState<ProductFormState>(emptyForm);
   const [options, setOptions] = useState<OptionsForm>(noOptions);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
@@ -118,13 +119,10 @@ export function SellerProductManager() {
       return;
     }
 
-    const query = new URLSearchParams(window.location.search);
-    const productId = query.get("edit");
+    const productId = new URLSearchParams(window.location.search).get("edit");
 
     if (productId) {
       void beginEdit(productId);
-    } else if (query.has("new")) {
-      openNew();
     }
     // Only the address the page was opened with matters.
   }, [isLoading]);
@@ -182,11 +180,6 @@ export function SellerProductManager() {
     });
   }
 
-  function openNew() {
-    resetForm();
-    setIsFormOpen(true);
-  }
-
   function changesWhatWeChecked() {
     return (
       imageFiles.length > 0 ||
@@ -239,7 +232,7 @@ export function SellerProductManager() {
       return;
     }
 
-    if (!accessToken) {
+    if (!accessToken || !selectedProduct) {
       setError("You’ve been signed out. Sign in again to save this.");
       return;
     }
@@ -249,7 +242,7 @@ export function SellerProductManager() {
 
     // Stock the seller didn’t touch is left out, so that saving doesn’t undo a sale made in the meantime.
     const stockQuantity = Number(form.stockQuantity);
-    const isStockChanged = Boolean(selectedProduct?.optionNames?.length) || stockQuantity !== selectedProduct?.stockQuantity;
+    const isStockChanged = selectedProduct.optionNames.length > 0 || stockQuantity !== selectedProduct.stockQuantity;
 
     setIsSaving(true);
 
@@ -267,9 +260,7 @@ export function SellerProductManager() {
           .map((tag) => tag.trim())
           .filter(Boolean),
       };
-      const savedProduct = selectedProduct
-        ? await updateSellerProduct(selectedProduct.id, isStockChanged ? { ...payload, stockQuantity } : payload, accessToken)
-        : await createSellerProduct({ ...payload, stockQuantity }, accessToken);
+      const savedProduct = await updateSellerProduct(selectedProduct.id, isStockChanged ? { ...payload, stockQuantity } : payload, accessToken);
 
       const uploadedIds: Record<string, string> = {};
 
@@ -338,7 +329,7 @@ export function SellerProductManager() {
     );
   }
 
-  if (isFormOpen) {
+  if (isFormOpen && selectedProduct) {
     const field = (name: keyof ProductFormState) => ({
       className: "field",
       name,
@@ -351,8 +342,8 @@ export function SellerProductManager() {
         <button className="py-1 text-sm text-muted underline underline-offset-4 hover:text-ink" onClick={resetForm} type="button">
           Your products
         </button>
-        <h1 className="mt-2 break-words text-4xl lg:text-5xl">{selectedProduct ? selectedProduct.title : "Add a product"}</h1>
-        {selectedProduct?.images.length ? (
+        <h1 className="mt-2 break-words text-4xl lg:text-5xl">{selectedProduct.title}</h1>
+        {selectedProduct.images.length ? (
           <div className="mt-6 flex flex-wrap gap-2.5">
             {selectedProduct.images.map((image) => (
               <Photo alt={image.altText ?? selectedProduct.title} className="h-[84px] w-[84px]" key={image.id} src={image.url} />
@@ -361,7 +352,7 @@ export function SellerProductManager() {
         ) : null}
         <form className="mt-7 grid max-w-2xl gap-5" onSubmit={handleSubmit}>
           <Field label="Name">
-            <input {...field("title")} placeholder="Speckled Cobalt Tumbler" />
+            <input {...field("title")} />
           </Field>
           <Field hint="At least 20 characters. Say what it’s made of, how big it is and how to look after it." label="Description">
             <textarea {...field("description")} rows={6} />
@@ -392,7 +383,7 @@ export function SellerProductManager() {
                 ? `${plural(imageFiles.length, "photo")} ready. They’re added when you save.`
                 : "PNG, JPG, WEBP or GIF, up to 5 MB each. Square photos in daylight look best."
             }
-            label={selectedProduct?.images.length ? "Add more photos" : "Photos"}
+            label={selectedProduct.images.length ? "Add more photos" : "Photos"}
           >
             <input
               accept={PHOTO_TYPES}
@@ -402,24 +393,24 @@ export function SellerProductManager() {
               type="file"
             />
           </Field>
-          <OptionEditor form={options} onChange={setOptions} photos={[...(selectedProduct?.images ?? []), ...newPhotos]} usualPrice={form.price} />
+          <OptionEditor form={options} onChange={setOptions} photos={[...selectedProduct.images, ...newPhotos]} usualPrice={form.price} />
           <Field hint="Separate them with commas. Shoppers can search for these." label="Search words (optional)">
             <input {...field("tags")} placeholder="mug, ceramic, gift" />
           </Field>
           <Field
-            hint={selectedProduct?.status === "APPROVED" ? "If you change the words, category or photos, we check it again first." : undefined}
+            hint={selectedProduct.status === "APPROVED" ? "If you change the words, category or photos, we check it again first." : undefined}
             label="When you save"
           >
             <select {...field("status")}>
-              {selectedProduct?.status === "APPROVED" ? <option value="KEEP">Keep it on sale</option> : null}
-              <option value="DRAFT">{selectedProduct?.status === "APPROVED" ? "Take it off sale and keep a draft" : "Keep it as a draft"}</option>
-              {selectedProduct?.status === "APPROVED" ? null : <option value="PENDING_REVIEW">Send it for review</option>}
+              {selectedProduct.status === "APPROVED" ? <option value="KEEP">Keep it on sale</option> : null}
+              <option value="DRAFT">{selectedProduct.status === "APPROVED" ? "Take it off sale and keep a draft" : "Keep it as a draft"}</option>
+              {selectedProduct.status === "APPROVED" ? null : <option value="PENDING_REVIEW">Send it for review</option>}
             </select>
           </Field>
           {error ? <Notice>{error}</Notice> : null}
           <div className="flex flex-wrap items-center gap-6">
             <button className="btn" disabled={isSaving} type="submit">
-              {isSaving ? "Saving..." : selectedProduct ? "Save changes" : "Save product"}
+              {isSaving ? "Saving..." : "Save changes"}
             </button>
             <button className="link" disabled={isSaving} onClick={resetForm} type="button">
               Cancel
@@ -434,9 +425,9 @@ export function SellerProductManager() {
     <>
       <PageHead
         actions={
-          <button className="btn btn-small" onClick={openNew} type="button">
+          <Link className="btn btn-small" href="/dashboard/seller/products/new">
             Add a product
-          </button>
+          </Link>
         }
         title="Products"
       />
@@ -488,9 +479,9 @@ export function SellerProductManager() {
         <div className="mt-6">
           <Empty
             action={
-              <button className="btn" onClick={openNew} type="button">
+              <Link className="btn" href="/dashboard/seller/products/new">
                 Add a product
-              </button>
+              </Link>
             }
             title="Add your first product"
           >
@@ -535,5 +526,5 @@ function priceToCents(price: string) {
 }
 
 function centsToPrice(cents: number) {
-  return (cents / 100).toFixed(2);
+  return cents ? (cents / 100).toFixed(2) : "";
 }

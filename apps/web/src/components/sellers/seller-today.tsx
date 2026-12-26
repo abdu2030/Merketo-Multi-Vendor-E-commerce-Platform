@@ -51,7 +51,7 @@ export function SellerToday() {
     <>
       <PageHead
         actions={
-          <Link className="btn btn-small" href="/dashboard/seller/products?new=1">
+          <Link className="btn btn-small" href="/dashboard/seller/products/new">
             Add a product
           </Link>
         }

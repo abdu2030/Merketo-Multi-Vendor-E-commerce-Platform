@@ -40,11 +40,12 @@ const findShoe = () => db.product.findFirstOrThrow({ where: { title }, include: 
 
 test("a seller lists a shoe in colours and sizes, and changes one of them later", async ({ page }) => {
   await signIn(page, seller);
-  await page.goto("/dashboard/seller/products?new=1");
-  await page.getByLabel("Name", { exact: true }).fill(title);
+  await page.goto("/dashboard/seller/products/new");
+  await page.getByLabel("Name").fill(title);
+  await page.getByLabel("Category").selectOption({ label: "Options " + run.slice(0, 8) });
+  await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Description").fill("Soft canvas on a rubber sole, sewn by hand.");
   await page.getByLabel("Price in US dollars").fill("45");
-  await page.getByLabel("Category").selectOption({ label: "Options " + run.slice(0, 8) });
   await page.getByRole("button", { name: "Add options" }).click();
   await expect(page.getByLabel("How many you have")).toHaveCount(0);
   await page.getByLabel("Option", { exact: true }).fill("Colour");
@@ -57,7 +58,7 @@ test("a seller lists a shoe in colours and sizes, and changes one of them later"
   await page.getByLabel("Price of Red, 43").fill("52.50");
   await page.setViewportSize({ width: 390, height: 900 });
   await expectToFit(page);
-  await page.getByRole("button", { name: "Save product" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Saved as a draft")).toBeVisible();
 
   const shoe = await findShoe();
