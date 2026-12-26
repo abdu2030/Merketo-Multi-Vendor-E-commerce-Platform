@@ -284,6 +284,9 @@ model Store {
   returnsNote     String?
   /// Working days until an order leaves the stall. Null until the seller sets delivery prices.
   dispatchDays    Int?
+  /// The seller closed the stall for a while. It opens again when the day in reopensOn starts, or when the seller opens it.
+  pausedAt        DateTime?
+  reopensOn       DateTime?     @db.Date
   status          SellerStatus  @default(APPROVED)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt

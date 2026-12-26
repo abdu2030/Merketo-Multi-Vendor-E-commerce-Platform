@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { ReturnStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { withPause } from "../stalls/stall-pause";
 import { UpdateStoreSettingsDto } from "./dto/update-store-settings.dto";
 import { unsentAt } from "./seller-today.service";
 
@@ -151,7 +152,7 @@ export class SellerDashboardService {
       throw new NotFoundException("Seller profile was not found.");
     }
 
-    return sellerProfile;
+    return { ...sellerProfile, store: sellerProfile.store && withPause(sellerProfile.store) };
   }
 }
 

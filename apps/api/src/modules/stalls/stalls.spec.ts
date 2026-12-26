@@ -13,6 +13,8 @@ const store = {
   returnsNote: null,
   dispatchDays: 2,
   deliveryRates: [{ place: "ET", priceCents: 300, freeFromCents: 5000, minDays: 1, maxDays: 3 }],
+  pausedAt: null,
+  reopensOn: null,
   createdAt: openedAt,
   sellerProfile: { bio: "Two potters sharing one studio." }
 };
@@ -66,6 +68,7 @@ describe("a stall's own page", () => {
       dispatchDays: 2,
       delivery: null,
       openedAt,
+      pause: null,
       averageRating: 4.67,
       reviewCount: 3,
       categories: [{ name: "Tableware", slug: "tableware" }]

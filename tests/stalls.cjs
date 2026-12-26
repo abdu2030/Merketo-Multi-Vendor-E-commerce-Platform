@@ -10,6 +10,7 @@ const { OrdersService } = require("../apps/api/dist/modules/orders/orders.servic
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
 const { SellerDashboardService } = require("../apps/api/dist/modules/seller-dashboard/seller-dashboard.service");
+const { SellerPauseService } = require("../apps/api/dist/modules/seller-dashboard/seller-pause.service");
 const { FollowsService } = require("../apps/api/dist/modules/stalls/follows.service");
 const { StallsService } = require("../apps/api/dist/modules/stalls/stalls.service");
 const { database } = require("./browser/fixture.cjs");
@@ -22,6 +23,7 @@ const products = new ProductsService(prisma);
 const stalls = new StallsService(prisma, products);
 const follows = new FollowsService(prisma, products);
 const settings = new SellerDashboardService(prisma);
+const pauses = new SellerPauseService(prisma);
 
 let categoryId;
 
@@ -64,6 +66,44 @@ test("the awning has the colour that the seller chose, wherever the stall is nam
   await settings.updateStoreSettings(stall.userId, { returnsNote: "Unused, please." });
   assert.equal((await stalls.getOne(stall.slug)).awningColor, "MARIGOLD");
 });
+
+test("a seller closes the stall until a day, changes their mind, and opens it again", async () => {
+  const stall = await createStall();
+  const now = async () => (await settings.getDashboard(stall.userId)).store.pause;
+  assert.equal(await now(), null);
+
+  assert.deepEqual(await pauses.pause(stall.userId, { reopensOn: dayFromNow(10) }), { pause: { reopensOn: dayFromNow(10) } });
+  assert.deepEqual((await stalls.getOne(stall.slug)).pause, { reopensOn: dayFromNow(10) });
+  assert.deepEqual(await pauses.pause(stall.userId, {}), { pause: { reopensOn: null } });
+  assert.deepEqual(await now(), { reopensOn: null });
+  assert.deepEqual(await pauses.open(stall.userId), { pause: null });
+  assert.equal((await stalls.getOne(stall.slug)).pause, null);
+
+  const log = await db.auditLog.findMany({ where: { entityId: stall.id }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(log.map(({ action, actorUserId, metadata }) => [action, actorUserId, metadata.reopensOn]), [
+    ["STALL_PAUSED", stall.userId, dayFromNow(10)], ["STALL_PAUSED", stall.userId, null], ["STALL_OPENED", stall.userId, null]
+  ]);
+
+  // Tomorrow is the first day to choose, and a year from now the last.
+  for (const reopensOn of [dayFromNow(1), dayFromNow(365)]) {
+    assert.deepEqual(await pauses.pause(stall.userId, { reopensOn }), { pause: { reopensOn } });
+  }
+
+  await pauses.open(stall.userId);
+
+  for (const reopensOn of [dayFromNow(0), dayFromNow(-1), dayFromNow(366), "2027-02-30", "2027-13-01"]) {
+    await assert.rejects(pauses.pause(stall.userId, { reopensOn }), { status: 400, message: "Choose a day from tomorrow on, and at most a year from now." });
+  }
+
+  assert.equal(await now(), null);
+});
+
+test("someone without a stall can't close one", async () => {
+  await assert.rejects(pauses.pause((await createUser()).id, {}), { status: 404 });
+});
+
+/** A day in UTC, the way the shop counts them. */
+const dayFromNow = (days) => new Date(Date.now() + days * 24 * 60 * 60_000).toISOString().slice(0, 10);
 
 const createUser = () => db.user.create({ data: { email: `stalls-${randomUUID()}@example.invalid`, fullName: "Sara Stalls", passwordHash: "unused" } });
 
