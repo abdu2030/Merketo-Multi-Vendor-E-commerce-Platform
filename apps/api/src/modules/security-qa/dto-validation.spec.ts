@@ -151,10 +151,10 @@ describe("DTO validation and mass-assignment protection", () => {
     });
   });
 
-  it("only takes a currency that browsers can show", async () => {
+  it("only takes prices in dollars", async () => {
     await expect(validate(UpdateSellerProductDto, { currency: "USD" })).resolves.toMatchObject({ currency: "USD" });
 
-    for (const currency of ["!!!", "US", "DOLLAR"]) {
+    for (const currency of ["!!!", "US", "ETB", "eur"]) {
       await expect(validate(UpdateSellerProductDto, { currency })).rejects.toMatchObject({
         response: { errors: expect.arrayContaining([expect.objectContaining({ field: "currency" })]) }
       });

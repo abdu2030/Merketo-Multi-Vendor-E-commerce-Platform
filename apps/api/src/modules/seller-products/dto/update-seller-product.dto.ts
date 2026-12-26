@@ -4,11 +4,11 @@ import {
   ArrayMaxSize,
   IsArray,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
   Length,
-  Matches,
   Max,
   MaxLength,
   Min,
@@ -16,7 +16,7 @@ import {
   ValidateNested
 } from "class-validator";
 import { IsCuid } from "../../../common/validation/cuid";
-import { CURRENCY_CODE, HIGHEST_PRICE_CENTS, LONGEST_DESCRIPTION, LONGEST_TITLE, MOST_IN_STOCK, PRICE_TOO_HIGH, TOO_MANY_IN_STOCK } from "./product-limits";
+import { CURRENCIES, HIGHEST_PRICE_CENTS, LONGEST_DESCRIPTION, LONGEST_TITLE, MOST_IN_STOCK, ONLY_DOLLARS, PRICE_TOO_HIGH, TOO_MANY_IN_STOCK } from "./product-limits";
 import { ProductVariantInputDto } from "./product-variant-input.dto";
 
 /** Every field can be left out. A draft can also be unfinished, so the service checks what it needs before anyone else sees it. */
@@ -48,8 +48,7 @@ export class UpdateSellerProductDto {
   priceCents?: number;
 
   @IsOptional()
-  @IsString()
-  @Matches(CURRENCY_CODE, { message: "Use a currency code of three letters, such as USD." })
+  @IsIn(CURRENCIES, { message: ONLY_DOLLARS })
   currency?: string;
 
   @IsOptional()
