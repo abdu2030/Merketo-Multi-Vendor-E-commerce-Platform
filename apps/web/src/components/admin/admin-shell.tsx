@@ -41,7 +41,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return (
     <AdminContext.Provider value={{ error, isLoading, refresh, stats }}>
       <WorkShell
-        awning="ink"
+        awning="INK"
         label="Marketplace"
         links={[
           { href: "/dashboard/admin", label: "Today" },

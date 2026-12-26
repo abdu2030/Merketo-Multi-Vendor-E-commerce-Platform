@@ -1,11 +1,10 @@
 import { apiRequest, orNull } from "./api";
 import type { DeliveryQuote } from "./delivery";
 import type { HomeStall } from "./home-page";
+import type { NamedStall } from "./named-stall";
 
-export type StallDetail = {
+export type StallDetail = NamedStall & {
   id: string;
-  name: string;
-  slug: string;
   description: string;
   /** Null until the seller writes more than the description. */
   story: string | null;

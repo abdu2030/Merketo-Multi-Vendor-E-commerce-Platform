@@ -1,5 +1,6 @@
 import { apiRequest } from "./api";
 import type { DeliveryQuote } from "./delivery";
+import type { NamedStall } from "./named-stall";
 
 export type PublicProductImage = {
   id: string;
@@ -38,12 +39,7 @@ export type PublicProduct = {
     name: string;
     slug: string;
   };
-  store: {
-    id: string;
-    name: string;
-    slug: string;
-    logoUrl: string | null;
-  };
+  store: NamedStall & { id: string; logoUrl: string | null };
   image: PublicProductImage | null;
   counts: {
     variants: number;
@@ -61,7 +57,7 @@ export type PublicProductDetail = PublicProduct & {
 };
 
 export type ProductChoices = {
-  stalls: { name: string; slug: string }[];
+  stalls: NamedStall[];
   colours: string[];
   sizes: string[];
   /** The delivery times that at least one stall can meet, in days. */

@@ -12,7 +12,7 @@ export function ProductPreview({ form, onClose, saved }: { form: ProductForm; on
     <Dialog onClose={onClose} size="full" title="Preview">
       <p className="my-4 text-muted">This is how shoppers see it. Nothing can be bought here.</p>
       <div className="mx-auto max-w-page pb-28 lg:pb-0">
-        <ProductSheet product={toSheet(form, saved)} store={overview?.store ?? { name: "Your stall", slug: "" }} />
+        <ProductSheet product={toSheet(form, saved)} store={overview?.store ?? { awningColor: null, name: "Your stall", slug: "" }} />
       </div>
     </Dialog>
   );

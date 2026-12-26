@@ -16,7 +16,7 @@ export function StallCard({ heading: Heading = "h3", stall }: { heading?: "h2" |
         className="aspect-[4/3]"
         src={photoUrl ?? first?.image?.url}
       />
-      <Awning color={stallColor(slug)} />
+      <Awning color={stallColor(stall)} />
       <div className="mt-3.5 flex items-baseline justify-between gap-4">
         <Heading className="min-w-0 truncate text-2xl">{name}</Heading>
         <Link aria-label={`Visit ${name}`} className="link whitespace-nowrap" href={`/stalls/${slug}`}>

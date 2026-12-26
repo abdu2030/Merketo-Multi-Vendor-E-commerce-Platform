@@ -53,7 +53,7 @@ export function OrderView({
 
             return (
               <section aria-label={`Parcel from ${store.name}`} className="border border-t-0 border-line" key={id}>
-                <Awning color={stallColor(store.slug)} />
+                <Awning color={stallColor(store)} />
                 <div className="px-3.5 pb-5 pt-2.5 sm:px-6">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-6">
                     <h2 className="font-sans text-base font-semibold tracking-normal">

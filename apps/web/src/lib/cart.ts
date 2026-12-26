@@ -1,4 +1,5 @@
 import { keepCartKey, requestAsCartOwner } from "./cart-owner";
+import type { NamedStall } from "./named-stall";
 import type { OrderKey } from "./orders";
 
 export const CART_UPDATED_EVENT = "marketplace:cart-updated";
@@ -37,11 +38,7 @@ export type CartItem = {
       name: string;
       slug: string;
     };
-    store: {
-      id: string;
-      name: string;
-      slug: string;
-    };
+    store: NamedStall & { id: string };
     image: CartImage | null;
   };
   pricing: {

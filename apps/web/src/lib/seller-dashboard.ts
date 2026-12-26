@@ -1,13 +1,12 @@
 import { apiRequest } from "./api";
+import type { NamedStall } from "./named-stall";
 import { SellerApplicationStatus } from "./seller-applications";
 
 export type StoreStatus = SellerApplicationStatus;
 
-export type SellerStore = {
+export type SellerStore = NamedStall & {
   id: string;
   sellerProfileId: string;
-  name: string;
-  slug: string;
   description: string;
   logoUrl?: string | null;
   bannerUrl?: string | null;
