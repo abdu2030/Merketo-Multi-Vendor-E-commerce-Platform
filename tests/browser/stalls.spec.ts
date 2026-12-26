@@ -151,3 +151,53 @@ test("a seller changes what the page says and shows", async ({ page }) => {
   await expect(about).toContainText("You have 30 days to return what you bought. Send it back unused.");
   await expect(page.locator("body")).not.toContainText("Two potters");
 });
+
+test("a seller takes a break, and until the stall opens again shoppers can look but not buy", async ({ browser, page }) => {
+  const shopper = await (await browser.newContext()).newPage();
+  const vase = "/products/halo-vase-" + run;
+  await shopper.goto(vase);
+  await shopper.getByRole("button", { name: /^Add to cart/ }).click();
+  await expect(shopper.getByText("It’s in your cart.")).toBeVisible();
+
+  const day = new Date(Date.now() + 10 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+  const inWords = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC", year: "numeric" }).format(new Date(day));
+  await signIn(page, "maker");
+  await page.goto("/dashboard/seller");
+  await page.getByRole("button", { name: "Pause stall" }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Pause your stall" });
+  await dialog.getByLabel(/^Open again on/).fill(day);
+  await dialog.getByRole("button", { name: "Pause stall" }).click();
+  await expect(page.getByText(`Your stall is on a break, and opens again on ${inWords}.`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open again" })).toBeFocused();
+
+  const why = `${name} is taking a break. It opens again on ${inWords}.`;
+  await shopper.goto("/stalls/" + slug);
+  await expect(shopper.getByText(why)).toBeVisible();
+  await expect(pieces(shopper)).toHaveText(["Halo Vase", "Speckled Tumbler"]);
+  await expect(shopper.getByText("On a break", { exact: true })).toHaveCount(2);
+  await expect(shopper.locator("#about")).not.toContainText("Order today");
+  await shopper.goto(vase);
+  await expect(shopper.getByText(why)).toBeVisible();
+  await expect(shopper.getByRole("button", { name: /^Add to cart/ })).toHaveCount(0);
+  await shopper.goto("/products?categorySlug=vases-" + run);
+  await expect(shopper.locator("main")).not.toContainText("Halo Vase");
+  await shopper.goto("/cart");
+  await expect(shopper.getByText(why)).toBeVisible();
+  await expect(shopper.getByRole("button", { name: /^Check out/ })).toBeDisabled();
+  await expect(shopper.getByRole("button", { name: "One more Halo Vase" })).toBeDisabled();
+
+  await page.goto("/dashboard/seller/settings");
+  await page.getByRole("button", { name: "Change the day" }).click();
+  await page.getByRole("dialog", { name: "When do you open again?" }).getByLabel(/^Open again on/).fill("");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Your stall is on a break until you open it again.")).toBeVisible();
+  await page.getByRole("button", { name: "Open again" }).click();
+  await expect(page.getByRole("button", { name: "Pause stall" })).toBeFocused();
+  await expect(page.getByText("Your stall is on a break")).toHaveCount(0);
+
+  await shopper.reload();
+  await expect(shopper.getByRole("button", { name: /^Check out/ })).toBeEnabled();
+  await shopper.goto(vase);
+  await expect(shopper.getByRole("button", { name: /^Add to cart/ })).toBeVisible();
+  await shopper.context().close();
+});

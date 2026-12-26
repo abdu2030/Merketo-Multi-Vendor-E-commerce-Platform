@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { AwningField } from "@/components/sellers/awning-field";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { stallColor } from "@/components/ui/awning";
+import { PauseButton, PauseNotice } from "@/components/sellers/stall-pause";
 import { Field } from "@/components/ui/field";
 import { StallPhotoField } from "@/components/sellers/stall-photo-field";
 import { Loading, Notice, PageHead } from "@/components/ui/states";
@@ -43,7 +44,7 @@ const emptyForm: FormState = {
 
 export function StoreSettingsForm() {
   const { accessToken } = useAuth();
-  const { refresh } = useSeller();
+  const { error: stallError, refresh } = useSeller();
   const [settings, setSettings] = useState<SellerStoreSettings | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [error, setError] = useState("");
@@ -151,6 +152,7 @@ export function StoreSettingsForm() {
         </Link>
         .
       </PageHead>
+      <PauseNotice />
       <StallPhotoField
         onSaved={(bannerUrl) => setSettings((current) => current && { ...current, store: { ...current.store, bannerUrl } })}
         photoUrl={settings.store.bannerUrl}
@@ -184,6 +186,21 @@ export function StoreSettingsForm() {
           {isSubmitting ? "Saving..." : "Save settings"}
         </button>
       </form>
+      <section className="mt-10 border-t border-line pt-8">
+        <h2 className="text-2xl">Take a break</h2>
+        <p className="mb-5 mt-2 max-w-2xl text-muted">
+          For a holiday, or when there is too much to do. Shoppers can still look around, but they can’t buy anything until you open again.
+        </p>
+        {stallError ? (
+          <Notice className="mb-5 max-w-2xl">
+            {stallError}{" "}
+            <button className="link" onClick={() => void refresh()} type="button">
+              Try again
+            </button>
+          </Notice>
+        ) : null}
+        <PauseButton />
+      </section>
       <p className="mt-10 border-t border-line pt-5 text-sm text-muted">
         Looking for what you sent us when you applied?{" "}
         <Link className="link text-ink" href="/dashboard/seller/status">
