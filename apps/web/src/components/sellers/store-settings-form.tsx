@@ -44,7 +44,7 @@ const emptyForm: FormState = {
 
 export function StoreSettingsForm() {
   const { accessToken } = useAuth();
-  const { error: stallError, refresh } = useSeller();
+  const { error: stallError, isOpen, overview, refresh } = useSeller();
   const [settings, setSettings] = useState<SellerStoreSettings | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [error, setError] = useState("");
@@ -116,7 +116,7 @@ export function StoreSettingsForm() {
     try {
       const updated = await updateStoreSettings(payload, accessToken);
       setSettings(updated);
-      setSuccess("Saved. Shoppers see your changes right away.");
+      setSuccess(isOpen ? "Saved. Shoppers see your changes right away." : "Saved.");
       void refresh();
     } catch (caughtError) {
       setError(
@@ -146,15 +146,22 @@ export function StoreSettingsForm() {
   return (
     <>
       <PageHead title="Stall settings">
-        Everything here except your phone number is on{" "}
-        <Link className="link text-ink" href={`/stalls/${settings.store.slug}`}>
-          your stall’s page
-        </Link>
+        Everything here except your phone number {isOpen ? "is" : "will be"} on{" "}
+        {isOpen ? (
+          <Link className="link text-ink" href={`/stalls/${settings.store.slug}`}>
+            your stall’s page
+          </Link>
+        ) : (
+          "your stall’s page"
+        )}
         .
       </PageHead>
       <PauseNotice />
       <StallPhotoField
-        onSaved={(bannerUrl) => setSettings((current) => current && { ...current, store: { ...current.store, bannerUrl } })}
+        onSaved={(bannerUrl) => {
+          setSettings((current) => current && { ...current, store: { ...current.store, bannerUrl } });
+          void refresh();
+        }}
         photoUrl={settings.store.bannerUrl}
       />
       <form className="mt-9 grid max-w-2xl gap-5 border-t border-line pt-8" onSubmit={handleSubmit}>
@@ -186,21 +193,23 @@ export function StoreSettingsForm() {
           {isSubmitting ? "Saving..." : "Save settings"}
         </button>
       </form>
-      <section className="mt-10 border-t border-line pt-8">
-        <h2 className="text-2xl">Take a break</h2>
-        <p className="mb-5 mt-2 max-w-2xl text-muted">
-          For a holiday, or when there is too much to do. Shoppers can still look around, but they can’t buy anything until you open again.
-        </p>
-        {stallError ? (
-          <Notice className="mb-5 max-w-2xl">
-            {stallError}{" "}
-            <button className="link" onClick={() => void refresh()} type="button">
-              Try again
-            </button>
-          </Notice>
-        ) : null}
-        <PauseButton />
-      </section>
+      {overview?.setup ? null : (
+        <section className="mt-10 border-t border-line pt-8">
+          <h2 className="text-2xl">Take a break</h2>
+          <p className="mb-5 mt-2 max-w-2xl text-muted">
+            For a holiday, or when there is too much to do. Shoppers can still look around, but they can’t buy anything until you open again.
+          </p>
+          {stallError ? (
+            <Notice className="mb-5 max-w-2xl">
+              {stallError}{" "}
+              <button className="link" onClick={() => void refresh()} type="button">
+                Try again
+              </button>
+            </Notice>
+          ) : null}
+          <PauseButton />
+        </section>
+      )}
       <p className="mt-10 border-t border-line pt-5 text-sm text-muted">
         Looking for what you sent us when you applied?{" "}
         <Link className="link text-ink" href="/dashboard/seller/status">
