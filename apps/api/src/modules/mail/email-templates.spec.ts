@@ -243,6 +243,10 @@ describe("email templates", () => {
     expect(html).toContain("Hello &lt;b&gt;you&lt;/b&gt;</p>");
     expect(html).toContain("because you have a Velabro account");
     expect(renderChatEmail({ ...job, forVisitor: true }).html).toContain("because you bought something");
+
+    const closed = renderChatEmail({ ...job, kind: "chat-closed", reason: "Asked for money elsewhere" });
+    expect(closed.subject).toBe("We closed your conversation with Sara K. about Mug Bcc: x");
+    expect(closed.text).toContain("\nReason: Asked for money elsewhere\n");
   });
 
   it("tells the buyer what the tax was", () => {

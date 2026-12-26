@@ -502,22 +502,32 @@ export function renderReviewNewsEmail(input: Extract<QueuedEmailJob, { kind: "re
   };
 }
 
-export function renderChatEmail(input: Extract<QueuedEmailJob, { kind: "chat-message" }> & { chatUrl: string; forVisitor?: boolean }): EmailTemplate {
+export function renderChatEmail(input: Extract<QueuedEmailJob, { kind: "chat-closed" | "chat-message" }> & { chatUrl: string; forVisitor?: boolean }): EmailTemplate {
   const name = input.recipientName.trim() || "there";
   // A line break in a title would break the subject.
   const about = input.about.replace(/\s+/g, " ").trim();
-  const subject = `${input.from} wrote to you about ${about}`;
-  const body = [...input.text.split(/\n+/), "Please answer on Velabro. They don’t get answers to this email."];
+  const { actionLabel, body, subject } =
+    input.kind === "chat-message"
+      ? {
+          subject: `${input.from} wrote to you about ${about}`,
+          body: [...input.text.split(/\n+/), "Please answer on Velabro. They don’t get answers to this email."],
+          actionLabel: "Read and answer"
+        }
+      : {
+          subject: `We closed your conversation with ${input.from} about ${about}`,
+          body: ["Nobody can write in it any more. You can still read it.", `Reason: ${input.reason}`],
+          actionLabel: "Read it"
+        };
 
   return {
     subject,
-    text: buildText(name, subject, body, "Read and answer", input.chatUrl),
+    text: buildText(name, subject, body, actionLabel, input.chatUrl),
     html: emailLayout({
       preheader: body[0],
       heading: subject,
       greeting: `Hi ${name},`,
       body,
-      actionLabel: "Read and answer",
+      actionLabel,
       actionUrl: input.chatUrl,
       reason: input.forVisitor ? BOUGHT_SOMETHING : undefined
     })

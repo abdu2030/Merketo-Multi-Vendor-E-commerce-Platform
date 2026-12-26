@@ -20,6 +20,11 @@ export function emailAboutMessages(chat: ChatRecord, reader: ChatSide, texts: st
   return { kind: "chat-message", ...addressee(chat, reader === ChatSide.STALL), text: texts.join("\n") };
 }
 
+/** Tells one side that an administrator closed it, and why. */
+export function emailAboutClosing(chat: ChatRecord, reader: ChatSide, reason: string): QueuedEmailJob {
+  return { kind: "chat-closed", ...addressee(chat, reader === ChatSide.STALL), reason };
+}
+
 const buyerIn = ({ buyer, order }: ChatRecord) => buyerOf({ buyer, contactEmail: order?.contactEmail ?? null, contactName: order?.contactName ?? null });
 
 function addressee(chat: ChatRecord, forStall: boolean) {
