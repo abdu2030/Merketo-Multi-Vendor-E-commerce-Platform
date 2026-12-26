@@ -9,6 +9,7 @@ const run = randomUUID();
 const password = randomUUID();
 const buyer = "pages-buyer-" + run + "@example.invalid";
 const seller = "pages-seller-" + run + "@example.invalid";
+const newcomer = "pages-newcomer-" + run + "@example.invalid";
 const adminId = process.env.MARKETO_E2E_ADMIN_ID!;
 const productSlug = "tumbler-" + run;
 const stallName = "Fern & Clay " + run.slice(0, 8);
@@ -31,6 +32,10 @@ test.beforeAll(async () => {
     stockQuantity: 3, images: { create: { url: photo, altText: title } } } });
   productId = (await product("Speckled Cobalt Tumbler with a remarkably long name", "APPROVED", productSlug)).id;
   await product(waitingProduct, "PENDING_REVIEW", "vase-" + run);
+
+  await db.user.create({ data: { email: newcomer, fullName: "Selam Newcomer", passwordHash, role: "SELLER", sellerProfile: { create: { status: "APPROVED",
+    store: { create: { name: "A new stall " + run.slice(0, 8), slug: "new-stall-" + run, description: "Baskets from Harar.", openedAt: null,
+      products: { create: { categoryId: category.id, title: "Coiled basket with a remarkably long name", slug: "basket-" + run, description: "Woven by hand.", priceCents: 4200, stockQuantity: 2 } } } } } } } });
 
   const shopper = await db.user.create({ data: { email: buyer, fullName: "Hana Buyer", passwordHash } });
   await db.address.create({ data: { userId: shopper.id, label: "Home", line1: "Test Street", city: "Test City", country: "US", isDefault: true } });
@@ -150,6 +155,17 @@ test("every page a seller can open follows the design, and a new price keeps a p
   await expect(page.getByText("It’s still in the shop")).toBeVisible();
   expect(await db.product.findUniqueOrThrow({ where: { id: productId }, select: { priceCents: true, status: true } }))
     .toEqual({ priceCents: 3150, status: "APPROVED" });
+});
+
+test("every page of a stall that isn't open yet follows the design", async ({ page }) => {
+  await signIn(page, newcomer);
+  await look(page, "/dashboard/seller", "4 things left before your stall can open");
+  await look(page, "/dashboard/seller/orders", "Orders");
+  await look(page, "/dashboard/seller/payouts", "Payouts");
+  await look(page, "/dashboard/seller/products", "Products");
+  await look(page, "/dashboard/seller/delivery", "Delivery");
+  await look(page, "/dashboard/seller/sale-prices", "Sale prices");
+  await look(page, "/dashboard/seller/settings", "Stall settings");
 });
 
 test("every page an administrator can open follows the design, and approving a product puts it on sale", async ({ page, request }) => {
