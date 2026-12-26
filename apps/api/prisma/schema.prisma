@@ -425,6 +425,10 @@ model Product {
   tags          String[]         @default([])
   averageRating Decimal          @default(0) @db.Decimal(3, 2)
   reviewCount   Int              @default(0)
+  /// When it first came into the shop, later by all the days that it was out again. Null for something that has never been there.
+  inShopSince   DateTime?
+  /// Null while it is in the shop.
+  leftShopAt    DateTime?
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
   store         Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
@@ -438,6 +442,8 @@ model Product {
   inventoryLogs InventoryLog[]
   savedBy       SavedProduct[]
   stockAlerts   StockAlert[]
+  sales         ProductSale[]
+  priceChanges  PriceChange[]
 
   @@index([status, createdAt])
   @@index([categoryId])
@@ -492,6 +498,38 @@ model ProductImage {
   @@map("product_images")
 }
 
+/// A lower price for a while. A product has at most one that hasn't ended, and the ones that have ended stay.
+model ProductSale {
+  id         String   @id @default(cuid())
+  productId  String
+  /// What the product costs during the sale. With options, every choice gets cheaper by the same amount.
+  priceCents Int
+  startsAt   DateTime
+  /// The first moment after its last day.
+  endsAt     DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, endsAt])
+  @@index([startsAt, endsAt])
+  @@map("product_sales")
+}
+
+/// Every new price of something that has been in the shop. An old price next to a sale has to be one that shoppers really paid.
+model PriceChange {
+  id        String   @id @default(cuid())
+  productId String
+  fromCents Int
+  toCents   Int
+  /// Later than it really was when the product has been out of the shop since.
+  createdAt DateTime @default(now())
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, createdAt])
+  @@map("price_changes")
+}
+
 model ProductVariant {
   id              String         @id @default(cuid())
   productId       String
@@ -503,6 +541,8 @@ model ProductVariant {
   imageId         String?
   /// Added to the product's price, which is the price of its cheapest variant.
   priceDeltaCents Int            @default(0)
+  /// The last time its price went up, or when it was added. Later by the days that the product was out of the shop since.
+  pricedSince     DateTime       @default(now())
   stockQuantity   Int            @default(0)
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
