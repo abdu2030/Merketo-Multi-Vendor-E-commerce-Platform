@@ -41,6 +41,7 @@ describe("AdminDashboardService", () => {
       },
       orderReturn: { count: jest.fn().mockResolvedValue(3) },
       review: { count: jest.fn().mockResolvedValue(5) },
+      payout: { count: jest.fn().mockResolvedValue(4) },
       refund: {
         aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 5000 } }),
         count: jest.fn().mockResolvedValue(2)
@@ -106,6 +107,7 @@ describe("AdminDashboardService", () => {
       stuckRefunds: 2,
       waitingReturns: 3,
       reportedReviews: 5,
+      unsentPayouts: 4,
       pendingApprovals: {
         sellerApplications: 6,
         products: 4,
@@ -124,6 +126,7 @@ describe("AdminDashboardService", () => {
       payment: { groupBy: jest.fn().mockResolvedValue([]) },
       sellerApplication: { count: jest.fn().mockResolvedValue(0) },
       orderReturn: { count: jest.fn().mockResolvedValue(0) },
+      payout: { count: jest.fn().mockResolvedValue(0) },
       review: { count: jest.fn().mockResolvedValue(0) },
       refund: { count: jest.fn().mockResolvedValue(0) }
     };

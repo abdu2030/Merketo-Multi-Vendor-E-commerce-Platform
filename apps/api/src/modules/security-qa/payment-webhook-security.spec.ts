@@ -11,6 +11,7 @@ import { CartCacheService } from "../cart/cart-cache.service";
 import { CheckoutService } from "../checkout/checkout.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { OrdersController } from "../orders/orders.controller";
+import { AdminPayoutsController } from "../payouts/admin-payouts.controller";
 import { SellerPayoutsController } from "../payouts/seller-payouts.controller";
 import { AdminRefundsController, SellerRefundsController } from "../refunds/refunds.controller";
 
@@ -148,6 +149,8 @@ describe("Payment and webhook security", () => {
     });
 
     expect(exposedMoneyMutations.sort()).toEqual([
+      'admin-payouts.controller.ts:Post:":id/failed"',
+      'admin-payouts.controller.ts:Post:":id/sent"',
       'orders.controller.ts:Post:":id/cancel"',
       'refunds.controller.ts:Post:":orderId/refunds"',
       'refunds.controller.ts:Post:":orderId/refunds"',
@@ -156,7 +159,7 @@ describe("Payment and webhook security", () => {
       // Whoever has the secret link from the email, and only for that order.
       'visitor-orders.controller.ts:Post:":linkKey/cancel"'
     ]);
-    expect([OrdersController, SellerRefundsController, AdminRefundsController, SellerPayoutsController].map((controller) => [
+    expect([OrdersController, SellerRefundsController, AdminRefundsController, SellerPayoutsController, AdminPayoutsController].map((controller) => [
       Reflect.getMetadata(PATH_METADATA, controller),
       Reflect.getMetadata(GUARDS_METADATA, controller),
       Reflect.getMetadata(ROLES_KEY, controller)
@@ -164,7 +167,8 @@ describe("Payment and webhook security", () => {
       ["orders", [JwtAuthGuard], undefined],
       ["seller/orders", [JwtAuthGuard, RolesGuard], [Role.SELLER]],
       ["admin/orders", [JwtAuthGuard, RolesGuard], [Role.ADMIN]],
-      ["seller/payouts", [JwtAuthGuard, RolesGuard], [Role.SELLER]]
+      ["seller/payouts", [JwtAuthGuard, RolesGuard], [Role.SELLER]],
+      ["admin/payouts", [JwtAuthGuard, RolesGuard], [Role.ADMIN]]
     ]);
   });
 });

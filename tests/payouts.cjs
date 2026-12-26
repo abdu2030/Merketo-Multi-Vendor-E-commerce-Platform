@@ -6,6 +6,7 @@ const { ValidationPipe } = require("@nestjs/common");
 const { PrismaClient } = require("@prisma/client");
 
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
+const { AdminPayoutsService } = require("../apps/api/dist/modules/payouts/admin-payouts.service");
 const { keepBalance } = require("../apps/api/dist/modules/payouts/balance");
 const { PayoutAccountDto } = require("../apps/api/dist/modules/payouts/dto/payout-account.dto");
 const { PayoutAccountsService } = require("../apps/api/dist/modules/payouts/payout-accounts.service");
@@ -26,6 +27,7 @@ const auth = {
 const accounts = new PayoutAccountsService(prisma, auth, auditLogs, emailQueue);
 const maker = new PayoutMaker(prisma);
 const payouts = new PayoutsService(prisma);
+const admin = new AdminPayoutsService(prisma, auditLogs, emailQueue);
 /** A Friday. The next ones are the 8th and the 15th. */
 const FRIDAY = new Date("2027-01-01T06:00:00Z");
 const DAY = 86_400_000;
@@ -208,6 +210,65 @@ test("a statement has every sale and refund of a payout, for its own stall only"
 
   await assert.rejects(payouts.getOne((await createStall()).userId, id), { status: 404 });
   await assert.rejects(payouts.getAll((await createStall({ status: "SUSPENDED" })).userId), { status: 403 });
+});
+
+test("an administrator sends the money, and the seller reads where it went", async () => {
+  const [stall, { userId: adminId }] = [await createStall({ account: true }), await createUser()];
+  await sell(stall, { arrived: -8, things: [2000] });
+  await maker.makeDue(FRIDAY);
+  const [{ id }] = await payoutsOf(stall);
+  const find = async (show) => (await admin.list({ show, page: 1 })).items.find((one) => one.id === id);
+
+  const { sendTo, sentTo, status, store, updatedAt } = await find();
+  assert.deepEqual([sendTo.number, sendTo.bank, sendTo.changedAt, sentTo, status, store.name, store.isOpen], [telebirr.number, "Telebirr", null, null, "PENDING", "Payout Pots", true]);
+
+  // The seller changes it at that very moment, but the money went to what was on the page.
+  await accounts.change(stall.userId, { ...telebirr, number: "777 777", password: "right" });
+  emails = [];
+  const other = await createStall({ account: true });
+  const { id: elsewhere } = await db.payoutAccount.findFirstOrThrow({ where: { storeId: other.storeId } });
+  await assert.rejects(admin.markSent(adminId, id, { accountId: elsewhere, updatedAt }), { status: 409 });
+  const presses = await Promise.allSettled([1, 2].map(() => admin.markSent(adminId, id, { accountId: sendTo.accountId, reference: "FT-42", updatedAt })));
+  assert.deepEqual(presses.map((press) => press.status).sort(), ["fulfilled", "rejected"]);
+  // Another administrator still has the page from before. If this worked, the stall would be paid twice.
+  await assert.rejects(admin.markFailed(adminId, id, { reason: "I can't find the bank.", updatedAt }), { status: 409 });
+
+  assert.equal(await find(), undefined);
+  const sent = await find("sent");
+  // Nobody needs the whole number any more.
+  assert.deepEqual([sent.sendTo, sent.sentTo.ending, sent.reference], [null, "5678", "FT-42"]);
+  const theirs = await payouts.getOne(stall.userId, id);
+  assert.deepEqual([theirs.status, theirs.account.ending, theirs.reference, (await payouts.getAll(stall.userId, FRIDAY)).paidCents], ["PAID", "5678", "FT-42", 1800]);
+  assert.deepEqual(emails.map(({ amountCents, ending, kind, news, to }) => [kind, news, to, amountCents, ending]), [["payout", "SENT", stall.email, 1800, "5678"]]);
+  assert.deepEqual((await db.auditLog.findMany({ where: { entityId: id } })).map(({ action, actorUserId }) => [action, actorUserId]), [["PAYOUT_SENT", adminId]]);
+});
+
+test("money that comes back is sent again, and the seller hears why", async () => {
+  const [stall, { userId: adminId }] = [await createStall({ account: true }), await createUser()];
+  await sell(stall, { arrived: -8, things: [2000] });
+  await maker.makeDue(FRIDAY);
+  const [{ id }] = await payoutsOf(stall);
+  const { id: accountId } = await db.payoutAccount.findFirstOrThrow({ where: { storeId: stall.storeId } });
+
+  const changed = async () => (await db.payout.findUniqueOrThrow({ where: { id } })).updatedAt;
+
+  await admin.markSent(adminId, id, { accountId, updatedAt: await changed() });
+  await admin.markFailed(adminId, id, { reason: "The name is wrong.", updatedAt: await changed() });
+  await assert.rejects(admin.markFailed(adminId, id, { reason: "Pressed twice.", updatedAt: await changed() }), { status: 409 });
+  const failed = await payouts.getOne(stall.userId, id);
+  assert.deepEqual([failed.status, failed.failureReason, failed.paidAt], ["FAILED", "The name is wrong.", null]);
+  assert.deepEqual(emails.map(({ news, reason }) => [news, reason]), [["SENT", undefined], ["FAILED", "The name is wrong."]]);
+  assert.equal(new Set(emails.map((email) => email.id)).size, 2);
+
+  await accounts.change(stall.userId, { ...telebirr, number: "888 888", password: "right" });
+  const again = (await admin.list({})).items.find((one) => one.id === id);
+  assert.deepEqual([again.status, again.failureReason, again.sendTo.number, again.sendTo.changedAt instanceof Date], ["FAILED", "The name is wrong.", "888 888", true]);
+  await admin.markSent(adminId, id, { accountId: again.sendTo.accountId, updatedAt: again.updatedAt });
+  const { account, failureReason, status } = await payouts.getOne(stall.userId, id);
+  assert.deepEqual([status, failureReason, account.ending], ["PAID", null, "8888"]);
+  // It is still one payout with the same sales in it.
+  await maker.makeDue(FRIDAY);
+  assert.deepEqual((await payoutsOf(stall)).map(({ amountCents, lines }) => [amountCents, lines.length]), [[1800, 1]]);
 });
 
 const payoutsOf = ({ storeId }) => db.payout.findMany({ where: { storeId }, orderBy: { dueOn: "asc" }, include: { lines: true } });

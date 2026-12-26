@@ -1,3 +1,4 @@
+import { describeDays } from "../delivery/delivery";
 import { SEND_DAYS } from "../returns/what-can-come-back";
 import type { QueuedEmailJob, RefundNews } from "./mail.types";
 
@@ -514,6 +515,36 @@ export function renderPayoutAccountEmail(input: Extract<QueuedEmailJob, { kind: 
     subject,
     text: buildText(name, subject, body, "See your payouts", input.payoutsUrl, links),
     html: emailLayout({ preheader: body[0], heading: subject, greeting: `Hi ${name},`, body, actionLabel: "See your payouts", actionUrl: input.payoutsUrl, links })
+  };
+}
+
+export function renderPayoutEmail(input: Extract<QueuedEmailJob, { kind: "payout" }> & { payoutsUrl: string }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const money = formatMoney(input.amountCents, input.currency);
+  const day = describeDays(new Date(input.day), new Date(input.day));
+  const { body, label, subject, url } = {
+    SENT: {
+      subject: `We sent you ${money}`,
+      body: [
+        `Your payout of Friday ${day} is on its way to ${input.bank}, to the account that ends in ${input.ending}.`,
+        ...(input.reference ? [`The reference is ${input.reference}.`] : []),
+        "Banks can take a few working days to show it."
+      ],
+      label: "See what is in it",
+      url: `${input.payoutsUrl}/${input.payoutId}`
+    },
+    FAILED: {
+      subject: `Your payout of ${money} didn’t get through`,
+      body: [`We couldn’t get your payout of Friday ${day} to you.`, `Reason: ${input.reason}`, "Please check your payout details. The money is still yours, and we send it again."],
+      label: "Check your details",
+      url: input.payoutsUrl
+    }
+  }[input.news];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, label, url),
+    html: emailLayout({ preheader: body[0], heading: subject, greeting: `Hi ${name},`, body, actionLabel: label, actionUrl: url })
   };
 }
 

@@ -149,6 +149,20 @@ export type QueuedEmailJob = EmailRecipient & (
       ending: string;
     }
   | {
+      kind: "payout";
+      news: "SENT" | "FAILED";
+      payoutId: string;
+      /** The Friday that it was for, such as "2027-01-01". */
+      day: string;
+      amountCents: number;
+      currency: string;
+      bank?: string;
+      ending?: string;
+      reference?: string;
+      /** Why it didn't get through. */
+      reason?: string;
+    }
+  | {
       kind: "order-links";
       /** The newest first. */
       orders: { linkKey: string; orderNumber: string; placedAt: string }[];
