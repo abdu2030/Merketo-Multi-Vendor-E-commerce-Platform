@@ -170,7 +170,7 @@ test("long conversations and long lists come in pages", async () => {
   assert.deepEqual([one.items[0].id, one.items[1].last.text, two.items[0].last.text], [chatId, "Order 19", "Order 0"]);
 });
 
-test("nobody writes to their own stall, or to one that was closed", async () => {
+test("nobody writes to their own stall, to one that was closed, or without an end", async () => {
   const { buyer, mug, seller, stall } = await createShop();
   await assert.rejects(chats.askAboutProduct(seller.userId, mug.id, "Hello"), { status: 403 });
   const own = await createOrder([mug], { buyerId: seller.userId });
@@ -178,7 +178,16 @@ test("nobody writes to their own stall, or to one that was closed", async () => 
   const draft = await createProduct(stall, { status: "DRAFT" });
   await assert.rejects(chats.askAboutProduct(buyer.userId, draft.id, "Hello"), { status: 404 });
 
-  const { chatId } = await chats.askAboutProduct(buyer.userId, mug.id, "Hello");
+  // All at the same moment, so that nobody gets past the limit by being quick.
+  const { chatId } = await chats.askAboutProduct(buyer.userId, mug.id, "0");
+  const wrote = await Promise.allSettled(Array.from({ length: 34 }, (_, n) => chats.write(buyer, chatId, String(n + 1))));
+  assert.deepEqual([wrote.filter(({ status }) => status === "fulfilled").length, new Set(wrote.map(({ reason }) => reason?.status)).has(429)], [29, true]);
+  await chats.write(seller, chatId, "The stall can still answer.");
+
+  const mugs = await Promise.all(Array.from({ length: 12 }, () => createProduct(stall)));
+  const asked = await Promise.allSettled(mugs.map(({ id }) => chats.askAboutProduct(buyer.userId, id, "And this one?")));
+  assert.deepEqual([asked.filter(({ status }) => status === "fulfilled").length, asked.find(({ reason }) => reason).reason.status], [9, 429]);
+
   const { id: orderId } = await createOrder([mug], { buyerId: buyer.userId });
   await db.store.update({ where: { id: stall.id }, data: { status: "SUSPENDED" } });
   await assert.rejects(chats.write(buyer, chatId, "Hello?"), { status: 409 });
@@ -186,7 +195,7 @@ test("nobody writes to their own stall, or to one that was closed", async () => 
   assert.equal(await db.chat.count({ where: { orderId } }), 0);
   await assert.rejects(chats.getOne(seller, chatId), { status: 404 });
   // What was written stays there for the buyer.
-  assert.equal((await chats.getOne(buyer, chatId)).messages.length, 1);
+  assert.equal((await chats.getOne(buyer, chatId)).messages.length, 30);
 });
 
 async function createUser(fullName = "Hana Bekele") {

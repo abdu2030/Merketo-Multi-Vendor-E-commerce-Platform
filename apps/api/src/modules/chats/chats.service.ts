@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from "@nestjs/common";
 import { ChatSide, Prisma } from "@prisma/client";
 import { buyerOf, contactSelect, Theirs } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
@@ -8,6 +8,11 @@ import { chatSelect, describeChat, describeMessage, readMessages } from "./descr
 import { chatsOf, countUnread, lockChat, Party, stallOfSeller } from "./whose-chat";
 
 const CHATS_ON_A_PAGE = 20;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+/** Nobody who means well gets this far. It keeps one person from filling a stall's day. */
+const MOST_MESSAGES_AN_HOUR = 30;
+const MOST_NEW_QUESTIONS_A_DAY = 10;
 const NOT_THERE = "This conversation wasn’t found.";
 
 /** What buyers and stalls write to each other. */
@@ -59,12 +64,16 @@ export class ChatsService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const { id } = await tx.chat.upsert({
-        where: { productId_buyerId: { productId, buyerId: userId } },
-        create: { productId, buyerId: userId, storeId: product.storeId, productTitle: product.title },
-        update: {},
-        select: { id: true }
-      });
+      // One at a time, or many questions at the same moment would all count as the first.
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+      const which = { productId_buyerId: { productId, buyerId: userId } };
+      const known = await tx.chat.findUnique({ where: which, select: { id: true } });
+
+      if (!known && (await tx.chat.count({ where: { buyerId: userId, orderId: null, createdAt: { gt: new Date(Date.now() - DAY_MS) } } })) >= MOST_NEW_QUESTIONS_A_DAY) {
+        throw tooMany("You’ve asked about a lot of things today. Try again tomorrow.");
+      }
+
+      const { id } = known ?? (await tx.chat.create({ data: { productId, buyerId: userId, storeId: product.storeId, productTitle: product.title }, select: { id: true } }));
 
       return this.add(tx, id, ChatSide.BUYER, text);
     });
@@ -133,6 +142,10 @@ export class ChatsService {
       throw new ConflictException("This stall isn’t open any more, so nobody would read your message.");
     }
 
+    if ((await tx.chatMessage.count({ where: { chatId, side, createdAt: { gt: new Date(Date.now() - HOUR_MS) } } })) >= MOST_MESSAGES_AN_HOUR) {
+      throw tooMany("You’ve written a lot in the last hour. Try again later.");
+    }
+
     // The clocks of two servers can differ a little.
     const createdAt = new Date(Math.max(Date.now(), lastMessageAt.getTime() + 1));
     const message = await tx.chatMessage.create({ data: { chatId, side, text, createdAt } });
@@ -157,3 +170,5 @@ export class ChatsService {
 const orderSelect = { id: true, buyerId: true, ...contactSelect, buyer: { select: { email: true, fullName: true } } } satisfies Prisma.OrderSelect;
 
 type OrderRecord = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
+
+const tooMany = (message: string) => new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
