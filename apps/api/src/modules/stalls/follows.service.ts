@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { ProductsService, openStallWhere } from "../products/products.service";
 import { stallNameSelect } from "./stall-name";
+import { pauseSelect, withPause } from "./stall-pause";
 
 const MOST_SHOWN = 60;
 
@@ -12,18 +13,18 @@ export class FollowsService {
     private readonly products: ProductsService
   ) {}
 
-  /** The latest first, with each stall's newest products. A stall that has closed for now is left out, and comes back when it opens. */
+  /** The latest first, with each stall's newest products. A stall that an administrator suspended is left out until it may sell again. */
   async getAll(userId: string) {
     const follows = await this.prisma.storeFollow.findMany({
       where: { userId, store: openStallWhere },
       orderBy: { createdAt: "desc" },
       take: MOST_SHOWN,
-      select: { store: { select: { id: true, ...stallNameSelect, description: true, bannerUrl: true } } }
+      select: { store: { select: { id: true, ...stallNameSelect, ...pauseSelect, description: true, bannerUrl: true } } }
     });
     const stalls = await this.products.getStalls(follows.map(({ store }) => store.id), 0);
 
     // Stalls with nothing on sale aren't among those, but someone still has to be able to stop following them.
-    return follows.map(({ store: { bannerUrl, ...store } }) => stalls.find(({ id }) => id === store.id) ?? { ...store, photoUrl: bannerUrl, products: [] });
+    return follows.map(({ store: { bannerUrl, ...store } }) => stalls.find(({ id }) => id === store.id) ?? { ...withPause(store), photoUrl: bannerUrl, products: [] });
   }
 
   async getOne(userId: string, storeId: string) {

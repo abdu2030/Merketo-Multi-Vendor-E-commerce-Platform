@@ -4,6 +4,7 @@ import { ARRIVAL_LIMITS, arrivesWithin, deliveryTermsSelect, quoteDelivery } fro
 import { findCountry } from "../delivery/places";
 import { PrismaService } from "../prisma/prisma.service";
 import { stallNameSelect } from "../stalls/stall-name";
+import { pausedWhere, pauseSelect, withPause } from "../stalls/stall-pause";
 import { ListProductsQueryDto, ProductSort } from "./dto/list-products-query.dto";
 import { listChoices } from "./product-filters";
 import { correctSpelling, listWords, rateMatch, toSearchWords } from "./search-text";
@@ -108,32 +109,33 @@ export class ProductsService {
     };
   }
 
-  /** In the same order as the ids, without the ones that aren't on sale. */
+  /** In the same order as the ids, without the ones that nobody can buy now. */
   async getManyById(ids: string[]) {
     if (!ids.length) {
       return [];
     }
 
-    const products = await this.prisma.product.findMany({ where: { ...buildPublicVisibilityWhere(), id: { in: ids } }, select: publicProductSelect });
+    const products = await this.prisma.product.findMany({ where: { ...buildOnSaleWhere(), id: { in: ids } }, select: publicProductSelect });
 
     return products
       .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
       .map((product) => formatPublicProduct(product, product.variants.length > 0));
   }
 
-  /** The chosen stalls with their newest products. When one has nothing on sale, the newest other stall takes its place. */
-  async getStalls(ids: string[], count: number) {
+  /** The chosen stalls with their newest products. When one has nothing to show, the newest other stall takes its place. */
+  async getStalls(ids: string[], count: number, shown = buildPublicVisibilityWhere()) {
     const find = (where: Prisma.StoreWhereInput, take: number) =>
       this.prisma.store.findMany({
-        where: { ...where, products: { some: buildPublicVisibilityWhere() } },
+        where: { ...where, products: { some: shown } },
         orderBy: { createdAt: "desc" },
         take,
         select: {
           id: true,
           ...stallNameSelect,
+          ...pauseSelect,
           description: true,
           bannerUrl: true,
-          products: { where: buildPublicVisibilityWhere(), orderBy: { createdAt: "desc" }, take: MOST_STALL_PRODUCTS, select: publicProductSelect }
+          products: { where: shown, orderBy: { createdAt: "desc" }, take: MOST_STALL_PRODUCTS, select: publicProductSelect }
         }
       });
     const chosen = (await find({ id: { in: ids } }, ids.length)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
@@ -141,29 +143,28 @@ export class ProductsService {
 
     return [...chosen, ...others]
       .map(({ bannerUrl, products, ...stall }) => ({
-        ...stall,
+        ...withPause(stall),
         photoUrl: bannerUrl,
         products: products.map((product) => formatPublicProduct(product, product.variants.length > 0))
       }));
   }
 
-  /** Every stall that shoppers can visit, by name. */
+  /** Every stall that the home page can show, by name. */
   listStalls() {
     return this.prisma.store.findMany({
-      where: { products: { some: buildPublicVisibilityWhere() } },
+      where: { products: { some: buildOnSaleWhere() } },
       orderBy: { name: "asc" },
       select: { id: true, name: true, slug: true }
     });
   }
 
   private async findSuggestions(words: string[]) {
-    const visible = buildPublicVisibilityWhere();
     const named = { AND: words.map((word) => ({ name: { contains: word, mode: "insensitive" as const } })) };
     const [{ products }, stalls, categories] = await Promise.all([
       // Not in the descriptions: "th" is in nearly all of them.
-      this.findBestMatches({ ...visible, AND: matchEveryWord(words, false) }, words, 0, MOST_SUGGESTED_PRODUCTS),
+      this.findBestMatches({ ...buildOnSaleWhere(), AND: matchEveryWord(words, false) }, words, 0, MOST_SUGGESTED_PRODUCTS),
       this.prisma.store.findMany({
-        where: { ...named, products: { some: visible } },
+        where: { ...named, products: { some: buildPublicVisibilityWhere() } },
         orderBy: { name: "asc" },
         take: MOST_SUGGESTED_PLACES,
         select: stallNameSelect
@@ -363,6 +364,7 @@ const publicProductSelect = {
     select: {
       id: true,
       ...stallNameSelect,
+      ...pauseSelect,
       logoUrl: true
     }
   },
@@ -424,6 +426,7 @@ export const openStallWhere = {
   }
 } satisfies Prisma.StoreWhereInput;
 
+/** What shoppers can look at. A stall that is closed for a while still shows what it makes. */
 export function buildPublicVisibilityWhere(): Prisma.ProductWhereInput {
   return {
     status: ProductStatus.APPROVED,
@@ -432,6 +435,11 @@ export function buildPublicVisibilityWhere(): Prisma.ProductWhereInput {
     },
     store: openStallWhere
   };
+}
+
+/** What shoppers can buy, unless it has sold out. */
+export function buildOnSaleWhere(): Prisma.ProductWhereInput {
+  return { ...buildPublicVisibilityWhere(), store: { ...openStallWhere, NOT: pausedWhere() } };
 }
 
 // The set grows while it is read, so every level is reached and a loop still ends.
@@ -460,6 +468,8 @@ function buildPublicProductWhere(
   const phrase = search?.replace(/[\\%_]/g, "\\$&");
   const priceCents: Prisma.IntFilter = {};
   const where = buildPublicVisibilityWhere();
+  // Someone who asks for one stall, or for what they saved, also sees what is on a break.
+  const isLookingAround = !query.storeId && !query.storeSlug && !query.ids;
 
   if (typeof query.minPriceCents !== "undefined") {
     priceCents.gte = query.minPriceCents;
@@ -482,6 +492,7 @@ function buildPublicProductWhere(
       ...(query.storeSlug ? { slug: query.storeSlug } : {}),
       ...(query.stalls?.length ? { AND: { slug: { in: query.stalls } } } : {}),
       ...(stallsInTime ? { OR: [{ id: { in: stallsInTime } }] } : {}),
+      ...(isLookingAround ? { NOT: pausedWhere() } : {}),
       sellerProfile: {
         status: SellerStatus.APPROVED
       }
@@ -573,7 +584,7 @@ function formatPublicProduct(product: Omit<PublicProduct, "variants">, hasSevera
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
     category: product.category,
-    store: product.store,
+    store: withPause(product.store),
     image: product.images[0] ?? null,
     counts: {
       variants: product._count.variants,

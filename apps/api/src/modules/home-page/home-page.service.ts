@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { ProductsService } from "../products/products.service";
+import { ProductsService, buildOnSaleWhere } from "../products/products.service";
 import { HomeContent, listPhotoIds, listProductIds, readContent } from "./home-content";
 
 const HOME_ID = "home";
@@ -38,11 +38,11 @@ export class HomePageService {
     return { slug, title: collection.title, text: collection.text, photo: toPhoto(collection, photos), products };
   }
 
-  /** Swaps ids for what they stand for today. Whatever has been sold, hidden or deleted since is left out. */
+  /** Swaps ids for what they stand for today. Whatever has been hidden or deleted since, or can't be bought because its stall is on a break, is left out. */
   async fill(content: HomeContent) {
     const [products, stalls, photos] = await Promise.all([
       this.products.getManyById(listProductIds(content)),
-      content.storeIds.length ? this.products.getStalls(content.storeIds, STALLS_SHOWN) : [],
+      content.storeIds.length ? this.products.getStalls(content.storeIds, STALLS_SHOWN, buildOnSaleWhere()) : [],
       this.findPhotos(content)
     ]);
     const byId = new Map(products.map((product) => [product.id, product]));
