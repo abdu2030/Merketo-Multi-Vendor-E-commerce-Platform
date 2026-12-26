@@ -1,11 +1,11 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { PageQueryDto } from "../stalls/dto/page-query.dto";
 import { ChatsService } from "./chats.service";
-import { ReadChatDto, WriteDto, WriteToStallDto } from "./dto/chat.dto";
+import { MarkReadDto, ReadChatDto, WriteDto, WriteToStallDto } from "./dto/chat.dto";
 import { Party } from "./whose-chat";
 
 const buyer = ({ id }: AuthenticatedUser): Party => ({ side: "BUYER", userId: id });
@@ -19,6 +19,11 @@ export class BuyerChatsController {
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Query() { page }: PageQueryDto) {
     return this.chats.list(buyer(user), page);
+  }
+
+  @Get("unread-count")
+  async countUnread(@CurrentUser() user: AuthenticatedUser) {
+    return { unread: await this.chats.countUnread(buyer(user)) };
   }
 
   @Post("products/:productId")
@@ -39,5 +44,11 @@ export class BuyerChatsController {
   @Post(":chatId/messages")
   write(@CurrentUser() user: AuthenticatedUser, @Param("chatId", ParseCuidPipe) id: string, @Body() { text }: WriteDto) {
     return this.chats.write(buyer(user), id, text);
+  }
+
+  @Post(":chatId/read")
+  @HttpCode(204)
+  markRead(@CurrentUser() user: AuthenticatedUser, @Param("chatId", ParseCuidPipe) id: string, @Body() { messageId }: MarkReadDto) {
+    return this.chats.markRead(buyer(user), id, messageId);
   }
 }

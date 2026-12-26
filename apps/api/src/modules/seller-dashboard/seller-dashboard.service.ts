@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { ReturnStatus } from "@prisma/client";
+import { countUnread } from "../chats/whose-chat";
 import { PrismaService } from "../prisma/prisma.service";
 import { withPause } from "../stalls/stall-pause";
 import { UpdateStoreSettingsDto } from "./dto/update-store-settings.dto";
@@ -12,15 +13,16 @@ export class SellerDashboardService {
   async getDashboard(userId: string) {
     const sellerProfile = await this.findSellerProfile(userId);
     const store = sellerProfile.store;
-    const [productCount, orderItemCount, ordersToSend, returnsToAnswer] = store
+    const [productCount, orderItemCount, ordersToSend, returnsToAnswer, unreadMessages] = store
       ? await Promise.all([
           this.prisma.product.count({ where: { storeId: store.id } }),
           this.prisma.orderItem.count({ where: { storeId: store.id } }),
           this.prisma.order.count({ where: { items: { some: unsentAt(store.id) } } }),
           // The buyer waits for an answer, or for the money.
           this.prisma.orderReturn.count({ where: { storeId: store.id, status: { in: [ReturnStatus.ASKED, ReturnStatus.SENT] } } }),
+          countUnread(this.prisma, { side: "STALL", userId }),
         ])
-      : [0, 0, 0, 0];
+      : [0, 0, 0, 0, 0];
 
     return {
       sellerProfile: {
@@ -35,7 +37,7 @@ export class SellerDashboardService {
         orderItems: orderItemCount,
       },
       /** What the seller has to do something about. */
-      waiting: { orders: ordersToSend, returns: returnsToAnswer },
+      waiting: { messages: unreadMessages, orders: ordersToSend, returns: returnsToAnswer },
     };
   }
 
