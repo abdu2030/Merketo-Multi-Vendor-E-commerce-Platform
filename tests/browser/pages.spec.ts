@@ -141,6 +141,7 @@ test("every page a seller can open follows the design, and a new price keeps a p
   await look(page, "/dashboard/seller/products/" + productId, /^Speckled Cobalt Tumbler/);
   await look(page, "/dashboard/seller/settings", "Stall settings");
   await look(page, "/dashboard/seller/discounts", "Discount codes");
+  await look(page, "/dashboard/seller/sale-prices", "Sale prices");
   await page.goto("/dashboard/seller/products");
   await page.getByRole("link", { name: /^Edit Speckled Cobalt Tumbler/ }).click();
   await page.getByLabel("Price in US dollars").fill("31.50");
