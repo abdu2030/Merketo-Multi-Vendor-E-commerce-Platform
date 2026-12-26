@@ -1,4 +1,4 @@
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { ProductStatus } from "@prisma/client";
 
 type Words = {
@@ -16,6 +16,13 @@ type Shown = { title: string; description: string; priceCents: number; photoCoun
 /** Shoppers can see it, or an administrator is about to look at it. */
 export function isOutOfDraft(status: ProductStatus) {
   return status === ProductStatus.APPROVED || status === ProductStatus.PENDING_REVIEW;
+}
+
+/** Someone may still have a draft open that is on sale by now. Their next words would take it off sale without a warning. */
+export function assertSameStatus(now: ProductStatus, seen?: ProductStatus) {
+  if (seen && seen !== now) {
+    throw new ConflictException("This product has changed since you opened it. Look at it again, then save.");
+  }
 }
 
 /** Whether shoppers would read something that nobody has checked. A new price, a new order or fewer choices need no check. */

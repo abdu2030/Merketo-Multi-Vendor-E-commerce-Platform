@@ -1,3 +1,4 @@
+import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 
 /** Something a buyer orders. Checkouts saved before products had options have no variantId. */
@@ -53,4 +54,11 @@ function inLockOrder<Item extends StockItem>(items: Item[]) {
  */
 export async function lockProducts(tx: Prisma.TransactionClient, productIds: string[]) {
   await tx.$queryRaw`SELECT id FROM products WHERE id IN (${Prisma.join(productIds)}) ORDER BY id COLLATE "C" FOR NO KEY UPDATE`;
+}
+
+/** Someone types a new number next to the one they see. If some have been sold since, their number may be too high. */
+export function assertNoneSold({ now, seen, wanted }: { now: number; seen?: number; wanted: number }) {
+  if (seen !== undefined && seen !== now && wanted !== now) {
+    throw new ConflictException("The number in stock has changed since you opened this page. Check it, then save again.");
+  }
 }

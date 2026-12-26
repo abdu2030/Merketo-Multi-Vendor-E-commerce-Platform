@@ -4,8 +4,9 @@ import { SecurityLoggerService } from "../../common/logging/security-logger.serv
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { lockProducts } from "../products/product-stock";
+import { assertSameStatus } from "../seller-products/product-check";
 import { MOST_PHOTOS } from "../seller-products/product-photos";
-import { UploadImageDto } from "./dto/upload-image.dto";
+import { UploadImageDto, UploadProductImageDto } from "./dto/upload-image.dto";
 
 const uploadRateLimitWindowMs = 60_000;
 const maxUploadsPerWindow = 20;
@@ -83,28 +84,30 @@ export class SellerUploadsService {
     };
   }
 
-  async uploadProductImage(userId: string, productId: string, dto: UploadImageDto) {
+  async uploadProductImage(userId: string, productId: string, dto: UploadProductImageDto) {
     this.assertUploadRateLimit(userId);
     const product = await this.findOwnedProduct(userId, productId);
+    assertSameStatus(product.status, dto.statusSeen);
     assertRoomForPhoto(product._count.images);
     const uploaded = await this.cloudinary.uploadImage(
       dto.file,
       `stores/${product.storeId}/products/${product.id}`
     );
-    const image = await this.prisma.$transaction(async (tx) => {
+    const { image, status } = await this.prisma.$transaction(async (tx) => {
       await lockProducts(tx, [productId]);
-      const { images, status } = await tx.product.findUniqueOrThrow({
+      const { images, status: before } = await tx.product.findUniqueOrThrow({
         where: { id: productId },
         select: { images: { orderBy: { sortOrder: "desc" }, select: { sortOrder: true } }, status: true }
       });
+      assertSameStatus(before, dto.statusSeen);
       assertRoomForPhoto(images.length);
       // Shoppers only see photos that we have checked. The time tells an administrator that something changed while they looked.
-      await tx.product.update({
+      const { status } = await tx.product.update({
         where: { id: productId },
-        data: { status: status === ProductStatus.APPROVED ? ProductStatus.PENDING_REVIEW : undefined, updatedAt: new Date() }
+        data: { status: before === ProductStatus.APPROVED ? ProductStatus.PENDING_REVIEW : undefined, updatedAt: new Date() },
+        select: { status: true }
       });
-
-      return tx.productImage.create({
+      const image = await tx.productImage.create({
         data: {
           productId,
           url: uploaded.url,
@@ -115,6 +118,8 @@ export class SellerUploadsService {
         },
         select: productImageSelect
       });
+
+      return { image, status };
     });
 
     await this.prisma.auditLog.create({
@@ -133,7 +138,9 @@ export class SellerUploadsService {
 
     return {
       upload: uploaded,
-      image
+      image,
+      /** Of the product, because a new photo can take it off sale. */
+      status
     };
   }
 
@@ -188,6 +195,7 @@ export class SellerUploadsService {
       select: {
         id: true,
         storeId: true,
+        status: true,
         _count: { select: { images: true } },
         store: {
           select: {

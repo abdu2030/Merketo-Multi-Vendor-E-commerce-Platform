@@ -26,6 +26,12 @@ export class ProductVariantInputDto {
   @Max(MOST_IN_STOCK, { message: TOO_MANY_IN_STOCK })
   stockQuantity?: number;
 
+  /** How many there were when the seller typed that number. If some have been sold since, they are asked to look again. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  stockSeen?: number;
+
   /** One of the product's own photos, or null for none. Leave it out to keep it as it is. */
   @IsOptional()
   @IsCuid()
