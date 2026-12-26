@@ -302,6 +302,8 @@ model Store {
   pausedAt        DateTime?
   reopensOn       DateTime?     @db.Date
   status          SellerStatus  @default(APPROVED)
+  /// When shoppers could first visit it. Null while the seller is still setting it up, which starts when we accept their application.
+  openedAt        DateTime?     @default(now())
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   sellerProfile   SellerProfile @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)

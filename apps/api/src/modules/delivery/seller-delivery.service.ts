@@ -1,15 +1,18 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { StallOpeningService } from "../stalls/stall-opening.service";
 import { deliveryTermsSelect } from "./delivery";
 import { UpdateDeliveryDto } from "./dto/update-delivery.dto";
 
 @Injectable()
 export class SellerDeliveryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly opening: StallOpeningService
+  ) {}
 
   async get(userId: string) {
-    const { deliveryRates, dispatchDays } = await this.findStore(this.prisma, userId);
+    const { deliveryRates, dispatchDays } = await this.findStore(userId);
 
     return { dispatchDays, rates: deliveryRates };
   }
@@ -19,9 +22,10 @@ export class SellerDeliveryService {
       throw new BadRequestException("The longest time on the way can’t be shorter than the shortest.");
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      const { id } = await this.findStore(tx, userId);
-      // This makes a second save wait for the first, so the two lists can't end up mixed.
+    const { id } = await this.findStore(userId);
+
+    // A second save waits for the first, so the two lists can't end up mixed.
+    await this.opening.change(id, async (tx) => {
       const before = await tx.store.update({ where: { id }, data: { dispatchDays }, select: deliveryTermsSelect });
 
       await tx.deliveryRate.deleteMany({ where: { storeId: id } });
@@ -40,8 +44,8 @@ export class SellerDeliveryService {
     return this.get(userId);
   }
 
-  private async findStore(db: Prisma.TransactionClient, userId: string) {
-    const store = await db.store.findFirst({
+  private async findStore(userId: string) {
+    const store = await this.prisma.store.findFirst({
       where: { sellerProfile: { userId } },
       select: { id: true, ...deliveryTermsSelect }
     });

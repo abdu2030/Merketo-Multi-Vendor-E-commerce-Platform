@@ -12,6 +12,7 @@ const { takeStock } = require("../apps/api/dist/modules/products/product-stock")
 const { SellerProductsService } = require("../apps/api/dist/modules/seller-products/seller-products.service");
 const { SellerStockService } = require("../apps/api/dist/modules/seller-products/seller-stock.service");
 const { SellerUploadsService } = require("../apps/api/dist/modules/seller-uploads/seller-uploads.service");
+const { StallOpeningService } = require("../apps/api/dist/modules/stalls/stall-opening.service");
 const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
@@ -23,8 +24,9 @@ const cloudinary = {
 };
 const products = new SellerProductsService(prisma, cloudinary);
 const stock = new SellerStockService(prisma);
-const uploads = new SellerUploadsService(cloudinary, prisma, { log() {} });
-const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }));
+const opening = new StallOpeningService(prisma, { enqueue: async () => true });
+const uploads = new SellerUploadsService(cloudinary, prisma, opening, { log() {} });
+const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }), opening);
 const description = "Thrown by hand, and fired twice in a small kiln.";
 
 let categoryId;

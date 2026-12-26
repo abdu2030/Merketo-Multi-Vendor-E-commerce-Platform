@@ -10,19 +10,21 @@ function setUp(found: typeof store | null = store) {
   const prisma = {
     store: { findFirst: jest.fn().mockResolvedValue(found), update: jest.fn().mockResolvedValue(found) },
     deliveryRate: { deleteMany: jest.fn(), createMany: jest.fn() },
-    auditLog: { create: jest.fn() },
-    $transaction: jest.fn((work: (tx: unknown) => unknown): unknown => work(prisma))
+    auditLog: { create: jest.fn() }
   };
+  const opening = { change: jest.fn((_storeId: string, work: (tx: unknown) => unknown) => work(prisma)) };
 
-  return { delivery: new SellerDeliveryService(prisma as never), prisma };
+  return { delivery: new SellerDeliveryService(prisma as never, opening as never), opening, prisma };
 }
 
 describe("a seller's delivery prices", () => {
   it("replaces the whole list, only for the seller's own stall, and keeps a record", async () => {
-    const { delivery, prisma } = setUp();
+    const { delivery, opening, prisma } = setUp();
 
     await delivery.replace("cuser00001", { dispatchDays: 1, rates: [ethiopia] });
 
+    // A new stall can open with it.
+    expect(opening.change).toHaveBeenCalledWith(store.id, expect.any(Function));
     expect(prisma.store.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { sellerProfile: { userId: "cuser00001" } } }));
     expect(prisma.store.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: store.id }, data: { dispatchDays: 1 } }));
     expect(prisma.deliveryRate.deleteMany).toHaveBeenCalledWith({ where: { storeId: store.id } });

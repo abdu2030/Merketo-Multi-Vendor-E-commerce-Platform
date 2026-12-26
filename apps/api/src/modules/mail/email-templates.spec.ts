@@ -13,6 +13,7 @@ import {
   renderSellerNewOrderEmail,
   renderSellerOrderReturnEmail,
   renderShippingUpdateEmail,
+  renderStallOpenEmail,
   renderWelcomeEmail
 } from "./email-templates";
 
@@ -43,6 +44,15 @@ describe("email templates", () => {
     expect(email.text).toContain("https://marketo.example/products/speckled-tumbler");
     expect(email.html).toContain("Fern &amp; Clay");
     expect(email.html).not.toContain("because you have a Velabro account");
+  });
+
+  it("tells a seller that shoppers can visit their stall", () => {
+    const email = renderStallOpenEmail({ kind: "stall-open", to: "selam@example.invalid", recipientName: "Selam", storeName: "Fern & Clay", storeSlug: "fern-clay", stallUrl: "https://marketo.example/stalls/fern-clay" });
+
+    expect(email.subject).toBe("Your stall is open");
+    expect(email.text).toContain("Shoppers can visit Fern & Clay now");
+    expect(email.text).toContain("See your stall: https://marketo.example/stalls/fern-clay");
+    expect(email.html).toContain("Fern &amp; Clay");
   });
 
   it("tells a seller that their money goes somewhere else now, and what to do if they didn't ask for it", () => {

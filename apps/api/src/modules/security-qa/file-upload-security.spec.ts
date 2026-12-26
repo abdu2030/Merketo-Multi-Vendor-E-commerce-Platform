@@ -121,7 +121,7 @@ describe("File upload security", () => {
         findUnique: jest.fn().mockResolvedValue(buildSellerProduct({ sellerUserId: "seller_other" }))
       }
     };
-    const service = new SellerUploadsService(cloudinary as never, prisma as never);
+    const service = new SellerUploadsService(cloudinary as never, prisma as never, {} as never);
 
     await expect(service.uploadProductImage("seller_owner", "product_1", { file: validPngDataUri }))
       .rejects.toBeInstanceOf(NotFoundException);
@@ -133,7 +133,7 @@ describe("File upload security", () => {
       uploadImage: jest.fn().mockResolvedValue({ publicId: "public_1", url: "https://cdn.example.test/logo.png" })
     };
     const prisma = createStoreUploadPrisma();
-    const service = new SellerUploadsService(cloudinary as never, prisma as never);
+    const service = new SellerUploadsService(cloudinary as never, prisma as never, {} as never);
 
     for (let index = 0; index < 20; index += 1) {
       await service.uploadStoreLogo("seller_owner", { file: validPngDataUri });

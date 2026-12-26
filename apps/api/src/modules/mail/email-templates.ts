@@ -203,8 +203,8 @@ export function renderSellerDecisionEmail(input: SellerDecisionEmailInput): Emai
   const decisionCopy = {
     approved: {
       subject: `Your ${input.storeName} seller application was approved`,
-      heading: "Your store is ready",
-      message: `${input.storeName} is approved. You can now manage your storefront and publish products.`
+      heading: "Your application is accepted",
+      message: `${input.storeName} is approved. The page of your stall shows what’s left before shoppers can visit it.`
     },
     rejected: {
       subject: `Update on your ${input.storeName} seller application`,
@@ -538,6 +538,18 @@ export function renderChatEmail(input: Extract<QueuedEmailJob, { kind: "chat-clo
       actionUrl: input.chatUrl,
       reason: input.forVisitor ? BOUGHT_SOMETHING : undefined
     })
+  };
+}
+
+export function renderStallOpenEmail(input: Extract<QueuedEmailJob, { kind: "stall-open" }> & { stallUrl: string }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const subject = "Your stall is open";
+  const body = [`Shoppers can visit ${input.storeName} now, and buy what’s in it.`, "We send you an email when the first order comes in."];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "See your stall", input.stallUrl),
+    html: emailLayout({ preheader: body[0], heading: subject, greeting: `Hi ${name},`, body, actionLabel: "See your stall", actionUrl: input.stallUrl })
   };
 }
 

@@ -3,12 +3,14 @@ import { ProductStatus } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { enterShop } from "../sale-prices/price-history";
+import { StallOpeningService } from "../stalls/stall-opening.service";
 
 @Injectable()
 export class AdminProductsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditLogs: AuditLogsService
+    private readonly auditLogs: AuditLogsService,
+    private readonly opening: StallOpeningService
   ) {}
 
   getPending() {
@@ -40,7 +42,7 @@ export class AdminProductsService {
       throw new ConflictException("Only pending review products can be approved.");
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    return this.opening.change(product.storeId, async (tx, isOpen) => {
       const { count } = await tx.product.updateMany({
         where: { id: product.id, status: ProductStatus.PENDING_REVIEW, updatedAt: seenAt ? new Date(seenAt) : undefined },
         data: { status: ProductStatus.APPROVED }
@@ -50,7 +52,10 @@ export class AdminProductsService {
         throw new ConflictException("The stall has changed this product since you opened it. Look at it again first.");
       }
 
-      await enterShop(tx, product.id);
+      // In a stall that isn't open yet, it waits for the day that shoppers can see it.
+      if (isOpen) {
+        await enterShop(tx, product.id);
+      }
 
       await this.auditLogs.create(
         {
@@ -160,6 +165,7 @@ const adminProductListSelect = {
       id: true,
       name: true,
       slug: true,
+      openedAt: true,
       sellerProfile: {
         select: {
           user: {

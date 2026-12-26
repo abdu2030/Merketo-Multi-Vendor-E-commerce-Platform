@@ -15,7 +15,7 @@ const store = {
   deliveryRates: [{ place: "ET", priceCents: 300, freeFromCents: 5000, minDays: 1, maxDays: 3 }],
   pausedAt: null,
   reopensOn: null,
-  createdAt: openedAt,
+  openedAt,
   sellerProfile: { bio: "Two potters sharing one studio." }
 };
 
@@ -94,7 +94,7 @@ describe("a stall's own page", () => {
     await expect(stalls.getOne("closed")).rejects.toBeInstanceOf(NotFoundException);
     await expect(stalls.getReviews("closed")).rejects.toBeInstanceOf(NotFoundException);
     for (const [{ where }] of prisma.store.findFirst.mock.calls) {
-      expect(where).toEqual({ slug: "closed", status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } });
+      expect(where).toEqual({ slug: "closed", openedAt: { not: null }, status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } });
     }
     expect(prisma.review.findMany).not.toHaveBeenCalled();
   });

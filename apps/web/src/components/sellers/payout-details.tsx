@@ -15,7 +15,7 @@ export function PayoutDetails({ account, onSaved }: { account: PayoutAccount | n
   const [isSaved, setIsSaved] = useState(false);
 
   return (
-    <section className="mt-12 max-w-3xl">
+    <section className="mt-12 max-w-3xl" id="payout-details">
       <h2 className="text-[1.375rem]">Where your money goes</h2>
       {isSaved ? (
         <Notice className="mt-3" tone="good">

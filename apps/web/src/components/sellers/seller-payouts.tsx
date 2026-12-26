@@ -3,6 +3,7 @@
 import { useOwnData } from "@/components/auth/use-own-data";
 import { PayoutStatus } from "@/components/payouts/payout-status";
 import { PayoutDetails } from "@/components/sellers/payout-details";
+import { useSeller } from "@/components/sellers/seller-shell";
 import Link from "@/components/ui/link";
 import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
 import { useOnReturn } from "@/components/ui/use-on-return";
@@ -17,6 +18,7 @@ async function getPage(accessToken: string) {
 
 /** What a stall gets next, what comes later, and what it got before. */
 export function SellerPayouts() {
+  const { refresh } = useSeller();
   const { data, error, isLoading, reload } = useOwnData(getPage, "We couldn’t load your payouts. Please try again.");
   const notice = error ? (
     <Notice className="mt-6">
@@ -51,7 +53,14 @@ export function SellerPayouts() {
         </p>
       </PageHead>
       {notice}
-      {account ? null : <Notice className="mt-6">Tell us where your money should go. Until then we can’t pay you.</Notice>}
+      {account ? null : (
+        <Notice className="mt-6">
+          Tell us where your money should go. Until then we can’t pay you.{" "}
+          <a className="link" href="#payout-details">
+            Go to your details
+          </a>
+        </Notice>
+      )}
       {failed.map(({ amountCents, day, id }) => (
         <Notice className="mt-6" key={id}>
           Your payout of {formatMoney(amountCents, "USD")} on {formatDay(day)} didn’t get through.{" "}
@@ -79,7 +88,7 @@ export function SellerPayouts() {
         <Orders nothing="Orders that aren’t ready to be paid out show up here." orders={later} title="Later" />
       </div>
 
-      <PayoutDetails account={account} onSaved={reload} />
+      <PayoutDetails account={account} onSaved={() => Promise.all([reload(), refresh()]).then(() => undefined)} />
 
       <section className="mt-12">
         <h2 className="text-[1.375rem]">All your payouts</h2>
