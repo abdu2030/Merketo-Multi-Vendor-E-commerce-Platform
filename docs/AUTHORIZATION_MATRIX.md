@@ -68,6 +68,7 @@ Principles applied:
 | GET | `/seller/today` | Yes | SELLER | Approved store resolved by `user.id` | Own orders to send with the city, without the buyer's name or address; own sales, rating and stock |
 | GET | `/seller/store/settings` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own store settings |
 | PATCH | `/seller/store/settings` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; protected ids/status not accepted | Own store settings |
+| PUT, DELETE | `/seller/store/pause` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; store id not accepted | Whether the own store is paused, and until when |
 | GET | `/seller/store/delivery` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own delivery prices |
 | PUT | `/seller/store/delivery` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; store id not accepted | Own delivery prices |
 | GET | `/seller/store/discounts` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own discount codes and how often each was used |

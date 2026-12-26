@@ -24,7 +24,7 @@ Every Friday (UTC) the API makes one payout for each stall with everything that 
 - an administrator suspended it
 - the sum isn't above zero, because more went back than was sold
 
-The money then waits. A stall that says where to send it, or opens again, gets the payout of the last Friday within the hour. A refund after a payout comes off the next one.
+The money then waits. A stall that says where to send it, or that may sell again, gets the payout of the last Friday within the hour. A refund after a payout comes off the next one.
 
 ## Sending the money
 

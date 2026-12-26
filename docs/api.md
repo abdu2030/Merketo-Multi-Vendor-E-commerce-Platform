@@ -126,7 +126,9 @@ Errors use:
 | GET | `/seller/dashboard` | Seller | The stall, and how many orders and returns wait for the seller |
 | GET | `/seller/today` | Seller | Orders to send by due day, sales of the last 14 days, the rating and what is running low. `timeZone`, such as `Africa/Addis_Ababa`, says when the seller's days begin |
 | GET | `/seller/store/settings` | Seller | Store settings |
-| PATCH | `/seller/store/settings` | Seller | Update store settings |
+| PATCH | `/seller/store/settings` | Seller | Update store settings, such as the texts and `awningColor` |
+| PUT | `/seller/store/pause` | Seller | Close the stall for a while. With `reopensOn`, a day such as `2027-01-10`, it opens again by itself. See [stall-pause.md](stall-pause.md) |
+| DELETE | `/seller/store/pause` | Seller | Open it again now |
 | GET | `/seller/store/delivery` | Seller | Delivery prices and the days needed to send an order |
 | PUT | `/seller/store/delivery` | Seller | Replace all of them |
 | GET | `/seller/products` | Seller | List seller products |
@@ -215,7 +217,7 @@ The answer is 409 when `seen` is not what is in stock now, unless the number is 
 | POST | `/checkout/visitor-sessions` | Visitor | Create Stripe Checkout session with an email, a name and an address |
 | GET | `/checkout/sessions/:sessionId` | Buyer or visitor | How a payment ended |
 
-`POST /cart/again` takes `orderId` from someone who is signed in, or `linkKey` from a visitor's link. It fills the cart up to what the order had, so doing it twice changes nothing. `missing` lists what isn't there, or not as many of it, by `itemId`: `GONE`, `SOLD_OUT`, `FEWER` with how many are `available`, or `CHOICE` when the product has options now.
+`POST /cart/again` takes `orderId` from someone who is signed in, or `linkKey` from a visitor's link. It fills the cart up to what the order had, so doing it twice changes nothing. `missing` lists what isn't there, or not as many of it, by `itemId`: `GONE`, `SOLD_OUT`, `FEWER` with how many are `available`, `CHOICE` when the product has options now, or `PAUSED` when its stall is on a break.
 
 A visitor's cart has a key. `POST /cart/items` and `POST /cart/again` return it as `visitorKey` when they start a new cart, and only then.
 Send it in the `X-Cart-Key` header from then on. A request with a sign-in always uses the account's cart.
