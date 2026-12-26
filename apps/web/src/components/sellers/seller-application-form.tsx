@@ -87,7 +87,7 @@ export function SellerApplicationForm() {
     <>
       <PageHead title="Open a stall">
         <p>
-          Tell us what you make or sell. We read every application, and your stall opens as soon as it’s approved. Already applied?{" "}
+          Tell us what you make or sell. We read every application. Once yours is approved, you can set up your stall. Already applied?{" "}
           <Link className="link text-ink" href="/dashboard/seller/status">
             Check your application
           </Link>

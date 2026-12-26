@@ -24,6 +24,8 @@ export type AdminProduct = {
     id: string;
     name: string;
     slug: string;
+    /** Null while its seller is still setting it up. */
+    openedAt: string | null;
     sellerProfile: {
       user: {
         id: string;

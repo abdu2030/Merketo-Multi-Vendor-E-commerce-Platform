@@ -18,8 +18,8 @@ import { formatDate, formatDateTime, messageFrom, plural } from "@/lib/format";
 const decisions: Record<SellerDecision, { action: string; done: string; text: string; title: string }> = {
   approve: {
     action: "Approve",
-    done: "is open.",
-    text: "Their stall opens straight away, and they can start adding products.",
+    done: "is approved.",
+    text: "They can set up their stall now. It opens once it has a photo, delivery prices, payout details and a first product.",
     title: "Approve"
   },
   reject: {
