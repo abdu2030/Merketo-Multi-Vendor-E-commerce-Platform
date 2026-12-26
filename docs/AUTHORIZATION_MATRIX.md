@@ -75,6 +75,8 @@ Principles applied:
 | PUT, DELETE | `/seller/store/discounts/:id` | Yes | SELLER | 404 unless the code belongs to the seller's own store | Own discount codes |
 | GET | `/seller/products` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own products only |
 | GET | `/seller/products/:id` | Yes | SELLER | Product owner `store.sellerProfile.userId`; 404 if not owned | Own product detail |
+| GET | `/seller/products/stock` | Yes | SELLER | `store.sellerProfile.userId = user.id` | Stock of own products only |
+| PATCH | `/seller/products/stock` | Yes | SELLER | Every product `store.sellerProfile.userId = user.id`; 404 and nothing saved if one isn't owned | Stock of the changed products |
 | POST | `/seller/products/drafts` | Yes | SELLER | Store id derived from `user.id`; store id not accepted | Own draft |
 | POST | `/seller/products` | Yes | SELLER | Store id derived from `user.id`; protected storeId not accepted | Created own product |
 | PATCH | `/seller/products/:id` | Yes | SELLER | Product owner check; sellers limited to editable statuses | Own product detail |

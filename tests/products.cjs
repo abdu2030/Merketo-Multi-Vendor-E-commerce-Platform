@@ -10,6 +10,7 @@ const { AdminProductsService } = require("../apps/api/dist/modules/admin-product
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
 const { takeStock } = require("../apps/api/dist/modules/products/product-stock");
 const { SellerProductsService } = require("../apps/api/dist/modules/seller-products/seller-products.service");
+const { SellerStockService } = require("../apps/api/dist/modules/seller-products/seller-stock.service");
 const { SellerUploadsService } = require("../apps/api/dist/modules/seller-uploads/seller-uploads.service");
 const { database } = require("./browser/fixture.cjs");
 
@@ -21,6 +22,7 @@ const cloudinary = {
   deleteImage: async (publicId) => void deleted.push(publicId)
 };
 const products = new SellerProductsService(prisma, cloudinary);
+const stock = new SellerStockService(prisma);
 const uploads = new SellerUploadsService(cloudinary, prisma, { log() {} });
 const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }));
 const description = "Thrown by hand, and fired twice in a small kiln.";
@@ -212,6 +214,36 @@ test("a new product goes straight to an administrator only with real words and a
   assert.equal((await create({})).status, "PENDING_REVIEW");
 });
 
+test("new stock for many things is saved together, with a record of each change", async () => {
+  const cup = await createProduct({ stockQuantity: 4 });
+  const shoe = await createShoe([3, 0]);
+  const [small, large] = shoe.variants;
+
+  const saved = await stock.change(maker, [
+    { productId: cup.id, seen: 4, stockQuantity: 10 }, { productId: shoe.id, variantId: large.id, seen: 0, stockQuantity: 6 }, { productId: shoe.id, variantId: small.id, seen: 3, stockQuantity: 1 }]);
+
+  assert.deepEqual(saved.map(({ id, stockQuantity }) => [id, stockQuantity]).sort(), [[cup.id, 10], [shoe.id, 7]].sort());
+  assert.deepEqual((await read(shoe.id)).variants.map(({ stockQuantity }) => stockQuantity), [1, 6]);
+  assert.deepEqual((await db.inventoryLog.findMany({ where: { productId: shoe.id }, orderBy: { change: "asc" } })).map(({ change, variantId }) => [variantId, change]),
+    [[small.id, -2], [large.id, 6]]);
+  assert.equal((await read(cup.id)).status, "APPROVED");
+});
+
+test("a number that was typed before a sale is refused, and nothing else is saved either", async () => {
+  const [cup, bowl] = [await createProduct({ stockQuantity: 5 }), await createProduct({ stockQuantity: 5 })];
+  const changes = [{ productId: bowl.id, seen: 5, stockQuantity: 8 }, { productId: cup.id, seen: 5, stockQuantity: 15 }];
+  await db.$transaction((tx) => takeStock(tx, [{ productId: cup.id, quantity: 2 }]));
+
+  await assert.rejects(stock.change(maker, changes), { status: 409 });
+  assert.deepEqual([(await read(cup.id)).stockQuantity, (await read(bowl.id)).stockQuantity], [3, 5]);
+
+  // The same change sent twice, after a bad connection, is fine.
+  changes[1].seen = 3;
+  await stock.change(maker, changes);
+  await stock.change(maker, changes);
+  assert.deepEqual([(await read(cup.id)).stockQuantity, (await read(bowl.id)).stockQuantity], [15, 8]);
+});
+
 test("the product page refuses such a number as well", async () => {
   const cup = await createProduct({ stockQuantity: 5 });
   const shoe = await createShoe([3, 2]);
@@ -232,6 +264,56 @@ test("new or fewer options don't bring back what was sold while the seller was t
   await assert.rejects(products.update(maker, twice.id, { optionNames: ["Size", "Colour"], variants: both, stockSeen: 8 }), { status: 409 });
   assert.deepEqual([(await read(shoe.id)).stockQuantity, (await read(twice.id)).stockQuantity], [7, 7]);
   assert.equal((await products.update(maker, twice.id, { optionNames: ["Size", "Colour"], variants: both, stockSeen: 7 })).stockQuantity, 8);
+});
+
+test("new stock never stands in the way of an order, whatever comes first in it", async () => {
+  const [low, high] = (await Promise.all([1, 2].map(() => createProduct({ stockQuantity: 50 })))).map(({ id }) => id).sort();
+  const restock = (seen) => stock.change(maker, [high, low].map((productId) => ({ productId, seen, stockQuantity: 100 })));
+  const record = (tx, productId) => tx.inventoryLog.create({ data: { productId, change: -1, reason: "ORDER_CREATED" } });
+  const during = async (first, second, seen) => {
+    let saving;
+    const sale = db.$transaction(async (tx) => {
+      await first(tx);
+      saving = restock(seen);
+      // By now it's done, or it waits for the sale.
+      await Promise.race([saving.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 400))]);
+      await second(tx);
+    }, { timeout: 20000 });
+    return (await Promise.allSettled([sale, Promise.resolve(sale).catch(() => {}).then(() => saving)])).map(({ reason, status }) => reason?.status ?? status);
+  };
+
+  // An order that writes down what was sold, last product first.
+  assert.deepEqual(await during((tx) => record(tx, high), (tx) => record(tx, low), 50), ["fulfilled", "fulfilled"]);
+  // A checkout that takes stock, first product first. The seller has to look again.
+  const take = (productId) => (tx) => takeStock(tx, [{ productId, quantity: 1 }]);
+  assert.deepEqual(await during(take(low), take(high), 100), ["fulfilled", 409]);
+  assert.deepEqual([(await read(low)).stockQuantity, (await read(high)).stockQuantity], [99, 99]);
+});
+
+test("sales and new stock at the same moment both count", async () => {
+  const cups = await Promise.all([1, 2, 3].map(() => createProduct({ stockQuantity: 50 })));
+  const sell = () => db.$transaction((tx) => takeStock(tx, cups.map(({ id }) => ({ productId: id, quantity: 1 }))), { timeout: 20000, maxWait: 20000 });
+  const restock = () => stock.change(maker, cups.map(({ id }) => ({ productId: id, seen: 50, stockQuantity: 100 })).reverse());
+
+  const [restocked, ...sales] = await Promise.allSettled([restock(), sell(), sell(), sell(), sell()]);
+
+  assert.ok(sales.every(({ status }) => status === "fulfilled"), "a sale waited forever");
+  const start = restocked.status === "fulfilled" ? 100 : 50;
+  assert.deepEqual(await Promise.all(cups.map(async ({ id }) => (await read(id)).stockQuantity)), [start - 4, start - 4, start - 4]);
+});
+
+test("nobody changes another stall's stock, or the wrong part of a product", async () => {
+  const cup = await createProduct({ stockQuantity: 5 });
+  const shoe = await createShoe([3, 2]);
+  const change = (one, who = maker) => stock.change(who, [{ seen: 5, stockQuantity: 9, ...one }]);
+
+  await assert.rejects(change({ productId: cup.id }, neighbour), { status: 404 });
+  await assert.rejects(change({ productId: shoe.id }), { status: 409 });
+  await assert.rejects(change({ productId: cup.id, variantId: shoe.variants[0].id }), { status: 409 });
+  await assert.rejects(stock.change(maker, [1, 2].map((stockQuantity) => ({ productId: cup.id, seen: 5, stockQuantity }))), { status: 400 });
+  assert.equal((await read(cup.id)).stockQuantity, 5);
+  assert.equal((await stock.getAll(neighbour)).some(({ id }) => id === cup.id), false);
+  assert.ok((await stock.getAll(maker)).some(({ id }) => id === cup.id));
 });
 
 const read = (id) => db.product.findUniqueOrThrow({ where: { id }, include: { images: true, variants: { orderBy: { sortOrder: "asc" } } } });

@@ -6,17 +6,22 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
+import { ChangeStockDto } from "./dto/change-stock.dto";
 import { CreateSellerProductDto } from "./dto/create-seller-product.dto";
 import { ListSellerProductsQueryDto } from "./dto/list-seller-products-query.dto";
 import { StartDraftDto } from "./dto/start-draft.dto";
 import { UpdateSellerProductDto } from "./dto/update-seller-product.dto";
 import { SellerProductsService } from "./seller-products.service";
+import { SellerStockService } from "./seller-stock.service";
 
 @Controller("seller/products")
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.SELLER)
 export class SellerProductsController {
-  constructor(private readonly sellerProductsService: SellerProductsService) {}
+  constructor(
+    private readonly sellerProductsService: SellerProductsService,
+    private readonly stock: SellerStockService
+  ) {}
 
   @Get()
   getAll(
@@ -24,6 +29,16 @@ export class SellerProductsController {
     @Query() query: ListSellerProductsQueryDto
   ) {
     return this.sellerProductsService.getAll(user.id, query);
+  }
+
+  @Get("stock")
+  getStock(@CurrentUser() user: AuthenticatedUser) {
+    return this.stock.getAll(user.id);
+  }
+
+  @Patch("stock")
+  changeStock(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChangeStockDto) {
+    return this.stock.change(user.id, dto.changes);
   }
 
   @Post("drafts")
