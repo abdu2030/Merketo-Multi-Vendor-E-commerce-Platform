@@ -6,6 +6,7 @@ import { DueDay } from "@/components/sellers/due-day";
 import { SalesByDay } from "@/components/sellers/sales-by-day";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { PauseButton, PauseNotice } from "@/components/sellers/stall-pause";
+import { StallSetup } from "@/components/sellers/stall-setup";
 import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
@@ -35,11 +36,16 @@ export function SellerToday() {
   // Sellers leave this page open all day.
   useOnReturn(showNewest);
 
-  if (!today) {
+  if (overview?.setup) {
+    return <StallSetup notice={notice} setup={overview.setup} />;
+  }
+
+  // A new stall has another front page, so wait until we know which one it is.
+  if (!today || !(overview || stallError)) {
     return (
       <>
         <PageHead title="Today" />
-        {isLoading ? <Loading>Loading your stall...</Loading> : notice}
+        {isLoading || !problem ? <Loading>Loading your stall...</Loading> : notice}
       </>
     );
   }
