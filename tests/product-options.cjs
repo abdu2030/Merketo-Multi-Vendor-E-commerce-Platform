@@ -47,7 +47,7 @@ test("shoppers see each option with its own price and stock", async () => {
   const seen = await shop.getOneBySlug(slug);
   assert.equal(seen.hasSeveralPrices, true);
   assert.deepEqual(seen.optionNames, ["Colour", "Size"]);
-  assert.deepEqual(seen.variants[0], { id: seen.variants[0].id, imageId: null, optionValues: ["Blue", "42"], priceCents: 4500, stockQuantity: 2 });
+  assert.deepEqual(seen.variants[0], { id: seen.variants[0].id, imageId: null, optionValues: ["Blue", "42"], oldPriceCents: null, priceCents: 4500, stockQuantity: 2 });
   const listed = (await shop.getAll({ storeSlug: seen.store.slug })).items.find((item) => item.id === id);
   assert.equal(listed.hasSeveralPrices, true);
   assert.equal(listed.variants, undefined);

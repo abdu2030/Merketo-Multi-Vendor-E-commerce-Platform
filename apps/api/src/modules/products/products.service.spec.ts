@@ -354,6 +354,7 @@ function buildProduct() {
     slug: "test-shoes",
     description: "Comfortable shoes",
     priceCents: 2500,
+    sales: [],
     currency: "USD",
     stockQuantity: 5,
     tags: ["shoes"],

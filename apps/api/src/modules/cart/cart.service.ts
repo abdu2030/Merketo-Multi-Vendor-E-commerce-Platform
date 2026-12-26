@@ -6,7 +6,7 @@ import { findCountry } from "../delivery/places";
 import { findDiscount } from "../discounts/discount";
 import type { Theirs } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
-import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
+import { chosenVariantSelect, priceSelect, withChosenVariant } from "../products/product-options";
 import { StallName, stallNameSelect } from "../stalls/stall-name";
 import { findPause, pauseSelect } from "../stalls/stall-pause";
 import { findTaxRate, workOutTax } from "../tax/tax";
@@ -432,7 +432,7 @@ export class CartService {
           select: {
             id: true,
             status: true,
-            priceCents: true,
+            ...priceSelect,
             stockQuantity: true,
             optionNames: true,
             category: {
@@ -479,7 +479,7 @@ const deliveredItemSelect = {
   variant: { select: chosenVariantSelect },
   product: {
     select: {
-      priceCents: true,
+      ...priceSelect,
       stockQuantity: true,
       optionNames: true,
       store: { select: { id: true, name: true, ...deliveryTermsSelect } }
@@ -495,7 +495,7 @@ const forSale = {
   store: { status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } }
 } satisfies Prisma.ProductWhereInput;
 
-const buyableSelect = { id: true, priceCents: true, stockQuantity: true, optionNames: true, store: { select: { name: true, ...pauseSelect } } } as const;
+const buyableSelect = { id: true, ...priceSelect, stockQuantity: true, optionNames: true, store: { select: { name: true, ...pauseSelect } } } as const;
 
 const orderedItemSelect = { id: true, productId: true, variantId: true, optionLabel: true, quantity: true } as const;
 
@@ -517,7 +517,7 @@ const cartSelect = {
           id: true,
           title: true,
           slug: true,
-          priceCents: true,
+          ...priceSelect,
           currency: true,
           stockQuantity: true,
           optionNames: true,
@@ -580,6 +580,8 @@ type SelectedCart = {
       title: string;
       slug: string;
       priceCents: number;
+      /** What it cost before the sale. */
+      oldPriceCents: number | null;
       currency: string;
       stockQuantity: number;
       status: ProductStatus;
@@ -730,6 +732,7 @@ function formatCart(cart: SelectedCart) {
       },
       pricing: {
         unitPriceCents,
+        oldUnitPriceCents: item.product.oldPriceCents,
         lineTotalCents,
         currency: item.product.currency,
         recalculatedAt

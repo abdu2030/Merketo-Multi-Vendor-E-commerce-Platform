@@ -258,6 +258,7 @@ function buildCheckoutCart({ priceCents, quantity }: { priceCents: number; quant
           id: "product_1",
           title: "Backend Priced Product",
           priceCents,
+          sales: [],
           currency: "USD",
           stockQuantity: 10,
           optionNames: [],

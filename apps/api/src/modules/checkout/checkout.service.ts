@@ -29,7 +29,7 @@ import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { keepBalance } from "../payouts/balance";
 import { feeOn } from "../payouts/fee";
 import { PrismaService } from "../prisma/prisma.service";
-import { chosenVariantSelect, nameWithOption, withChosenVariant } from "../products/product-options";
+import { chosenVariantSelect, nameWithOption, priceSelect, withChosenVariant } from "../products/product-options";
 import { takeStock } from "../products/product-stock";
 import { recordRefusedRefund } from "../refunds/refund-sender.service";
 import { findPause, pauseSelect } from "../stalls/stall-pause";
@@ -1182,7 +1182,7 @@ const checkoutCartSelect = {
         select: {
           id: true,
           title: true,
-          priceCents: true,
+          ...priceSelect,
           currency: true,
           stockQuantity: true,
           optionNames: true,

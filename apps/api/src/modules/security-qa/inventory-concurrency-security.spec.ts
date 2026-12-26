@@ -256,6 +256,7 @@ function buildCheckoutCart(cartId: string, buyerId: string) {
           id: "product_final_item",
           title: "Final Item",
           priceCents: 1000,
+          sales: [],
           currency: "USD",
           stockQuantity: 1,
           optionNames: [],

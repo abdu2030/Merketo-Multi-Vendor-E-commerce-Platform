@@ -40,7 +40,7 @@ describe("CartService", () => {
         findUniqueOrThrow: jest.fn().mockResolvedValue(buildSelectedCart({ quantity: 3 }))
       },
       product: {
-        findFirst: jest.fn().mockResolvedValue({ id: "product_1", stockQuantity: 5, optionNames: [], store: { name: "Fern & Clay", pausedAt: null, reopensOn: null }, variants: [] })
+        findFirst: jest.fn().mockResolvedValue({ id: "product_1", priceCents: 2500, sales: [], stockQuantity: 5, optionNames: [], store: { name: "Fern & Clay", pausedAt: null, reopensOn: null }, variants: [] })
       },
       cartItem: {
         findFirst: jest.fn().mockResolvedValue({ id: "cart_item_1", quantity: 1 }),
@@ -72,7 +72,7 @@ describe("CartService", () => {
   it("rejects adding more than available stock", async () => {
     const prisma = {
       cart: { upsert: jest.fn().mockResolvedValue({ id: "cart_1", userId: "buyer_1" }), update: jest.fn() },
-      product: { findFirst: jest.fn().mockResolvedValue({ id: "product_1", stockQuantity: 2, optionNames: [], store: { name: "Fern & Clay", pausedAt: null, reopensOn: null }, variants: [] }) },
+      product: { findFirst: jest.fn().mockResolvedValue({ id: "product_1", priceCents: 2500, sales: [], stockQuantity: 2, optionNames: [], store: { name: "Fern & Clay", pausedAt: null, reopensOn: null }, variants: [] }) },
       cartItem: { findFirst: jest.fn().mockResolvedValue({ id: "cart_item_1", quantity: 1 }) }
     };
     const { service, cache } = createService(prisma);
@@ -140,6 +140,7 @@ function buildSelectedCart(overrides: { quantity?: number } = {}) {
           title: "Test Shoes",
           slug: "test-shoes",
           priceCents: 2500,
+          sales: [],
           currency: "USD",
           stockQuantity: 5,
           optionNames: [],
