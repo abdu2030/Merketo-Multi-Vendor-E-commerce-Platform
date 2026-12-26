@@ -8,6 +8,7 @@ const { setTimeout: wait } = require("node:timers/promises");
 const { PrismaClient } = require("@prisma/client");
 
 const { AdminProductsService } = require("../apps/api/dist/modules/admin-products/admin-products.service");
+const { AdminSellerApplicationsService } = require("../apps/api/dist/modules/admin-seller-applications/admin-seller-applications.service");
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
 const { CartService } = require("../apps/api/dist/modules/cart/cart.service");
 const { SellerDeliveryService } = require("../apps/api/dist/modules/delivery/seller-delivery.service");
@@ -28,6 +29,7 @@ const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? datab
 const auditLogs = new AuditLogsService(prisma, { log() {} });
 const emailQueue = { enqueue: async (id, job) => void emails.push({ id, ...job }) };
 const opening = new StallOpeningService(prisma, emailQueue);
+const applications = new AdminSellerApplicationsService(prisma, emailQueue, { log() {} });
 const cloudinary = { uploadImage: async () => ({ publicId: randomUUID(), url: "https://photos.example/stall.jpg" }) };
 const uploads = new SellerUploadsService(cloudinary, prisma, opening, { log() {} });
 const delivery = new SellerDeliveryService(prisma, opening);
@@ -276,11 +278,13 @@ function createUser(role = "BUYER") {
   return db.user.create({ data: { email: "opening-" + randomUUID() + "@example.invalid", fullName: "Selam Seller", passwordHash: "unused", role } });
 }
 
-/** A stall that isn't open yet, with one product. */
+/** Starts the way every stall does: someone applies, and an administrator accepts it. */
 async function createStall(product) {
   const { email, id: userId } = await createUser();
   const name = "Kiln " + randomUUID();
-  const { id, slug } = await db.store.create({ data: { name, slug: randomUUID(), description: "Pots from a small kiln.", openedAt: null, sellerProfile: { create: { userId, status: "APPROVED" } } } });
+  const application = await db.sellerApplication.create({ data: { userId, storeName: name, storeDescription: "Pots from a small kiln.", phone: "0912345678", address: "Hawassa" } });
+  await applications.approve(application.id, adminId);
+  const { id, slug } = await db.store.findFirstOrThrow({ where: { sellerProfile: { userId } } });
   const productId = await createProduct(id, product);
   const { slug: productSlug } = await db.product.findUniqueOrThrow({ where: { id: productId } });
 

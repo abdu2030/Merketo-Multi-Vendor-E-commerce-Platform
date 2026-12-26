@@ -165,6 +165,7 @@ const adminProductListSelect = {
       id: true,
       name: true,
       slug: true,
+      openedAt: true,
       sellerProfile: {
         select: {
           user: {
