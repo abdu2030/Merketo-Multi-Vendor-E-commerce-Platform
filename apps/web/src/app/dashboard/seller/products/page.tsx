@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { SellerProductManager } from "@/components/sellers/seller-product-manager";
+import { SellerProducts } from "@/components/sellers/seller-products";
 
 export const metadata: Metadata = { title: "Stall products" };
 
 export default function Page() {
-  return <SellerProductManager />;
+  return <SellerProducts />;
 }

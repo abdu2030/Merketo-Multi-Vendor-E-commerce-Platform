@@ -70,7 +70,7 @@ test("a seller lists a shoe in colours and sizes, and changes one of them later"
   // One is sold while the seller has the page open. Saving another choice must not bring it back.
   await db.product.update({ where: { id: shoe.id }, data: { status: "APPROVED" } });
   await page.goto("/dashboard/seller/products");
-  await page.getByRole("button", { name: "Edit " + title }).click();
+  await page.getByRole("link", { name: "Edit " + title }).click();
   await expect(page.getByLabel("How many Red, 43")).toHaveValue("2");
   await db.productVariant.update({ where: { id: shoe.variants[0].id }, data: { stockQuantity: 2 } });
   await page.getByLabel("How many Red, 43").fill("1");
@@ -87,7 +87,7 @@ test("a seller gives each colour its photo, one of them new, and shoppers see it
   await db.productImage.create({ data: { productId, url: front } });
   await signIn(page, seller);
   await page.goto("/dashboard/seller/products");
-  await page.getByRole("button", { name: "Edit " + title }).click();
+  await page.getByRole("link", { name: "Edit " + title }).click();
   await expect(page.getByRole("group", { name: "Red" })).toHaveCount(0);
   await page.getByLabel("Add more photos").setInputFiles("apps/web/public/images/seller-studio.webp");
   const pickPhoto = (colour: string, index: number) => page.getByRole("group", { name: colour, exact: true }).locator("label").nth(index).click();

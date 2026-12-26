@@ -136,10 +136,11 @@ test("every page a seller can open follows the design, and a new price keeps a p
   await look(page, "/dashboard/seller/reviews", "Reviews");
   await look(page, "/dashboard/seller/products", "Products");
   await look(page, "/dashboard/seller/products/new", "Add a product");
+  await look(page, "/dashboard/seller/products/" + productId, /^Speckled Cobalt Tumbler/);
   await look(page, "/dashboard/seller/settings", "Stall settings");
   await look(page, "/dashboard/seller/discounts", "Discount codes");
   await page.goto("/dashboard/seller/products");
-  await page.getByRole("button", { name: /^Edit Speckled Cobalt Tumbler/ }).click();
+  await page.getByRole("link", { name: /^Edit Speckled Cobalt Tumbler/ }).click();
   await page.getByLabel("Price in US dollars").fill("31.50");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("It’s still on sale")).toBeVisible();

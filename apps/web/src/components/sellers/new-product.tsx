@@ -30,7 +30,7 @@ export function NewProduct() {
     try {
       const { id } = await startProductDraft({ categoryId, title: title.trim() }, accessToken ?? "");
       // Going back leads to the products, not to a form that would start another one.
-      router.replace(`/dashboard/seller/products?edit=${id}`);
+      router.replace(`/dashboard/seller/products/${id}`);
     } catch (caught) {
       setError(problemsFrom(caught, "We couldn’t start this product. Please try again."));
       setIsStarting(false);
@@ -43,7 +43,7 @@ export function NewProduct() {
         Your products
       </Link>
       <div className="mt-2">
-        <PageHead title="Add a product">Start with a name. Then add photos, a price and the rest. We keep it as a draft.</PageHead>
+        <PageHead title="Add a product">Start with a name. Then add photos, a price and the rest, and stop whenever you like. We keep it as a draft.</PageHead>
       </div>
       {categories ? (
         <form className="mt-7 grid max-w-xl gap-5" onSubmit={(event) => void start(event)}>

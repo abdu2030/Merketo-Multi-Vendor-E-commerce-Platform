@@ -7,18 +7,14 @@ import { useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
 import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
-import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
-import { StatusText } from "@/components/ui/status";
-import { formatMoney, messageFrom, plural } from "@/lib/format";
+import { Loading, Notice } from "@/components/ui/states";
+import { messageFrom, plural } from "@/lib/format";
 import { Category, getCategories } from "@/lib/categories";
 import { findOptionsProblem, noOptions, OptionsForm, readOptionsForm, toVariants } from "@/lib/option-form";
 import { MOST_PHOTO_BYTES, PHOTO_TYPES, readPhoto } from "@/lib/photo-file";
 import {
-  SellerProduct,
   SellerProductDetail,
-  archiveSellerProduct,
   getSellerProduct,
-  getSellerProducts,
   updateSellerProduct,
   uploadSellerProductImage,
 } from "@/lib/seller-products";
@@ -55,10 +51,9 @@ const savedMessages = {
 
 const allowedImageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
-export function SellerProductManager() {
+export function SellerProductManager({ productId }: { productId: string }) {
   const { accessToken } = useAuth();
   const { refresh } = useSeller();
-  const [products, setProducts] = useState<SellerProduct[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<SellerProductDetail | null>(null);
   const [form, setForm] = useState<ProductFormState>(emptyForm);
@@ -69,13 +64,13 @@ export function SellerProductManager() {
   const [success, setSuccess] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [isFormOpen, setIsFormOpen] = useState(false);
 
   useEffect(() => {
     let mounted = true;
 
     async function load() {
-      if (!accessToken) {
+      // A new sign-in token is no reason to throw away what was typed.
+      if (!accessToken || selectedProduct?.id === productId) {
         return;
       }
 
@@ -83,25 +78,18 @@ export function SellerProductManager() {
       setError("");
 
       try {
-        const [nextProducts, nextCategories] = await Promise.all([
-          getSellerProducts(accessToken),
-          getCategories(),
-        ]);
+        const [product, nextCategories] = await Promise.all([getSellerProduct(productId, accessToken), getCategories()]);
 
         if (!mounted) {
           return;
         }
 
-        setProducts(nextProducts);
         setCategories(nextCategories);
-        setForm((current) => ({
-          ...current,
-          categoryId: current.categoryId || nextCategories[0]?.id || "",
-        }));
+        show(product);
       } catch (caughtError) {
         if (mounted) {
           setError(
-            messageFrom(caughtError, "We couldn’t load your products. Please try again.")
+            messageFrom(caughtError, "We couldn’t open that product. Please try again.")
           );
         }
       } finally {
@@ -116,20 +104,7 @@ export function SellerProductManager() {
     return () => {
       mounted = false;
     };
-  }, [accessToken]);
-
-  useEffect(() => {
-    if (isLoading) {
-      return;
-    }
-
-    const productId = new URLSearchParams(window.location.search).get("edit");
-
-    if (productId) {
-      void beginEdit(productId);
-    }
-    // Only the address the page was opened with matters.
-  }, [isLoading]);
+  }, [accessToken, productId]);
 
   useEffect(() => {
     const photos = imageFiles.map((file, index) => ({ key: NEW_PHOTO + index, url: URL.createObjectURL(file) }));
@@ -141,36 +116,12 @@ export function SellerProductManager() {
     return () => photos.forEach(({ url }) => URL.revokeObjectURL(url));
   }, [imageFiles]);
 
-  async function refreshProducts() {
-    if (!accessToken) {
-      return;
-    }
-
-    setProducts(await getSellerProducts(accessToken));
-  }
-
   function updateField(field: keyof ProductFormState, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
   }
 
-  async function beginEdit(productId: string) {
-    if (!accessToken) {
-      return;
-    }
-
-    setError("");
-    setSuccess("");
-    const product = await getSellerProduct(productId, accessToken).catch((caughtError: unknown) => {
-      setError(messageFrom(caughtError, "We couldn’t open that product. Please try again."));
-      return null;
-    });
-
-    if (!product) {
-      return;
-    }
-
+  function show(product: SellerProductDetail) {
     setSelectedProduct(product);
-    setIsFormOpen(true);
     setImageFiles([]);
     setOptions(readOptionsForm(product));
     setForm({
@@ -181,19 +132,6 @@ export function SellerProductManager() {
       stockQuantity: String(product.stockQuantity),
       tags: product.tags?.join(", ") ?? "",
       status: product.status === "APPROVED" ? "KEEP" : product.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "DRAFT",
-    });
-  }
-
-  function resetForm() {
-    setIsFormOpen(false);
-    setSelectedProduct(null);
-    setImageFiles([]);
-    setError("");
-    setSuccess("");
-    setOptions(noOptions);
-    setForm({
-      ...emptyForm,
-      categoryId: categories[0]?.id || "",
     });
   }
 
@@ -271,10 +209,9 @@ export function SellerProductManager() {
         await updateSellerProduct(savedProduct.id, toOptionsInput({ ...options, photos }, priceCents, savedProduct), accessToken);
       }
 
-      const { status: now } = await getSellerProduct(savedProduct.id, accessToken);
-      await refreshProducts();
-      resetForm();
-      setSuccess(savedMessages[now === "APPROVED" ? "KEEP" : now === "PENDING_REVIEW" ? now : "DRAFT"]);
+      const next = await getSellerProduct(productId, accessToken);
+      show(next);
+      setSuccess(savedMessages[next.status === "APPROVED" ? "KEEP" : next.status === "PENDING_REVIEW" ? next.status : "DRAFT"]);
       void refresh();
     } catch (caughtError) {
       setError(
@@ -285,198 +222,100 @@ export function SellerProductManager() {
     }
   }
 
-  async function handleArchive(productId: string) {
-    if (!accessToken) {
-      return;
-    }
-
-    setError("");
-    setSuccess("");
-
-    try {
-      await archiveSellerProduct(productId, accessToken);
-      await refreshProducts();
-      if (selectedProduct?.id === productId) {
-        resetForm();
-      }
-      setSuccess("Archived. Shoppers can’t see it any more.");
-      void refresh();
-    } catch (caughtError) {
-      setError(
-        messageFrom(caughtError, "We couldn’t archive the product. Please try again.")
-      );
-    }
-  }
-
   if (isLoading) {
-    return (
-      <>
-        <PageHead title="Products" />
-        <Loading>Loading your products...</Loading>
-      </>
-    );
+    return <Loading>Opening your product...</Loading>;
   }
 
-  if (isFormOpen && selectedProduct) {
-    const field = (name: keyof ProductFormState) => ({
-      className: "field",
-      name,
-      onChange: (event: { target: { value: string } }) => updateField(name, event.target.value),
-      value: form[name]
-    });
-
-    return (
-      <>
-        <button className="py-1 text-sm text-muted underline underline-offset-4 hover:text-ink" onClick={resetForm} type="button">
-          Your products
-        </button>
-        <h1 className="mt-2 break-words text-4xl lg:text-5xl">{selectedProduct.title}</h1>
-        {selectedProduct.images.length ? (
-          <div className="mt-6 flex flex-wrap gap-2.5">
-            {selectedProduct.images.map((image) => (
-              <Photo alt={image.altText ?? selectedProduct.title} className="h-[84px] w-[84px]" key={image.id} src={image.url} />
-            ))}
-          </div>
-        ) : null}
-        <form className="mt-7 grid max-w-2xl gap-5" onSubmit={handleSubmit}>
-          <Field label="Name">
-            <input {...field("title")} />
-          </Field>
-          <Field hint="At least 20 characters. Say what it’s made of, how big it is and how to look after it." label="Description">
-            <textarea {...field("description")} rows={6} />
-          </Field>
-          <div className="grid gap-5 sm:grid-cols-3">
-            <Field label="Price in US dollars">
-              <input {...field("price")} inputMode="decimal" placeholder="19.99" />
-            </Field>
-            {options.options.length ? null : (
-              <Field label="How many you have">
-                <input {...field("stockQuantity")} inputMode="numeric" />
-              </Field>
-            )}
-            <Field label="Category">
-              <select {...field("categoryId")}>
-                <option value="">Choose one</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-          <Field
-            hint={
-              imageFiles.length
-                ? `${plural(imageFiles.length, "photo")} ready. They’re added when you save.`
-                : "PNG, JPG, WEBP or GIF, up to 5 MB each. Square photos in daylight look best."
-            }
-            label={selectedProduct.images.length ? "Add more photos" : "Photos"}
-          >
-            <input
-              accept={PHOTO_TYPES}
-              className="field h-auto py-2 file:mr-4 file:h-8 file:cursor-pointer file:rounded file:border-0 file:bg-linen file:px-3 file:font-semibold file:text-ink"
-              multiple
-              onChange={(event) => handleImageSelection(event.target.files)}
-              type="file"
-            />
-          </Field>
-          <OptionEditor form={options} onChange={setOptions} photos={[...selectedProduct.images.map(({ id, url }) => ({ key: id, url })), ...newPhotos]} usualPrice={form.price} />
-          <Field hint="Separate them with commas. Shoppers can search for these." label="Search words (optional)">
-            <input {...field("tags")} placeholder="mug, ceramic, gift" />
-          </Field>
-          <Field
-            hint={selectedProduct.status === "APPROVED" ? "If you change the words, category or photos, we check it again first." : undefined}
-            label="When you save"
-          >
-            <select {...field("status")}>
-              {selectedProduct.status === "APPROVED" ? <option value="KEEP">Keep it on sale</option> : null}
-              <option value="DRAFT">{selectedProduct.status === "APPROVED" ? "Take it off sale and keep a draft" : "Keep it as a draft"}</option>
-              {selectedProduct.status === "APPROVED" ? null : <option value="PENDING_REVIEW">Send it for review</option>}
-            </select>
-          </Field>
-          {error ? <Notice>{error}</Notice> : null}
-          <div className="flex flex-wrap items-center gap-6">
-            <button className="btn" disabled={isSaving} type="submit">
-              {isSaving ? "Saving..." : "Save changes"}
-            </button>
-            <button className="link" disabled={isSaving} onClick={resetForm} type="button">
-              Cancel
-            </button>
-          </div>
-        </form>
-      </>
-    );
+  if (!selectedProduct) {
+    return <Notice>{error}</Notice>;
   }
+
+  const field = (name: keyof ProductFormState) => ({
+    className: "field",
+    name,
+    onChange: (event: { target: { value: string } }) => updateField(name, event.target.value),
+    value: form[name]
+  });
 
   return (
     <>
-      <PageHead
-        actions={
-          <Link className="btn btn-small" href="/dashboard/seller/products/new">
-            Add a product
-          </Link>
-        }
-        title="Products"
-      />
-      {error ? <Notice className="mt-6">{error}</Notice> : null}
-      {success ? (
-        <Notice className="mt-6" tone="good">
-          {success}
-        </Notice>
-      ) : null}
-
-      {products.length ? (
-        <ul className="mt-6 border-b border-line">
-          {products.map((product) => (
-            <li
-              className="grid grid-cols-[60px_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-t border-line py-3.5 md:grid-cols-[60px_minmax(0,1fr)_130px_100px_90px_130px]"
-              key={product.id}
-            >
-              <Photo alt="" className="row-span-2 h-[60px] w-[60px] self-start md:row-span-1" src={product.images?.[0]?.url} />
-              <div className="min-w-0">
-                <h2 className="truncate font-sans text-base font-medium tracking-normal">{product.title}</h2>
-                <p className="truncate text-sm text-muted">{product.category.name}</p>
-              </div>
-              <div className="col-start-2 flex flex-wrap items-center gap-x-5 gap-y-1 md:contents">
-                <StatusText label={product.status === "APPROVED" ? "On sale" : undefined} status={product.status} />
-                <span className={product.stockQuantity ? "" : "font-semibold text-tomato"}>
-                  {product.stockQuantity ? `${product.stockQuantity} left` : "Sold out"}
-                </span>
-                <span className="font-semibold">{formatMoney(product.priceCents, product.currency)}</span>
-                <span className="flex gap-4 md:justify-end">
-                  <button aria-label={`Edit ${product.title}`} className="link py-2 text-sm" onClick={() => void beginEdit(product.id)} type="button">
-                    Edit
-                  </button>
-                  {product.status !== "ARCHIVED" ? (
-                    <button
-                      aria-label={`Archive ${product.title}`}
-                      className="link py-2 text-sm"
-                      onClick={() => void handleArchive(product.id)}
-                      type="button"
-                    >
-                      Archive
-                    </button>
-                  ) : null}
-                </span>
-              </div>
-            </li>
+      <Link className="py-1 text-sm text-muted underline underline-offset-4 hover:text-ink" href="/dashboard/seller/products">
+        Your products
+      </Link>
+      <h1 className="mt-2 break-words text-4xl lg:text-5xl">{selectedProduct.title}</h1>
+      {selectedProduct.images.length ? (
+        <div className="mt-6 flex flex-wrap gap-2.5">
+          {selectedProduct.images.map((image) => (
+            <Photo alt={image.altText ?? selectedProduct.title} className="h-[84px] w-[84px]" key={image.id} src={image.url} />
           ))}
-        </ul>
-      ) : error ? null : (
-        <div className="mt-6">
-          <Empty
-            action={
-              <Link className="btn" href="/dashboard/seller/products/new">
-                Add a product
-              </Link>
-            }
-            title="Add your first product"
-          >
-            You need a photo, a price and a few words about it. We check it before it goes on sale.
-          </Empty>
         </div>
-      )}
+      ) : null}
+      <form className="mt-7 grid max-w-2xl gap-5" onSubmit={handleSubmit}>
+        <Field label="Name">
+          <input {...field("title")} />
+        </Field>
+        <Field hint="At least 20 characters. Say what it’s made of, how big it is and how to look after it." label="Description">
+          <textarea {...field("description")} rows={6} />
+        </Field>
+        <div className="grid gap-5 sm:grid-cols-3">
+          <Field label="Price in US dollars">
+            <input {...field("price")} inputMode="decimal" placeholder="19.99" />
+          </Field>
+          {options.options.length ? null : (
+            <Field label="How many you have">
+              <input {...field("stockQuantity")} inputMode="numeric" />
+            </Field>
+          )}
+          <Field label="Category">
+            <select {...field("categoryId")}>
+              <option value="">Choose one</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <Field
+          hint={
+            imageFiles.length
+              ? `${plural(imageFiles.length, "photo")} ready. They’re added when you save.`
+              : "PNG, JPG, WEBP or GIF, up to 5 MB each. Square photos in daylight look best."
+          }
+          label={selectedProduct.images.length ? "Add more photos" : "Photos"}
+        >
+          <input
+            accept={PHOTO_TYPES}
+            key={selectedProduct.updatedAt}
+            className="field h-auto py-2 file:mr-4 file:h-8 file:cursor-pointer file:rounded file:border-0 file:bg-linen file:px-3 file:font-semibold file:text-ink"
+            multiple
+            onChange={(event) => handleImageSelection(event.target.files)}
+            type="file"
+          />
+        </Field>
+        <OptionEditor form={options} onChange={setOptions} photos={[...selectedProduct.images.map(({ id, url }) => ({ key: id, url })), ...newPhotos]} usualPrice={form.price} />
+        <Field hint="Separate them with commas. Shoppers can search for these." label="Search words (optional)">
+          <input {...field("tags")} placeholder="mug, ceramic, gift" />
+        </Field>
+        <Field
+          hint={selectedProduct.status === "APPROVED" ? "If you change the words, category or photos, we check it again first." : undefined}
+          label="When you save"
+        >
+          <select {...field("status")}>
+            {selectedProduct.status === "APPROVED" ? <option value="KEEP">Keep it on sale</option> : null}
+            <option value="DRAFT">{selectedProduct.status === "APPROVED" ? "Take it off sale and keep a draft" : "Keep it as a draft"}</option>
+            {selectedProduct.status === "APPROVED" ? null : <option value="PENDING_REVIEW">Send it for review</option>}
+          </select>
+        </Field>
+        {error ? <Notice>{error}</Notice> : null}
+        {success ? <Notice tone="good">{success}</Notice> : null}
+        <div className="flex flex-wrap items-center gap-6">
+          <button className="btn" disabled={isSaving} type="submit">
+            {isSaving ? "Saving..." : "Save changes"}
+          </button>
+        </div>
+      </form>
     </>
   );
 }
