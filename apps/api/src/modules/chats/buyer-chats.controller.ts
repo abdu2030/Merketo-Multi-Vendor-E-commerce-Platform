@@ -5,7 +5,7 @@ import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { PageQueryDto } from "../stalls/dto/page-query.dto";
 import { ChatsService } from "./chats.service";
-import { ReadChatDto, WriteDto } from "./dto/chat.dto";
+import { ReadChatDto, WriteDto, WriteToStallDto } from "./dto/chat.dto";
 import { Party } from "./whose-chat";
 
 const buyer = ({ id }: AuthenticatedUser): Party => ({ side: "BUYER", userId: id });
@@ -24,6 +24,11 @@ export class BuyerChatsController {
   @Post("products/:productId")
   askAboutProduct(@CurrentUser() { id }: AuthenticatedUser, @Param("productId", ParseCuidPipe) productId: string, @Body() { text }: WriteDto) {
     return this.chats.askAboutProduct(id, productId, text);
+  }
+
+  @Post("orders/:orderId")
+  askAboutOrder(@CurrentUser() { id: buyerId }: AuthenticatedUser, @Param("orderId", ParseCuidPipe) id: string, @Body() { storeId, text }: WriteToStallDto) {
+    return this.chats.askAboutOrder({ id, buyerId }, storeId, text);
   }
 
   @Get(":chatId")
