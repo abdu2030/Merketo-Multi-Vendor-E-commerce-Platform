@@ -148,6 +148,15 @@ test("nobody can start paying a stall that is on a break, but whoever was paying
   assert.equal((await ordersOf(second)).length, 1);
 });
 
+test("nobody can pay for something in a stall that isn't open yet", async () => {
+  const mug = await createProduct({ stock: 5 });
+  const buyer = await createBuyer([[mug, 1]]);
+  await db.store.update({ where: { id: mug.storeId }, data: { openedAt: null } });
+
+  await assert.rejects(startCheckout(buyer), { status: 409 });
+  assert.equal(await stockOf(mug), 5);
+});
+
 test("the last item is held for the first buyer, so a second buyer cannot pay for it", async () => {
   const product = await createProduct({ stock: 1 });
   const first = await createBuyer([[product, 1]]);
