@@ -239,6 +239,7 @@ const statusesOnTheWay = new Set<OrderStatus>([OrderStatus.PAID, OrderStatus.PRO
 
 /** What the whole order has once, however many of its things come from this stall. */
 const oncePerOrderSelect = {
+  chats: { select: { id: true, storeId: true } },
   deliveries: { select: { ...refundableSelect.deliveries.select, sendBy: true } },
   items: refundableSelect.items,
   refunds: refundableSelect.refunds,
@@ -362,6 +363,7 @@ type SellerOrderItemListRecord = StepDates & {
     status: OrderStatus;
     shippingAddress: unknown;
     placedAt: Date;
+    chats: { id: string; storeId: string }[];
     deliveries: { storeId: string; priceCents: number; paidCents: number | null; sendBy: Date }[];
     items: RefundableOrder["items"];
     refunds: (RefundRecord & RefundableOrder["refunds"][number])[];
@@ -430,6 +432,8 @@ function formatSellerOrderItem(item: SellerOrderItemListRecord) {
     /** What the stall's own code took off the order, once for all of it. */
     discount: discountCode && discountStoreId === item.storeId ? { cents: discountCents, code: discountCode } : null,
     buyer: buyerOf(item.order),
+    /** What they wrote to each other about the order. */
+    chatId: item.order.chats.find(({ storeId }) => storeId === item.storeId)?.id ?? null,
     /** Only until the parcel has arrived. After that, a list of old orders has no use for where people live. */
     shippingAddress: statusesOnTheWay.has(item.sellerFulfillmentStatus) ? readDeliveryAddress(item.order.shippingAddress) : null,
     payment: item.order.payment

@@ -9,6 +9,8 @@ const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-
 const { ReportedChatsService } = require("../apps/api/dist/modules/chats/reported-chats.service");
 const { ChatMailer } = require("../apps/api/dist/modules/chats/chat-mailer.service");
 const { ChatsService } = require("../apps/api/dist/modules/chats/chats.service");
+const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
+const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { SellerDashboardService } = require("../apps/api/dist/modules/seller-dashboard/seller-dashboard.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { database } = require("./browser/fixture.cjs");
@@ -98,6 +100,10 @@ test("each stall in an order has its own conversation, also for someone without 
   ]);
   assert.equal(first.chatId, second.chatId);
   assert.notEqual(first.chatId, elsewhere.chatId);
+  const order = await new OrdersService(prisma).getBuyerOrder(buyer.userId, orderId);
+  assert.deepEqual(new Map(order.chats.map(({ id, storeId }) => [storeId, id])), new Map([[stall.id, first.chatId], [other.stall.id, elsewhere.chatId]]));
+  const { items: [sold] } = await new SellerOrdersService(prisma, emailQueue).getAll(seller.userId, {});
+  assert.equal(sold.chatId, first.chatId);
   const seen = await chats.getOne(seller, first.chatId);
   assert.deepEqual([seen.about.name, seen.about.orderId, seen.messages.length], [`Order ${orderNumber}`, orderId, 2]);
   assert.equal((await db.orderItem.findUnique({ where: { id: seen.about.orderItemId } })).storeId, stall.id);
