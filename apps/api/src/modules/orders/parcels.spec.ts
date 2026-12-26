@@ -2,7 +2,7 @@ import { OrderStatus } from "@prisma/client";
 import { courierNames, readCourier, trackingPage } from "./couriers";
 import { validateSync } from "class-validator";
 import { plainToInstance } from "class-transformer";
-import { UpdateSellerOrderFulfillmentDto } from "../seller-orders/dto/update-seller-order-fulfillment.dto";
+import { UpdateParcelDto } from "../seller-orders/dto/update-parcel.dto";
 import { moveParcel, StepDates } from "./parcel-steps";
 
 describe("the steps of a parcel", () => {
@@ -76,7 +76,7 @@ describe("following a parcel", () => {
   });
 
   it("refuses a web address as the courier or the number, because mail apps make links of them", () => {
-    const isAccepted = (input: object) => validateSync(plainToInstance(UpdateSellerOrderFulfillmentDto, { status: "SHIPPED", ...input })).length === 0;
+    const isAccepted = (input: object) => validateSync(plainToInstance(UpdateParcelDto, { itemIds: ["cthing00001"], status: "SHIPPED", ...input })).length === 0;
 
     for (const text of ["https://evil.example", "evil.example/track", "evil.example", "me@evil.example", "DHL\nwww.evil.example"]) {
       expect([text, isAccepted({ courier: text }), isAccepted({ trackingNumber: text })]).toEqual([text, false, false]);
@@ -84,6 +84,10 @@ describe("following a parcel", () => {
 
     for (const text of ["J.P. Ali & Sons (Addis)", "የኢትዮጵያ ፖስታ", "1Z 999-AA1.0", ""]) {
       expect([text, isAccepted({ courier: text }), isAccepted({ trackingNumber: text })]).toEqual([text, true, true]);
+    }
+
+    for (const itemIds of [undefined, "cthing00001", [], ["cthing00001", "cthing00001"], ["../users"], [null]]) {
+      expect([itemIds, isAccepted({ itemIds })]).toEqual([itemIds, false]);
     }
   });
 });

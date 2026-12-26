@@ -188,7 +188,7 @@ test("a seller gives back a part, and then cancels something", async ({ page }) 
   await db.orderItem.updateMany({ where: { orderId: ids.PART, productTitle: "Refund mug" }, data: { sellerFulfillmentStatus: "CANCELLED" } });
   await row("Refund mug").getByLabel("Status").selectOption("PROCESSING");
   await row("Refund mug").getByRole("button", { name: "Save" }).click();
-  await expect(main(page).getByRole("alert")).toHaveText("This was cancelled or refunded, so please don’t send it.");
+  await expect(main(page).getByRole("alert")).toHaveText("“Refund mug” was cancelled or refunded, so please don’t send it.");
   await expect(row("Refund mug").getByLabel("Status")).toHaveCount(0);
   await expectToFit(page);
   expect((await mailTo(buyer)).filter(({ orderId }) => orderId === ids.PART).map(({ amountCents, items, reason }) => [amountCents, items.length, reason]).sort()).toEqual([[1800, 1, "We ran out of them"], [250, 0, "A small crack in the glaze"]]);

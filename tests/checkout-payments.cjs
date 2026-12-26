@@ -543,7 +543,7 @@ test("a visitor pays with only an email, and the link in it opens the order", as
   // The seller and the administrators see who it is for, but not the key to the order.
   const { sellerProfile: { userId: sellerId } } = await db.store.findUniqueOrThrow({ where: { id: product.storeId }, include: { sellerProfile: true } });
   const sellerOrders = new SellerOrdersService(prisma, { enqueue: async (key, job) => emails.push({ key, ...job }) });
-  const sent = await sellerOrders.updateFulfillment(sellerId, order.items[0].id, { status: "SHIPPED", trackingNumber: "T-1" });
+  const { items: [sent] } = await sellerOrders.updateParcel(sellerId, id, { itemIds: [order.items[0].id], status: "SHIPPED", courier: "DHL", trackingNumber: "T-1" });
   const { items: [sold] } = await sellerOrders.getAll(sellerId, {});
   const managed = await new AdminOrdersService(prisma, {}).getOne(id);
   assert.deepEqual([sold.shippingAddress.line1, sold.shippingAddress.phone], [contact.line1, contact.phone]);
@@ -567,7 +567,7 @@ test("a parcel keeps the date of each step, whether the seller or an administrat
   const adminOrders = new AdminOrdersService(prisma, { create: async () => {} });
   const orders = new OrdersService(prisma);
   const parcel = async () => (await orders.getVisitorOrder(linkKey)).items[0];
-  const move = async (status, how = {}) => { await sellerOrders.updateFulfillment(sellerId, (await parcel()).id, { status, ...how }); return parcel(); };
+  const move = async (status, how = {}) => { await sellerOrders.updateParcel(sellerId, id, { itemIds: [(await parcel()).id], status, ...how }); return parcel(); };
 
   assert.deepEqual([(await parcel()).packingAt, (await parcel()).sentAt, (await parcel()).trackingPage], [null, null, null]);
   const packing = await move("PROCESSING", { courier: "DHL", trackingNumber: "TOO EARLY" });
@@ -2267,7 +2267,7 @@ const owed = async (orderId, { storeId }) =>
   (await db.balanceLine.findMany({ where: { orderId, storeId }, orderBy: { createdAt: "asc" } })).map(({ deliveryCents, feeCents, itemsCents }) => [itemsCents, deliveryCents, feeCents]);
 const refundsFor = (orderId) => db.refund.findMany({ where: { orderId }, include: { lines: true }, orderBy: { createdAt: "asc" } });
 const moveItem = async (product, item, status) =>
-  new SellerOrdersService(prisma, { enqueue: async () => {} }).updateFulfillment(await sellerOf(product), item.id, { status, trackingNumber: "T-1" });
+  new SellerOrdersService(prisma, { enqueue: async () => {} }).updateParcel(await sellerOf(product), item.orderId, { itemIds: [item.id], status, courier: "DHL", trackingNumber: "T-1" });
 /** A refund that is decided, but not sent yet. */
 const oweRefund = async (orderId, { storeId }) => (await db.refund.create({ data: { orderId, storeId, decidedBy: "BUYER", amountCents: 2000 } })).id;
 /** The bank sends back the last refund. */
