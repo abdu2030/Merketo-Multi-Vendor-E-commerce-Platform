@@ -77,6 +77,7 @@ export class SellerDashboardService {
       description: dto.description?.trim(),
       deliveryNote: trimOrClear(dto.deliveryNote),
       returnsNote: trimOrClear(dto.returnsNote),
+      awningColor: dto.awningColor,
     };
     const sellerProfileChanges = buildChanges(
       {
@@ -91,6 +92,7 @@ export class SellerDashboardService {
         description: store.description,
         deliveryNote: store.deliveryNote,
         returnsNote: store.returnsNote,
+        awningColor: store.awningColor,
       },
       storeUpdates,
     );
