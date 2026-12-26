@@ -12,7 +12,6 @@ import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { describeLeft, RefundableOrder, refundableSelect, RefundRecord } from "../refunds/what-is-left";
 import { UpdateParcelDto } from "./dto/update-parcel.dto";
-import { UpdateSellerOrderFulfillmentDto } from "./dto/update-seller-order-fulfillment.dto";
 
 type SellerOrderFilters = {
   status?: OrderStatus;
@@ -97,19 +96,6 @@ export class SellerOrdersService {
   }
 
   /** Moves everything in one parcel together, so the buyer gets one email about it. */
-  /** Moves one thing. The seller's page uses it until it knows about parcels. */
-  async updateFulfillment(userId: string, itemId: string, dto: UpdateSellerOrderFulfillmentDto) {
-    const item = await this.prisma.orderItem.findUnique({ where: { id: itemId }, select: { orderId: true } });
-
-    if (!item) {
-      throw new NotFoundException("We couldn’t find that in your orders.");
-    }
-
-    const { items: [saved] } = await this.updateParcel(userId, item.orderId, { ...dto, itemIds: [itemId] });
-
-    return saved;
-  }
-
   async updateParcel(userId: string, orderId: string, { itemIds, ...dto }: UpdateParcelDto) {
     if (!sellerManagedStatuses.has(dto.status)) {
       throw new BadRequestException("Sellers can set paid, processing, shipped or delivered. To cancel something, give the buyer their money back.");

@@ -40,7 +40,7 @@ test("a buyer asks about a product, and the stall answers in the same conversati
   assert.deepEqual([await chats.countUnread(buyer), await chats.countUnread(seller)], [0, 1]);
 
   const seen = await chats.getOne(seller, chatId);
-  assert.deepEqual(seen.about, { orderId: null, orderItemId: null, name: mug.title, photo: null, productSlug: mug.slug });
+  assert.deepEqual(seen.about, { orderId: null, name: mug.title, photo: null, productSlug: mug.slug });
   assert.deepEqual([seen.buyerName, seen.isUnread, seen.last.side, seen.messages.length, seen.hasEarlier], ["Hana B.", true, "BUYER", 1, false]);
   await chats.markRead(seller, chatId, message.id);
   assert.equal(await chats.countUnread(seller), 0);
@@ -106,7 +106,6 @@ test("each stall in an order has its own conversation, also for someone without 
   assert.equal(sold.chatId, first.chatId);
   const seen = await chats.getOne(seller, first.chatId);
   assert.deepEqual([seen.about.name, seen.about.orderId, seen.messages.length], [`Order ${orderNumber}`, orderId, 2]);
-  assert.equal((await db.orderItem.findUnique({ where: { id: seen.about.orderItemId } })).storeId, stall.id);
   await assert.rejects(chats.askAboutOrder({ id: orderId, buyerId: other.buyer.userId }, stall.id, "Hello"), { status: 404 });
   await assert.rejects(chats.askAboutOrder(theirs, (await createShop()).stall.id, "Hello"), { status: 404 });
 

@@ -23,7 +23,7 @@ export const chatSelect = {
       id: true,
       orderNumber: true,
       contactName: true,
-      items: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, productImage: true, storeId: true } }
+      items: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { productImage: true, storeId: true } }
     }
   },
   messages: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1, select: { side: true, text: true, createdAt: true } }
@@ -64,14 +64,13 @@ function aboutWhat({ order, product, productTitle, store, storeId }: ChatRecord)
   if (order) {
     const [first] = order.items.filter((item) => item.storeId === storeId);
 
-    return { orderId: order.id, orderItemId: first?.id ?? null, name: `Order ${order.orderNumber}`, photo: first?.productImage ?? null, productSlug: null };
+    return { orderId: order.id, name: `Order ${order.orderNumber}`, photo: first?.productImage ?? null, productSlug: null };
   }
 
   const isInShop = product?.status === ProductStatus.APPROVED && product.category.isActive && store.status === SellerStatus.APPROVED && store.sellerProfile.status === SellerStatus.APPROVED;
 
   return {
     orderId: null,
-    orderItemId: null,
     name: productTitle ?? "",
     photo: product?.images[0]?.url ?? null,
     // Only while its page is still there.
