@@ -1,5 +1,5 @@
 import { DiscountKind, OrderStatus } from "@prisma/client";
-import { CheckoutSnapshot, paidForEach } from "../checkout/checkout-purchase";
+import { CheckoutSnapshot, paidForEach, soldForEach } from "../checkout/checkout-purchase";
 import { soldFor } from "./sold-for";
 
 type Buying = { cents: number; kind: DiscountKind; storeId: string | null };
@@ -17,14 +17,13 @@ function buy({ basisPoints = 0, discount }: { basisPoints?: number; discount?: B
     ...(basisPoints ? { tax: { basisPoints, cents: Math.round((taxed * basisPoints) / 10_000), onDelivery: false } } : {})
   };
   const paid = paidForEach(snapshot);
+  const sold = soldForEach(snapshot);
 
   return {
-    deliveries: [{ storeId: "clay", priceCents: 600, paidCents: paid.deliveries[0] }],
-    discountCents: discount?.cents ?? 0,
-    discountStoreId: discount?.storeId ?? null,
-    taxBasisPoints: basisPoints || null,
+    deliveries: [{ storeId: "clay", priceCents: 600, paidCents: paid.deliveries[0], earnedCents: sold.deliveries[0] }],
     items: items.map(({ quantity, storeId, unitPriceCents }, index) => ({
-      id: ["mugs", "bowl", "rug"][index], storeId, totalCents: quantity * unitPriceCents, paidCents: paid.items[index] as number | null, sellerFulfillmentStatus: OrderStatus.PAID as OrderStatus
+      id: ["mugs", "bowl", "rug"][index], storeId, totalCents: quantity * unitPriceCents, paidCents: paid.items[index] as number | null,
+      soldCents: sold.items[index] as number | null, feeCents: 0, sellerFulfillmentStatus: OrderStatus.PAID as OrderStatus
     })),
     refunds: [] as { storeId: string; amountCents: number; lines: { orderItemId: string | null; amountCents: number }[] }[]
   };
@@ -78,7 +77,7 @@ describe("what a stall sold in an order", () => {
 
   it("reads an order from before we kept what was paid", () => {
     const order = buy();
-    order.items.forEach((item) => (item.paidCents = null));
+    order.items.forEach((item) => Object.assign(item, { paidCents: null, soldCents: null }));
 
     expect(soldFor(order, "clay")).toBe(7599);
   });

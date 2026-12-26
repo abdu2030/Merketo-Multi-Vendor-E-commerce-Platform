@@ -2,9 +2,9 @@ import { ForbiddenException, Injectable } from "@nestjs/common";
 import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
 import { isTimeZone } from "class-validator";
 import { toDay } from "../delivery/delivery";
+import { keepableSelect } from "../payouts/balance";
 import { PrismaService } from "../prisma/prisma.service";
 import { buildPublicVisibilityWhere } from "../products/products.service";
-import { refundableSelect } from "../refunds/what-is-left";
 import { reviewsOf } from "../stalls/stalls.service";
 import { soldFor } from "./sold-for";
 
@@ -80,7 +80,7 @@ export class SellerTodayService {
     const orders = await this.prisma.order.findMany({
       // A little too much, because the first day began at another moment in every time zone.
       where: { items: { some: { storeId } }, placedAt: { gte: new Date(now.getTime() - (DAYS_OF_SALES + 1) * DAY_MS) } },
-      select: { ...refundableSelect, placedAt: true, discountCents: true, discountStoreId: true, taxBasisPoints: true }
+      select: { ...keepableSelect, payment: { select: { currency: true } }, placedAt: true }
     });
     let count = 0;
 

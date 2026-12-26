@@ -97,7 +97,7 @@ test("sales leave out delivery, tax, what went back and what other stalls sold",
   const [stall, other] = [await createStall(), await createStall()];
   // Two things of $50 with 10% off and 15% tax. Half of the first one went back.
   const { id: orderId, items } = await order(stall, {
-    things: [{ totalCents: 5000, paidCents: 5175 }, { totalCents: 5000, paidCents: 5175 }, { ...other, totalCents: 9900, paidCents: 11385 }],
+    things: [{ totalCents: 5000, paidCents: 5175, soldCents: 4500 }, { totalCents: 5000, paidCents: 5175, soldCents: 4500 }, { ...other, totalCents: 9900, paidCents: 11385, soldCents: 9900 }],
     discountCents: 1000, discountCode: "TEN", discountStoreId: stall.storeId, taxBasisPoints: 1500, deliveryCents: 700
   });
   await db.refund.create({ data: { orderId, storeId: stall.storeId, decidedBy: "SELLER", amountCents: 2588, lines: { create: { orderItemId: items[0].id, amountCents: 2588 } } } });
