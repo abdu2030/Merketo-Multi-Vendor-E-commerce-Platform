@@ -145,7 +145,7 @@ test("every page a seller can open follows the design, and a new price keeps a p
   await page.getByRole("link", { name: /^Edit Speckled Cobalt Tumbler/ }).click();
   await page.getByLabel("Price in US dollars").fill("31.50");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("It’s still on sale")).toBeVisible();
+  await expect(page.getByText("It’s still in the shop")).toBeVisible();
   expect(await db.product.findUniqueOrThrow({ where: { id: productId }, select: { priceCents: true, status: true } }))
     .toEqual({ priceCents: 3150, status: "APPROVED" });
 });
@@ -169,6 +169,6 @@ test("every page an administrator can open follows the design, and approving a p
   await page.goto("/dashboard/admin/products");
   await page.getByRole("button", { name: "Approve " + waitingProduct }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByText(waitingProduct + " is on sale.")).toBeVisible();
+  await expect(page.getByText(waitingProduct + " is in the shop.")).toBeVisible();
   expect((await request.get(api + "/products/vase-" + run)).status()).toBe(200);
 });

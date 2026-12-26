@@ -206,7 +206,7 @@ export function GiveBackDialog({
           <label className="flex cursor-pointer gap-3">
             <input checked={restock} className="tick mt-[3px]" onChange={() => setRestock((before) => !before)} type="checkbox" />
             <span>
-              <span className="block font-medium">Put it back on sale</span>
+              <span className="block font-medium">Put it back in the shop</span>
               <span className="block text-sm text-muted">Only when it’s back, and as good as new.</span>
             </span>
           </label>
@@ -245,7 +245,7 @@ export function GiveBackDialog({
 
     if (canRestock) return "It’s marked as refunded.";
 
-    return wasSent(row.status) ? "It’s marked as refunded, and stays with the buyer." : "It’s cancelled and goes back on sale, so don’t send it.";
+    return wasSent(row.status) ? "It’s marked as refunded, and stays with the buyer." : "It’s cancelled and goes back in the shop, so don’t send it.";
   }
 }
 

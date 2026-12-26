@@ -51,10 +51,10 @@ While they look at it, the stall can still give what is missing. An administrato
 The stall gives the money back in the same way as always ([refunds.md](refunds.md)), and says which return it is for (`endsReturn`). The refund, the return and the stock change together, or not at all.
 
 - Before the buyer sends it, a stall can give the money back and let them keep it.
-- What came back goes on sale again only when the stall says so (`restock`), and never while the buyer still has it.
+- What came back goes in the shop again only when the stall says so (`restock`), and never while the buyer still has it.
 - When a stall gives everything back without naming the return, the return ends too. A return where the buyer is still owed the delivery stays open.
 - What is missing is worked out for each thing and for the delivery. Money for one thing never makes up for another.
-- What a buyer returns can't go back to "Being packed" or an earlier step. A refund would then cancel it and put it on sale a second time.
+- What a buyer returns can't go back to "Being packed" or an earlier step. A refund would then cancel it and put it in the shop a second time.
 - The amount is the stall's choice, because something can come back used or broken.
 
 ## Photos

@@ -72,7 +72,7 @@ export function ProductReview() {
     });
     setProducts((current) => current?.filter(({ id }) => id !== product.id) ?? null);
     setDeciding(null);
-    setDone(decision === "approve" ? `${product.title} is on sale.` : `${product.title} wasn’t accepted.`);
+    setDone(decision === "approve" ? `${product.title} is in the shop.` : `${product.title} wasn’t accepted.`);
     void refresh();
   }
 

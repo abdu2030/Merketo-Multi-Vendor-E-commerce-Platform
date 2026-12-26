@@ -149,7 +149,7 @@ export function SellerToday() {
               ))}
             </Rows>
           ) : (
-            <p className="mt-3 text-muted">{runningLow.onSale ? "Everything on sale has enough stock." : "Nothing is on sale yet."}</p>
+            <p className="mt-3 text-muted">{runningLow.onSale ? "Everything in the shop has enough stock." : "Nothing is in the shop yet."}</p>
           )}
         </section>
       </div>

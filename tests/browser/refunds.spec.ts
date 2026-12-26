@@ -139,7 +139,7 @@ test("a seller gives back a part, and then cancels something", async ({ page }) 
   const amount = dialog.getByLabel("Dollars back for Refund mug");
   await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(1);
   await expect(amount).toHaveValue("18.00");
-  await expect(amount).toHaveAccessibleDescription("It’s cancelled and goes back on sale, so don’t send it.");
+  await expect(amount).toHaveAccessibleDescription("It’s cancelled and goes back in the shop, so don’t send it.");
   await amount.fill("18.01");
   await dialog.getByRole("button", { name: /^Give back/ }).click();
   await expect(amount).toBeFocused();

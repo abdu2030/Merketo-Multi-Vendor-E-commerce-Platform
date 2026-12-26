@@ -75,7 +75,7 @@ test("a seller lists a shoe in colours and sizes, and changes one of them later"
   await db.productVariant.update({ where: { id: shoe.variants[0].id }, data: { stockQuantity: 2 } });
   await page.getByLabel("How many Red, 43").fill("1");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("It’s still on sale")).toBeVisible();
+  await expect(page.getByText("It’s still in the shop")).toBeVisible();
   const saved = await findShoe();
   expect(saved.variants.map(({ id, stockQuantity }) => [id, stockQuantity])).toEqual(shoe.variants.map(({ id }, index) => [id, [2, 0, 0, 1][index]]));
   expect(saved.stockQuantity).toBe(3);
