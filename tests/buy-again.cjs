@@ -72,6 +72,8 @@ test("what can't be bought stays out, with the reason", async () => {
   const [shoe, plate] = [await createShoe(), await createProduct({ title: "Plate" })];
   const [archived, few, soldOut] = [await createProduct({ status: "ARCHIVED" }), await createProduct({ stockQuantity: 2 }), await createProduct({ stockQuantity: 0 })];
   const closedStall = await createProduct({ storeId: await createStall("SUSPENDED") });
+  const pausedStall = await createProduct({ storeId: await createStall() });
+  await db.store.update({ where: { id: pausedStall.storeId }, data: { pausedAt: new Date() } });
   const hidden = await createProduct({ categoryId: (await db.category.create({ data: { name: "Hidden", slug: randomUUID(), isActive: false } })).id });
   const buyer = await createBuyer();
   const bought = [
@@ -79,6 +81,7 @@ test("what can't be bought stays out, with the reason", async () => {
     { ...few, quantity: 5 },
     { ...soldOut, quantity: 1 },
     { ...closedStall, quantity: 1 },
+    { ...pausedStall, quantity: 1 },
     { ...hidden, quantity: 1 },
     // The seller took this colour away, so another one mustn't take its place.
     { ...shoe, variantId: null, optionLabel: "Colour: Green", quantity: 1 },
@@ -94,7 +97,7 @@ test("what can't be bought stays out, with the reason", async () => {
   assert.deepEqual(answer.items.map(({ product, quantity }) => [product.id, quantity]), [[few.id, 2]]);
   const reasons = new Map(answer.missing.map(({ available, itemId, reason }) => [itemId, [reason, available]]));
   assert.deepEqual(items.map((item) => reasons.get(item.id)), [
-    ["GONE", 0], ["FEWER", 2], ["SOLD_OUT", 0], ["GONE", 0], ["GONE", 0], ["GONE", 0], ["CHOICE", 0], ["GONE", 0]
+    ["GONE", 0], ["FEWER", 2], ["SOLD_OUT", 0], ["GONE", 0], ["PAUSED", 0], ["GONE", 0], ["GONE", 0], ["CHOICE", 0], ["GONE", 0]
   ]);
 });
 

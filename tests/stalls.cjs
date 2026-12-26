@@ -184,6 +184,24 @@ test("a stall on a break stays on its own page, and leaves everywhere that shopp
   assert.deepEqual({ ...(await look()), homeStalls: 0 }, { ...open, homeStalls: 0 });
 });
 
+test("nothing from a stall on a break goes into the cart, and what was there waits", async () => {
+  const stall = await createStall();
+  const mug = await createProduct(stall);
+  const buyer = await createUser();
+  const add = () => cart.addItem({ userId: buyer.id }, { productId: mug.id, quantity: 1 });
+  await add();
+  await pauses.pause(stall.userId, {});
+
+  await assert.rejects(add(), { status: 409, message: `${stall.name} is taking a break, so you can’t buy this right now.` });
+  const { items: [line], totals } = await cart.getCart({ userId: buyer.id });
+  await assert.rejects(cart.updateItem({ userId: buyer.id }, line.id, { quantity: 2 }), { status: 409 });
+  assert.equal((await cart.updateItem({ userId: buyer.id }, line.id, { quantity: 1 })).items[0].quantity, 1);
+  assert.deepEqual([line.quantity, line.product.store.pause, line.validation.issues.map(({ code }) => code), totals.invalidItemCount], [1, { reopensOn: null }, ["STALL_PAUSED"], 1]);
+
+  await pauses.open(stall.userId);
+  assert.equal((await add()).totals.invalidItemCount, 0);
+});
+
 test("the email that something is back in stock waits until the stall opens", async () => {
   const stall = await createStall();
   const mug = await createProduct(stall, { stockQuantity: 0 });

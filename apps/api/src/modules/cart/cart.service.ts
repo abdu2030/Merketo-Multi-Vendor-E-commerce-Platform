@@ -8,6 +8,7 @@ import type { Theirs } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
 import { StallName, stallNameSelect } from "../stalls/stall-name";
+import { findPause, pauseSelect } from "../stalls/stall-pause";
 import { findTaxRate, workOutTax } from "../tax/tax";
 import { CartCacheService } from "./cart-cache.service";
 import { CartOwner, createCartKey, hashCartKey } from "./cart-owner";
@@ -193,6 +194,11 @@ export class CartService {
     }
 
     assertCartItemStillPurchasable(product);
+
+    if (dto.quantity > item.quantity) {
+      assertNotPaused(product.store);
+    }
+
     assertStockAvailable(product.stockQuantity, dto.quantity);
 
     await this.prisma.cartItem.update({
@@ -391,6 +397,8 @@ export class CartService {
       throw new NotFoundException("Product was not found or is not available for purchase.");
     }
 
+    assertNotPaused(found.store);
+
     const [variant = null] = found.variants;
 
     if (variantId && !variant) {
@@ -418,6 +426,7 @@ export class CartService {
       },
       select: {
         id: true,
+        quantity: true,
         variant: { select: chosenVariantSelect },
         product: {
           select: {
@@ -431,6 +440,8 @@ export class CartService {
             },
             store: {
               select: {
+                name: true,
+                ...pauseSelect,
                 status: true,
                 sellerProfile: {
                   select: { status: true }
@@ -484,7 +495,7 @@ const forSale = {
   store: { status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } }
 } satisfies Prisma.ProductWhereInput;
 
-const buyableSelect = { id: true, priceCents: true, stockQuantity: true, optionNames: true } as const;
+const buyableSelect = { id: true, priceCents: true, stockQuantity: true, optionNames: true, store: { select: { name: true, ...pauseSelect } } } as const;
 
 const orderedItemSelect = { id: true, productId: true, variantId: true, optionLabel: true, quantity: true } as const;
 
@@ -523,6 +534,7 @@ const cartSelect = {
             select: {
               id: true,
               ...stallNameSelect,
+              ...pauseSelect,
               status: true,
               sellerProfile: {
                 select: {
@@ -574,6 +586,8 @@ type SelectedCart = {
       category: { id: string; name: string; slug: string; isActive: boolean };
       store: StallName & {
         id: string;
+        pausedAt: Date | null;
+        reopensOn: Date | null;
         status: SellerStatus;
         sellerProfile: { status: SellerStatus };
       };
@@ -589,8 +603,8 @@ type FormattedCart = ReturnType<typeof formatCart>;
 type OrderedItem = Prisma.OrderItemGetPayload<{ select: typeof orderedItemSelect }>;
 type Buyable = Prisma.ProductGetPayload<{ select: typeof buyableSelect }> & { variants: Prisma.ProductVariantGetPayload<{ select: typeof chosenVariantSelect }>[] };
 
-/** Why something from an order isn't in the cart again, or not as many of it. CHOICE means that it has options now. */
-type Missing = { itemId: string; reason: "GONE" | "CHOICE" | "SOLD_OUT" | "FEWER"; available: number };
+/** Why something from an order isn't in the cart again, or not as many of it. CHOICE means that it has options now, and PAUSED that its stall is on a break. */
+type Missing = { itemId: string; reason: "GONE" | "PAUSED" | "CHOICE" | "SOLD_OUT" | "FEWER"; available: number };
 
 /** What can go into the cart again. The same thing twice in an old order becomes one line. */
 function pickWhatIsLeft(items: OrderedItem[], products: Map<string, Buyable>, held: HeldQuantities) {
@@ -604,6 +618,11 @@ function pickWhatIsLeft(items: OrderedItem[], products: Map<string, Buyable>, he
     // The seller took away the option they had, so no other one takes its place.
     if (!product || (optionLabel && !variant)) {
       missing.push({ itemId, reason: "GONE", available: 0 });
+      continue;
+    }
+
+    if (findPause(product.store)) {
+      missing.push({ itemId, reason: "PAUSED", available: 0 });
       continue;
     }
 
@@ -704,7 +723,8 @@ function formatCart(cart: SelectedCart) {
           id: item.product.store.id,
           name: item.product.store.name,
           slug: item.product.store.slug,
-          awningColor: item.product.store.awningColor
+          awningColor: item.product.store.awningColor,
+          pause: findPause(item.product.store)
         },
         image: item.product.images[0] ?? null
       },
@@ -780,6 +800,13 @@ function getCartItemValidation(item: SelectedCart["items"][number]) {
     });
   }
 
+  if (findPause(item.product.store)) {
+    issues.push({
+      code: "STALL_PAUSED",
+      message: "This stall is taking a break."
+    });
+  }
+
   if (item.needsChoice) {
     issues.push({
       code: "OPTION_UNAVAILABLE",
@@ -810,6 +837,12 @@ function withHeldStock<Line extends { variantId: string | null; product: { id: s
   const { product, variantId } = line;
 
   return { ...line, product: { ...product, stockQuantity: product.stockQuantity + (held.get(variantId ?? product.id) ?? 0) } };
+}
+
+function assertNotPaused(store: Buyable["store"]) {
+  if (findPause(store)) {
+    throw new ConflictException(`${store.name} is taking a break, so you can’t buy this right now.`);
+  }
 }
 
 function assertStockAvailable(stockQuantity: number, requestedQuantity: number) {
