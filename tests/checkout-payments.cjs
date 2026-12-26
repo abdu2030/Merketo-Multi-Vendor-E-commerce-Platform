@@ -875,7 +875,12 @@ test("nobody pays another total, or gets another date, than their page shows", a
   const { stalls: [{ arrivesTo }] } = await cart.getDelivery({ userId: buyer.id }, "US");
   const pay = (totalCents, ...arrivals) => checkout.createCheckoutSession(buyer.id, { addressId: buyer.addressId, expected: { totalCents, arrivals } });
 
+  const forgotten = [];
+  noCache.invalidate = async (userId) => forgotten.push(userId);
   await assert.rejects(pay(2000, arrivesTo), { status: 409, message: /has just changed/ });
+  // Or their page would show the old total again, for as long as the cart is remembered.
+  assert.deepEqual(forgotten, [buyer.id]);
+  noCache.invalidate = async () => {};
   await assert.rejects(pay(2600, "2020-01-01"), { status: 409 });
   await assert.rejects(pay(2600), { status: 409 });
   assert.equal(stripe.sessions.size, 0);
