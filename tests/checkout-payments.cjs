@@ -1205,13 +1205,16 @@ test("cancelling at one stall leaves the other alone, and together it is what wa
   const offers = (await orders.getBuyerOrder(buyer.id, id)).cancellable;
   assert.equal(offers.reduce((total, { amountCents }) => total + amountCents, 0), totalCents);
   const [first, second] = [pot, vase].map(({ storeId }) => offers.find((offer) => offer.storeId === storeId));
+  // The marketplace gave the discount, so both stalls are owed their full price less the fee.
+  assert.deepEqual([await owed(id, pot), await owed(id, vase)], [[[3333, 600, 333]], [[5997, 0, 600]]]);
 
   await refunds.cancel({ id, buyerId: buyer.id }, first);
   const half = await orders.getBuyerOrder(buyer.id, id);
   assert.deepEqual([half.status, half.payment.status, orderItem(half, vase).sellerFulfillmentStatus], ["PAID", "PAID", "PAID"]);
   assert.deepEqual([await stockOf(pot), await stockOf(vase)], [5, 2]);
-  // The other stall reads nothing about it.
+  // The other stall reads nothing about it, and is still owed the same.
   assert.deepEqual((await sellerOrderOf(vase)).refunds, []);
+  assert.deepEqual([await owed(id, pot), await owed(id, vase)], [[[3333, 600, 333], [-3333, -600, -333]], [[5997, 0, 600]]]);
 
   await refunds.cancel({ id, buyerId: buyer.id }, second);
   assert.equal((await paymentOf(session)).status, "REFUNDED");
@@ -1309,6 +1312,7 @@ test("a seller gives back a part and then the rest, and never more than was paid
   const presses = await Promise.allSettled([part(500), part(500), part(500)]);
   assert.deepEqual(presses.map(({ status }) => status).sort(), ["fulfilled", "rejected", "rejected"]);
   assert.deepEqual(stripe.sent.map(({ amount }) => amount), [500]);
+  assert.deepEqual(await owed(order.id, product), [[2000, 600, 200], [-500, 0, -50]]);
   assert.equal(orderItem((await ordersOf(buyer))[0], product).sellerFulfillmentStatus, "PAID");
 
   // It was sent by now, so it stays with the buyer and doesn't go back on sale.
@@ -1319,6 +1323,9 @@ test("a seller gives back a part and then the rest, and never more than was paid
   await rest("SHIPPED");
   const [after] = await ordersOf(buyer);
   assert.deepEqual([orderItem(after, product).sellerFulfillmentStatus, after.status, await stockOf(product)], ["REFUNDED", "PAID", 4]);
+  // Nothing is left, and we don't keep the fee either.
+  assert.deepEqual((await owed(order.id, product)).slice(2), [[-1500, -600, -150]]);
+  assert.deepEqual(await owed(order.id, other), [[9000, 0, 900]]);
   await assert.rejects(giveBack(product, order.id, { items: [{ itemId, amountCents: 1, status: "REFUNDED" }], leftCents: 0 }), { status: 409 });
 });
 
@@ -1522,8 +1529,11 @@ test("something that cost nothing can be cancelled, and older orders go by their
   assert.equal((await ordersOf(sentTo))[0].items[0].sellerFulfillmentStatus, "DELIVERED");
 
   // From before we kept what was paid for each thing.
-  await db.orderItem.updateMany({ where: { orderId: order.id }, data: { paidCents: null } });
+  await db.orderItem.updateMany({ where: { orderId: order.id }, data: { paidCents: null, soldCents: null, feeCents: null } });
+  await db.balanceLine.deleteMany({ where: { orderId: order.id } });
   await refunds.cancel(theirs, { storeId: other.storeId, amountCents: 2000 });
+  // Their seller was never owed anything here, so a refund doesn't make them owe us.
+  assert.deepEqual(await owed(order.id, other), []);
   assert.deepEqual([stripe.sent.map(({ amount }) => amount), (await ordersOf(buyer))[0].status], [[2000], "CANCELLED"]);
 });
 
@@ -2194,6 +2204,9 @@ async function arrive(product, reason = "CHANGED_MIND") {
   return { buyer, id, itemId: item.id, theirs: { id, buyerId: buyer.id }, wish: { storeId: product.storeId, items: [{ itemId: item.id, quantity: 1 }], reason, photoIds: [], amountCents: totalCents } };
 }
 const orderItem = (order, product) => order.items.find(({ productId }) => productId === product.id);
+/** What was written down about the money that this product's stall is owed for an order: things, delivery and fee. */
+const owed = async (orderId, { storeId }) =>
+  (await db.balanceLine.findMany({ where: { orderId, storeId }, orderBy: { createdAt: "asc" } })).map(({ deliveryCents, feeCents, itemsCents }) => [itemsCents, deliveryCents, feeCents]);
 const refundsFor = (orderId) => db.refund.findMany({ where: { orderId }, include: { lines: true }, orderBy: { createdAt: "asc" } });
 const moveItem = async (product, item, status) =>
   new SellerOrdersService(prisma, { enqueue: async () => {} }).updateFulfillment(await sellerOf(product), item.id, { status, trackingNumber: "T-1" });

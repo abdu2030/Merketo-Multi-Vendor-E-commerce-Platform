@@ -26,6 +26,7 @@ import { findCountry } from "../delivery/places";
 import { AgreedDiscount, findDiscount, holdUse } from "../discounts/discount";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
+import { keepBalance } from "../payouts/balance";
 import { feeOn } from "../payouts/fee";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, nameWithOption, withChosenVariant } from "../products/product-options";
@@ -853,6 +854,7 @@ export class CheckoutService {
     });
 
     await tx.payment.update({ where: { id: payment.id }, data: { orderId: order.id } });
+    await keepBalance(tx, order.id);
     await removePurchasedFromCart(tx, payment.cartId ?? purchase.cartId, items);
 
     return {

@@ -5,6 +5,7 @@ import { EmailQueueService } from "../jobs/email-queue.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
 import { closedStatus, isClosed, lockOrder, statusOfOrder } from "../orders/order-status";
 import { hasLeftStall } from "../orders/parcel-steps";
+import { keepBalance } from "../payouts/balance";
 import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { returnStock } from "../products/product-stock";
@@ -156,6 +157,7 @@ export class RefundsService {
 
       const left = { before: leftWithStall(order, storeId), after: leftWithStall({ ...order, refunds: [...order.refunds, { storeId, amountCents, lines }] }, storeId) };
 
+      await keepBalance(tx, orderId);
       await endReturns(tx, { actorUserId, by, ended: endsReturn, left, orderId, refundId: refund?.id ?? null, storeId });
       await tx.order.update({ where: { id: orderId }, data: { status: statusOfOrder(after.map(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus)) } });
 
