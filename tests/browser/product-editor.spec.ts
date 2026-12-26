@@ -54,6 +54,10 @@ async function holdFirst(page: Page, method: string, path: string) {
   return { asked: isAsked.promise, letGo: isLetGo.resolve };
 }
 
+async function expectToFit(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+}
+
 test("a draft starts with a name, saves itself, and goes for review when nothing is missing", async ({ page }) => {
   const title = "Tumbler " + randomUUID().slice(0, 8);
   await signIn(page, "");
@@ -92,6 +96,35 @@ test("a draft starts with a name, saves itself, and goes for review when nothing
   await expect(page.getByText("Sent for review. It goes on sale once we’ve checked it.")).toBeVisible();
   const { images, priceCents, status, stockQuantity } = await read(id);
   expect([images.length, priceCents, status, stockQuantity]).toEqual([1, 1950, "PENDING_REVIEW", 4]);
+});
+
+test("photos are dragged into order, or moved with the keyboard", async ({ page }) => {
+  const { id, images: [one, two, three] } = await addProduct({ photos: 3, status: "DRAFT" });
+  await signIn(page, "/" + id);
+  const tile = (index: number) => page.getByRole("img", { name: `Photo ${index}`, exact: true });
+  const [from, to] = [await tile(1).boundingBox(), await tile(3).boundingBox()];
+
+  await page.mouse.move(from!.x + 20, from!.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(to!.x + 30, to!.y + 30, { steps: 8 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect(await photoIds(id)).toEqual([one.id, two.id, three.id]);
+  await page.mouse.move(from!.x + 20, from!.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(to!.x + 30, to!.y + 30, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByText("Moved to place 3 of 3.")).toBeAttached();
+  await expect.poll(() => photoIds(id)).toEqual([two.id, three.id, one.id]);
+
+  await page.getByRole("button", { name: "Move photo 3 earlier" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Move photo 2 earlier" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Moved to place 1 of 3. It’s the main photo now.")).toBeAttached();
+  await expect(page.getByRole("button", { name: "Move photo 1 later" })).toBeFocused();
+  await expect.poll(() => photoIds(id)).toEqual([one.id, two.id, three.id]);
+  await page.getByRole("button", { name: "Remove photo 2" }).click();
+  await expect.poll(() => photoIds(id)).toEqual([one.id, three.id]);
 });
 
 test("removing one of 12 photos makes room again, also for someone who uses the keyboard", async ({ page }) => {
@@ -153,6 +186,30 @@ test("a draft that went on sale since this page was opened doesn't save itself a
   expect([status, now]).toEqual(["APPROVED", title]);
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Saved. We check what’s new first, so it’s off sale until then.")).toBeVisible();
+});
+
+test("a finger drags a photo sideways, and still scrolls the page", async ({ browser }) => {
+  const { id, images: [one, two] } = await addProduct({ photos: 2, status: "DRAFT" });
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 700 } });
+  const page = await context.newPage();
+  await signIn(page, "/" + id);
+  const finger = await context.newCDPSession(page);
+  const swipe = async (x: number, y: number, dx: number, dy: number) => {
+    await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 10; step += 1) await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * step) / 10, y: y + (dy * step) / 10 }] });
+    await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const place = async (index: number) => (await page.getByRole("img", { name: `Photo ${index}`, exact: true }).boundingBox())!;
+
+  const first = await place(1);
+  await swipe(first.x + 50, first.y + 80, 0, -70);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(20);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const [from, to] = [await place(1), await place(2)];
+  await swipe(from.x + 50, from.y + 50, to.x - from.x, 4);
+  await expect.poll(() => photoIds(id)).toEqual([two.id, one.id]);
+  await expectToFit(page);
+  await context.close();
 });
 
 test("a photo that couldn't be sent can be tried again, and nothing goes for review without it", async ({ page }) => {
