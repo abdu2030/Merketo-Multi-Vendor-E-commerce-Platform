@@ -188,7 +188,7 @@ function stallRows(sellers: AdminDashboardStats["sellers"]): Row[] {
     { label: "Open", value: sellers.approved },
     { label: "In review", value: sellers.pending },
     { label: "Not accepted", value: sellers.rejected },
-    { label: "Paused", value: sellers.suspended }
+    { label: "Suspended", value: sellers.suspended }
   ];
 }
 

@@ -21,7 +21,7 @@ const outcomes: Record<Status, { label: string; text: string; title: string }> =
   },
   APPROVED: { label: "Approved", title: "Your stall is open", text: "Add your first products, and we’ll check them before they go on sale." },
   REJECTED: { label: "Not accepted", title: "We couldn’t accept your application", text: "Here’s why, so you know what to change." },
-  SUSPENDED: { label: "Paused", title: "Your stall is paused", text: "Shoppers can’t see your products right now." }
+  SUSPENDED: { label: "Suspended", title: "Your stall is suspended", text: "Shoppers can’t see your products right now." }
 };
 
 export function SellerApplicationStatus() {
