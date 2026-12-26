@@ -7,7 +7,7 @@ import { Card, SendBack, Star, Truck } from "@/components/ui/icons";
 import Link from "@/components/ui/link";
 import { RETURN_DAYS, WHO_PAYS_TO_RETURN } from "@/lib/brand";
 import { plural } from "@/lib/format";
-import type { NamedStall } from "@/lib/named-stall";
+import { describePause, type NamedStall, type StallPause } from "@/lib/named-stall";
 import type { PublicProductDetail } from "@/lib/public-products";
 
 type SheetProduct = Pick<
@@ -16,7 +16,7 @@ type SheetProduct = Pick<
 >;
 
 /** What only a product in the shop has. A seller's preview goes without. */
-type Live = Pick<PublicProductDetail, "averageRating" | "delivery" | "reviewCount"> & { country: string };
+type Live = Pick<PublicProductDetail, "averageRating" | "delivery" | "reviewCount"> & { country: string; pause: StallPause | null };
 
 /** A product the way shoppers see it. The seller's preview uses the same one, so that the two can't grow apart. */
 export function ProductSheet({ live, product, store }: { live?: Live; product: SheetProduct; store: NamedStall }) {
@@ -58,10 +58,10 @@ export function ProductSheet({ live, product, store }: { live?: Live; product: S
         <p className="mt-4 whitespace-pre-line break-words text-lg">{description}</p>
 
         <OptionPicker />
-        <ProductPurchaseActions isPreview={!live} />
+        <ProductPurchaseActions isPreview={!live} whyClosed={live?.pause ? describePause(store.name, live.pause) : undefined} />
 
         <div className="mt-5 grid gap-3 bg-linen px-5 py-[18px]">
-          {live ? (
+          {live?.pause ? null : live ? (
             <DeliveryFacts country={live.country} currency={currency} delivery={live.delivery} stall={store.name} />
           ) : (
             <div className="flex gap-3">

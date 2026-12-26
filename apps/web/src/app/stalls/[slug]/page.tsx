@@ -11,11 +11,12 @@ import { ShopFrame } from "@/components/shop/shop-frame";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Search } from "@/components/ui/icons";
 import { Photo } from "@/components/ui/photo";
-import { Empty } from "@/components/ui/states";
+import { Empty, Notice } from "@/components/ui/states";
 import { RETURN_DAYS, WHO_PAYS_TO_RETURN } from "@/lib/brand";
 import { getCategories } from "@/lib/categories";
 import { getDeliverTo } from "@/lib/deliver-to-server";
 import { formatDate, formatDays, formatMoney, plural } from "@/lib/format";
+import { describePause } from "@/lib/named-stall";
 import { placeName } from "@/lib/places";
 import { getPublicProducts } from "@/lib/public-products";
 import { getStallReviews } from "@/lib/reviews";
@@ -128,7 +129,7 @@ export default async function StallPage({ params, searchParams }: Props) {
               totalPages={products.meta.totalPages}
             />
           ) : null}
-          {products && products.meta.totalPages > 1 ? (
+          {products && products.meta.totalPages > 1 && !stall.pause ? (
             <Link className="link mt-6 inline-block" href={`/products?stall=${slug}`}>
               Filter these by price, colour or size
             </Link>
@@ -152,11 +153,16 @@ export default async function StallPage({ params, searchParams }: Props) {
   );
 }
 
-function StallHeader({ stall: { averageRating, description, dispatchDays, id, name, photoUrl, reviewCount } }: { stall: StallDetail }) {
+function StallHeader({ stall: { averageRating, description, dispatchDays, id, name, pause, photoUrl, reviewCount } }: { stall: StallDetail }) {
   return (
     <header className={`grid gap-8 pt-7 lg:gap-14 lg:pt-5 ${photoUrl ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,640px)]" : ""}`}>
       <div className="lg:pt-8">
         <h1 className="break-words text-5xl lg:text-7xl">{name}</h1>
+        {pause ? (
+          <Notice className="mt-5 max-w-xl" tone="note">
+            {describePause(name, pause)} You can look around, but you can’t buy anything until it’s back.
+          </Notice>
+        ) : null}
         <p className="mt-4 max-w-xl whitespace-pre-line break-words text-lg">{description}</p>
         <FollowButton key={id} stallId={id} />
         <dl className="mt-8 flex flex-wrap gap-x-12 gap-y-5">
@@ -193,7 +199,7 @@ function Tab({ children, href, isCurrent }: { children: string; href: string; is
   );
 }
 
-function About({ country, stall: { delivery, deliveryNote, description, name, openedAt, returnsNote, story } }: { country: string; stall: StallDetail }) {
+function About({ country, stall: { delivery, deliveryNote, description, name, openedAt, pause, returnsNote, story } }: { country: string; stall: StallDetail }) {
   return (
     <section className="mt-14 grid gap-6 border-t border-line pt-10 lg:mt-[72px] lg:grid-cols-[300px_1fr] lg:gap-14" id="about">
       <div>
@@ -206,7 +212,7 @@ function About({ country, stall: { delivery, deliveryNote, description, name, op
           <div>
             <h3 className="text-xl">Delivery</h3>
             <p className="mt-2 whitespace-pre-line break-words">
-              {[describeDelivery(delivery, country), deliveryNote].filter(Boolean).join(" ")}
+              {[describeDelivery(delivery, country, !pause), deliveryNote].filter(Boolean).join(" ")}
             </p>
             <p className="mt-1 text-sm">
               Deliver to <DeliverTo className="py-1.5" country={country} />
@@ -225,7 +231,7 @@ function About({ country, stall: { delivery, deliveryNote, description, name, op
   );
 }
 
-function describeDelivery({ arrivesFrom, arrivesTo, delivers, freeFromCents, priceCents }: StallDetail["delivery"], country: string) {
+function describeDelivery({ arrivesFrom, arrivesTo, delivers, freeFromCents, priceCents }: StallDetail["delivery"], country: string, isOpen: boolean) {
   if (!delivers) {
     return `This stall doesn’t deliver to ${placeName(country)}.`;
   }
@@ -237,7 +243,7 @@ function describeDelivery({ arrivesFrom, arrivesTo, delivers, freeFromCents, pri
   const price = priceCents ? `Delivery to ${placeName(country)} costs ${formatMoney(priceCents, "USD")}` : `Delivery to ${placeName(country)} is free`;
   const free = priceCents && freeFromCents ? `, and nothing when you spend ${formatMoney(freeFromCents, "USD")}` : "";
 
-  return `${price}${free}. Order today and it arrives ${formatDays(arrivesFrom, arrivesTo)}.`;
+  return `${price}${free}.${isOpen ? ` Order today and it arrives ${formatDays(arrivesFrom, arrivesTo)}.` : ""}`;
 }
 
 function read(value: string | string[] | undefined) {

@@ -106,7 +106,7 @@ function SavedList({ ids }: { ids: string[] }) {
           {products.map((product) => (
             <div key={product.id}>
               <ProductCard product={product} />
-              {product.stockQuantity > 0 ? null : <StockAlert name={product.title} productId={product.id} />}
+              {product.stockQuantity > 0 || product.store.pause ? null : <StockAlert name={product.title} productId={product.id} />}
             </div>
           ))}
         </div>

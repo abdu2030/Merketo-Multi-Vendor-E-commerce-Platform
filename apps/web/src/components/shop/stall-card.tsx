@@ -1,21 +1,26 @@
 import Link from "@/components/ui/link";
+import { PhotoLabel } from "@/components/shop/photo-label";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
+import { formatDay } from "@/lib/format";
 import type { HomeStall } from "@/lib/home-page";
 
 /** A stall with its own photo, or its newest product's, above a few things it sells. */
 export function StallCard({ heading: Heading = "h3", stall }: { heading?: "h2" | "h3"; stall: HomeStall }) {
-  const { description, name, photoUrl, products, slug } = stall;
+  const { description, name, pause, photoUrl, products, slug } = stall;
   const [first] = products;
   const more = products.slice(photoUrl ? 0 : 1).slice(0, 2);
 
   return (
     <section>
-      <Photo
-        alt={photoUrl ? `A photo from ${name}` : (first?.image?.altText ?? first?.title ?? "")}
-        className="aspect-[4/3]"
-        src={photoUrl ?? first?.image?.url}
-      />
+      <div className="relative">
+        <Photo
+          alt={photoUrl ? `A photo from ${name}` : (first?.image?.altText ?? first?.title ?? "")}
+          className="aspect-[4/3]"
+          src={photoUrl ?? first?.image?.url}
+        />
+        {pause ? <PhotoLabel>On a break{pause.reopensOn ? ` until ${formatDay(pause.reopensOn)}` : ""}</PhotoLabel> : null}
+      </div>
       <Awning color={stallColor(stall)} />
       <div className="mt-3.5 flex items-baseline justify-between gap-4">
         <Heading className="min-w-0 truncate text-2xl">{name}</Heading>

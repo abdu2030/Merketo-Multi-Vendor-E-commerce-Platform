@@ -11,7 +11,7 @@ export function ProductData({ product }: { product: PublicProductDetail }) {
     name,
     price: (offer.priceCents / 100).toFixed(2),
     priceCurrency: currency,
-    availability: `https://schema.org/${offer.stockQuantity > 0 ? "InStock" : "OutOfStock"}`,
+    availability: `https://schema.org/${offer.stockQuantity > 0 && !store.pause ? "InStock" : "OutOfStock"}`,
     url,
     seller: { "@type": "Organization", name: store.name, url: `${SITE_URL}/stalls/${store.slug}` }
   });

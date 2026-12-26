@@ -31,13 +31,19 @@ export function Empty({ action, children, isPage = false, title }: { action?: Re
   );
 }
 
-/** A problem, or good news. The words carry the meaning, and the colour only backs them up. */
-export function Notice({ children, className = "", tone = "problem" }: { children: ReactNode; className?: string; tone?: "problem" | "good" }) {
+const tones = {
+  problem: { border: "border-tomato", role: "alert" },
+  good: { border: "border-green", role: "status" },
+  /** Something to know, that was already so when the page opened. */
+  note: { border: "border-marigold", role: undefined }
+};
+
+/** A problem, good news, or something to know. The words carry the meaning, and the colour only backs them up. */
+export function Notice({ children, className = "", tone = "problem" }: { children: ReactNode; className?: string; tone?: keyof typeof tones }) {
+  const { border, role } = tones[tone];
+
   return (
-    <p
-      className={`border-l-[3px] bg-linen px-4 py-3 ${tone === "problem" ? "border-tomato" : "border-green"} ${className}`}
-      role={tone === "problem" ? "alert" : "status"}
-    >
+    <p className={`border-l-[3px] bg-linen px-4 py-3 ${border} ${className}`} role={role}>
       {children}
     </p>
   );
