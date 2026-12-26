@@ -59,8 +59,8 @@ test("a seller lists a shoe in colours and sizes, and changes one of them later"
   await page.getByLabel("Price of Red, 43").fill("52.50");
   await page.setViewportSize({ width: 390, height: 900 });
   await expectToFit(page);
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved as a draft")).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect.poll(async () => (await findShoe()).variants.length && (await findShoe()).variants[3].priceDeltaCents).toBe(750);
 
   const shoe = await findShoe();
   expect([shoe.optionNames, shoe.priceCents, shoe.stockQuantity]).toEqual([["Colour", "Size"], 4500, 5]);
@@ -88,15 +88,16 @@ test("a seller gives each colour its photo, one of them new, and shoppers see it
   await signIn(page, seller);
   await page.goto("/dashboard/seller/products");
   await page.getByRole("link", { name: "Edit " + title }).click();
+  await expect(page.getByRole("img", { name: "Photo 1" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Red" })).toHaveCount(0);
-  await page.getByLabel("Add more photos").setInputFiles("apps/web/public/images/seller-studio.webp");
+  await page.getByLabel("Add more").setInputFiles("apps/web/public/images/seller-studio.webp");
   const pickPhoto = (colour: string, index: number) => page.getByRole("group", { name: colour, exact: true }).locator("label").nth(index).click();
   await pickPhoto("Blue", 0);
   await pickPhoto("Red", 1);
   await page.setViewportSize({ width: 390, height: 900 });
   await expectToFit(page);
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Sent for review")).toBeVisible();
+  await expect(page.getByText("We check what’s new first")).toBeVisible();
   // The test server keeps no photos, so every upload looks the same. Give this one its own picture.
   await db.productImage.updateMany({ where: { productId, sortOrder: 1 }, data: { url: red } });
   const { status, stockQuantity, variants } = await findShoe();
