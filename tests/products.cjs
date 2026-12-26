@@ -24,7 +24,7 @@ const cloudinary = {
 };
 const products = new SellerProductsService(prisma, cloudinary);
 const stock = new SellerStockService(prisma);
-const opening = new StallOpeningService(prisma);
+const opening = new StallOpeningService(prisma, { enqueue: async () => true });
 const uploads = new SellerUploadsService(cloudinary, prisma, opening, { log() {} });
 const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }), opening);
 const description = "Thrown by hand, and fired twice in a small kiln.";

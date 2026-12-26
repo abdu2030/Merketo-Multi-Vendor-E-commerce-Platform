@@ -25,7 +25,7 @@ const auth = {
     if (password !== "right") throw Object.assign(new Error("That isn’t your password."), { status: 403 });
   }
 };
-const accounts = new PayoutAccountsService(prisma, auth, auditLogs, emailQueue, new StallOpeningService(prisma));
+const accounts = new PayoutAccountsService(prisma, auth, auditLogs, emailQueue, new StallOpeningService(prisma, emailQueue));
 const maker = new PayoutMaker(prisma);
 const payouts = new PayoutsService(prisma);
 const admin = new AdminPayoutsService(prisma, auditLogs, emailQueue);

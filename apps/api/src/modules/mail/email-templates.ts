@@ -541,6 +541,18 @@ export function renderChatEmail(input: Extract<QueuedEmailJob, { kind: "chat-clo
   };
 }
 
+export function renderStallOpenEmail(input: Extract<QueuedEmailJob, { kind: "stall-open" }> & { stallUrl: string }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const subject = "Your stall is open";
+  const body = [`Shoppers can visit ${input.storeName} now, and buy what’s in it.`, "We send you an email when the first order comes in."];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "See your stall", input.stallUrl),
+    html: emailLayout({ preheader: body[0], heading: subject, greeting: `Hi ${name},`, body, actionLabel: "See your stall", actionUrl: input.stallUrl })
+  };
+}
+
 export function renderPayoutAccountEmail(input: Extract<QueuedEmailJob, { kind: "payout-account" }> & { payoutsUrl: string; resetUrl: string }): EmailTemplate {
   const name = input.recipientName.trim() || "there";
   const subject = "Your payout details have changed";
