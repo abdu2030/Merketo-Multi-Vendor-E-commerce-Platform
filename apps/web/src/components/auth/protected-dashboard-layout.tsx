@@ -93,7 +93,7 @@ export function ProtectedDashboardLayout({ children }: { children: ReactNode }) 
           isPage
           title="You don’t have a stall yet"
         >
-          Tell us what you make or sell. Your stall opens as soon as we approve it.
+          Tell us what you make or sell. Once we approve it, you can set up your stall.
         </Empty>
       </AccountShell>
     );

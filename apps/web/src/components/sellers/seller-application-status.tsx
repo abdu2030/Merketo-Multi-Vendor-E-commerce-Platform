@@ -19,7 +19,7 @@ const outcomes: Record<Status, { label: string; text: string; title: string }> =
     title: "We’re reading your application",
     text: "We’ll tell you as soon as we’ve decided. You can keep shopping in the meantime."
   },
-  APPROVED: { label: "Approved", title: "Your stall is open", text: "Add your first products, and we’ll check them before shoppers see them." },
+  APPROVED: { label: "Approved", title: "You have a stall", text: "Its own page tells you what to do next." },
   REJECTED: { label: "Not accepted", title: "We couldn’t accept your application", text: "Here’s why, so you know what to change." },
   SUSPENDED: { label: "Suspended", title: "Your stall is suspended", text: "Shoppers can’t see your products right now." }
 };

@@ -1195,6 +1195,7 @@ const checkoutCartSelect = {
               id: true,
               name: true,
               status: true,
+              openedAt: true,
               ...pauseSelect,
               ...deliveryTermsSelect,
               sellerProfile: {
@@ -1308,6 +1309,7 @@ function isPurchasableCartItem(item: CheckoutCartItem) {
     item.product.status === ProductStatus.APPROVED &&
     item.product.category.isActive &&
     item.product.store.status === SellerStatus.APPROVED &&
+    item.product.store.openedAt !== null &&
     item.product.store.sellerProfile.status === SellerStatus.APPROVED
   );
 }

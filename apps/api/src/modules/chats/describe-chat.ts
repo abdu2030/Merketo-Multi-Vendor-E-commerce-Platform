@@ -15,7 +15,7 @@ export const chatSelect = {
   stallReadAt: true,
   closedAt: true,
   closedFor: true,
-  store: { select: { ...stallNameSelect, ...pauseSelect, status: true, sellerProfile: { select: { status: true } } } },
+  store: { select: { ...stallNameSelect, ...pauseSelect, openedAt: true, status: true, sellerProfile: { select: { status: true } } } },
   buyer: { select: { fullName: true } },
   product: { select: { slug: true, status: true, category: { select: { isActive: true } }, images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } } } },
   order: {
@@ -67,7 +67,7 @@ function aboutWhat({ order, product, productTitle, store, storeId }: ChatRecord)
     return { orderId: order.id, name: `Order ${order.orderNumber}`, photo: first?.productImage ?? null, productSlug: null };
   }
 
-  const isInShop = product?.status === ProductStatus.APPROVED && product.category.isActive && store.status === SellerStatus.APPROVED && store.sellerProfile.status === SellerStatus.APPROVED;
+  const isInShop = product?.status === ProductStatus.APPROVED && product.category.isActive && store.openedAt !== null && store.status === SellerStatus.APPROVED && store.sellerProfile.status === SellerStatus.APPROVED;
 
   return {
     orderId: null,

@@ -12,6 +12,7 @@ const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.servic
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
 const { SalePricesService } = require("../apps/api/dist/modules/sale-prices/sale-prices.service");
 const { SellerProductsService } = require("../apps/api/dist/modules/seller-products/seller-products.service");
+const { StallOpeningService } = require("../apps/api/dist/modules/stalls/stall-opening.service");
 const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
@@ -19,7 +20,7 @@ const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? datab
 const sales = new SalePricesService(prisma);
 const shop = new ProductsService(prisma);
 const products = new SellerProductsService(prisma, {});
-const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }));
+const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }), new StallOpeningService(prisma, {}));
 
 const DAY_MS = 86_400_000;
 const at = (days) => new Date(Date.now() + days * DAY_MS);

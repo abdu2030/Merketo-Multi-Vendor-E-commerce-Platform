@@ -3,6 +3,7 @@ import { Prisma, ProductStatus } from "@prisma/client";
 import { describeDays, toDay } from "../delivery/delivery";
 import { PrismaService } from "../prisma/prisma.service";
 import { lockProducts } from "../products/product-stock";
+import { openStallWhere } from "../products/products.service";
 import { SetSalePriceDto } from "./dto/set-sale-price.dto";
 import { findStart, historySelect } from "./price-history";
 import { daysAfter, findOwnSale, OLD_PRICE_DAYS } from "./sale-price";
@@ -18,20 +19,20 @@ export class SalePricesService {
   async getAll(userId: string) {
     const now = new Date();
     const products = await this.prisma.product.findMany({
-      where: { store: { sellerProfile: { userId } }, OR: [{ status: ProductStatus.APPROVED }, { sales: { some: { endsAt: { gt: now } } } }] },
+      where: { store: { sellerProfile: { userId } }, OR: [{ status: ProductStatus.APPROVED, store: openStallWhere }, { sales: { some: { endsAt: { gt: now } } } }] },
       orderBy: [{ title: "asc" }, { id: "asc" }],
       select: { ...pricedSelect(now), title: true, currency: true, images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } } }
     });
 
     return products.map((product) => {
-      const { currency, id, images, priceCents, status, title, variants } = product;
+      const { currency, id, images, priceCents, title, variants } = product;
       const first = findStart(product, now);
 
       return {
         id,
         title,
         imageUrl: images[0]?.url ?? null,
-        isInShop: status === ProductStatus.APPROVED,
+        isInShop: isInShop(product),
         currency,
         priceCents,
         highestCents: priceCents + Math.max(0, ...variants.map(({ priceDeltaCents }) => priceDeltaCents)),
@@ -50,7 +51,7 @@ export class SalePricesService {
       const startsAt = isOn ? current.startsAt : readStart(dto.startsOn, now);
       const endsAt = readEnd(dto.endsOn, startsAt, now);
 
-      if (product.status !== ProductStatus.APPROVED) {
+      if (!isInShop(product)) {
         throw new ConflictException("Only something that is in the shop can have a sale price.");
       }
 
@@ -113,10 +114,15 @@ export class SalePricesService {
 }
 
 function pricedSelect(now: Date) {
-  return { ...historySelect(now), id: true, status: true, variants: { select: { priceDeltaCents: true } } } as const satisfies Prisma.ProductSelect;
+  return { ...historySelect(now), id: true, status: true, store: { select: { openedAt: true } }, variants: { select: { priceDeltaCents: true } } } as const satisfies Prisma.ProductSelect;
 }
 
 type PricedProduct = Prisma.ProductGetPayload<{ select: ReturnType<typeof pricedSelect> }>;
+
+/** Nobody has paid the price of something in a stall that isn't open yet. */
+function isInShop({ status, store }: Pick<PricedProduct, "status" | "store">) {
+  return status === ProductStatus.APPROVED && store.openedAt !== null;
+}
 
 function assertRealOldPrice(product: PricedProduct, startsAt: Date, now: Date) {
   const first = findStart(product, now);
