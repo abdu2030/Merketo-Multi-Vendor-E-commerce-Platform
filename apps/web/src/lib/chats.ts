@@ -1,0 +1,57 @@
+import { apiRequest } from "./api";
+import type { NamedStall, StallPause } from "./named-stall";
+
+export type ChatSide = "BUYER" | "STALL";
+
+/** Who talks about what. */
+export type ChatTopic = {
+  id: string;
+  /** Either an order or a product. The product has no page once it is no longer on sale. */
+  about: { orderId: string | null; orderItemId: string | null; name: string; photo: string | null; productSlug: string | null };
+  stall: NamedStall & { pause: StallPause | null };
+  /** A first name and an initial. */
+  buyerName: string;
+  /** Why an administrator closed it. Null while people can write in it. */
+  closedFor: string | null;
+};
+
+export type ChatMessage = { id: string; side: ChatSide; text: string; writtenAt: string };
+
+export type ChatSummary = ChatTopic & { isUnread: boolean; last: Omit<ChatMessage, "id"> };
+
+/** The newest messages, in the order they were written. */
+export type ChatMessages = { messages: ChatMessage[]; hasEarlier: boolean };
+
+/** Whose messages they are, where the API keeps them, and where their pages are. */
+export type ChatAccess = {
+  orderPage: (about: ChatTopic["about"]) => string;
+  page: string;
+  path: string;
+  side: ChatSide;
+  token?: string | null;
+};
+
+export const buyerChats = (token: string | null): ChatAccess => ({
+  orderPage: ({ orderId }) => `/dashboard/orders/${orderId}`,
+  page: "/dashboard/messages",
+  path: "/chats",
+  side: "BUYER",
+  token
+});
+
+/** The person that you write to. */
+export const otherSide = ({ side }: ChatAccess): ChatSide => (side === "BUYER" ? "STALL" : "BUYER");
+
+export const nameOf = ({ buyerName, stall }: ChatTopic, side: ChatSide) => (side === "BUYER" ? buyerName : stall.name);
+
+export function getChat({ path, token }: ChatAccess, id: string, before?: string) {
+  return apiRequest<ChatSummary & ChatMessages>(`${path}/${id}${before ? `?before=${before}` : ""}`, { token });
+}
+
+export function markChatRead(access: ChatAccess, id: string, messageId: string) {
+  return post<void>(access, `/${id}/read`, { messageId });
+}
+
+function post<Answer>({ path, token }: ChatAccess, where: string, body: object) {
+  return apiRequest<Answer>(`${path}${where}`, { method: "POST", token, body: JSON.stringify(body) });
+}
