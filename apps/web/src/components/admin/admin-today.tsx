@@ -29,8 +29,8 @@ export function AdminToday() {
     );
   }
 
-  const { orders, pendingApprovals, products, reportedReviews, revenue, sellers, stuckRefunds, users, waitingReturns } = stats;
-  const waiting = pendingApprovals.total + stuckRefunds + waitingReturns + reportedReviews;
+  const { orders, pendingApprovals, products, reportedReviews, revenue, sellers, stuckRefunds, unsentPayouts, users, waitingReturns } = stats;
+  const waiting = pendingApprovals.total + stuckRefunds + waitingReturns + reportedReviews + unsentPayouts;
   const otherCurrencies = revenue.byCurrency.filter(({ currency }) => currency !== revenue.currency);
 
   return (
@@ -82,6 +82,13 @@ export function AdminToday() {
           nothing="No review needs you."
           title="Reviews to check"
           waiting="Someone reported these. Everyone can still read them."
+        />
+        <Task
+          count={unsentPayouts}
+          href="/dashboard/admin/payouts"
+          nothing="No stall is waiting for its money."
+          title="Payouts to send"
+          waiting="Stalls that wait for their money."
         />
       </ul>
 
