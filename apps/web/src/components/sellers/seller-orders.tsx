@@ -3,6 +3,7 @@
 import Link from "@/components/ui/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { WriteTo } from "@/components/chats/write-to";
 import { DueDay } from "@/components/sellers/due-day";
 import { GiveBackDialog } from "@/components/orders/give-back-dialog";
 import { useStallOrders } from "@/components/sellers/use-stall-orders";
@@ -12,6 +13,7 @@ import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { StatusText } from "@/components/ui/status";
 import { addressLines, type DeliveryAddress } from "@/lib/addresses";
 import { ApiError } from "@/lib/api";
+import { stallChats, writeToBuyer } from "@/lib/chats";
 import { formatDate, formatMoney, messageFrom } from "@/lib/format";
 import { giveBackAsSeller, type GiveBackChoice } from "@/lib/refunds";
 import { isOpen } from "@/lib/returns";
@@ -261,6 +263,7 @@ function OrderRow({
   /** Something else from the same order that is on its way, most likely in the same parcel. */
   sentAlready?: SellerOrderItem;
 }) {
+  const { accessToken } = useAuth();
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
   const [showsProblems, setShowsProblems] = useState(false);
@@ -349,12 +352,23 @@ function OrderRow({
           <p className="mt-1.5">
             <StatusText label={describeStep(item)} status={item.sellerFulfillmentStatus} />
           </p>
-          {item.left.totalCents || needsSending(item) ? (
-            <button className="link mt-1 py-1 text-sm" onClick={onRefund} type="button">
-              {needsSending(item) ? "Cancel or give money back" : "Give money back"}
-              <span className="sr-only"> for {item.productTitle}</span>
-            </button>
-          ) : null}
+          <div className="mt-1 flex flex-wrap gap-x-6">
+            <WriteTo
+              access={stallChats(accessToken)}
+              chatId={item.chatId}
+              name={item.buyer.fullName}
+              onSend={(text) => writeToBuyer(accessToken!, item.order.id, text)}
+              title={`Write to ${item.buyer.fullName} about ${item.order.orderNumber}`}
+            >
+              Message the buyer<span className="sr-only"> of {item.productTitle}</span>
+            </WriteTo>
+            {item.left.totalCents || needsSending(item) ? (
+              <button className="link py-1 text-sm" onClick={onRefund} type="button">
+                {needsSending(item) ? "Cancel or give money back" : "Give money back"}
+                <span className="sr-only"> for {item.productTitle}</span>
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
       {item.shippingAddress ? <SendTo address={item.shippingAddress} name={item.buyer.fullName} /> : null}

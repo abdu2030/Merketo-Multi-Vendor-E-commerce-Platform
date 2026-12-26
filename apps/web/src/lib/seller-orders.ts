@@ -41,6 +41,8 @@ export type SellerOrderItem = {
   refunds: Omit<Refund, "storeId">[];
   /** What your own code took off this order, once for everything in it. */
   discount: { cents: number; code: string } | null;
+  /** What they and you wrote to each other about the order. Null until someone does. */
+  chatId: string | null;
   buyer: {
     /** Null for someone who bought without an account. */
     id: string | null;

@@ -5,6 +5,7 @@ import { createContext, ReactNode, useContext, useEffect, useRef } from "react";
 import { useOwnData } from "@/components/auth/use-own-data";
 import { WorkShell } from "@/components/work/work-shell";
 import { stallColor } from "@/components/ui/awning";
+import { CHATS_READ_EVENT } from "@/lib/chats";
 import { getSellerDashboard, SellerDashboardOverview } from "@/lib/seller-dashboard";
 
 type SellerState = {
@@ -30,6 +31,13 @@ export function SellerShell({ children }: { children: ReactNode }) {
     }
   }, [pathname, refresh]);
 
+  useEffect(() => {
+    const count = () => void refresh();
+    window.addEventListener(CHATS_READ_EVENT, count);
+
+    return () => window.removeEventListener(CHATS_READ_EVENT, count);
+  }, [refresh]);
+
   return (
     <SellerContext.Provider value={{ error, overview, refresh }}>
       <WorkShell
@@ -39,6 +47,7 @@ export function SellerShell({ children }: { children: ReactNode }) {
           { href: "/dashboard/seller", label: "Today" },
           { count: overview?.waiting.orders, href: "/dashboard/seller/orders", label: "Orders" },
           { count: overview?.waiting.returns, href: "/dashboard/seller/returns", label: "Returns" },
+          { count: overview?.waiting.messages, href: "/dashboard/seller/messages", label: "Messages" },
           { href: "/dashboard/seller/payouts", label: "Payouts" },
           { href: "/dashboard/seller/reviews", label: "Reviews" },
           { href: "/dashboard/seller/products", label: "Products" },

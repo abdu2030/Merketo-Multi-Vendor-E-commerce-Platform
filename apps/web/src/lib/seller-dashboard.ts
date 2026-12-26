@@ -35,7 +35,7 @@ export type SellerDashboardOverview = {
     orderItems: number;
   };
   /** Orders to send, and returns to answer or to give money back for. */
-  waiting: { orders: number; returns: number };
+  waiting: { messages: number; orders: number; returns: number };
 };
 
 /** An order that your stall still has to send, or the part of it that is still there. */

@@ -49,6 +49,14 @@ export function visitorChats(linkKey: string): ChatAccess {
   return { orderPage: () => page, page: `${page}/messages`, path: `${path}/chats`, side: "BUYER" };
 }
 
+export const stallChats = (token: string | null): ChatAccess => ({
+  orderPage: ({ orderItemId }) => `/dashboard/seller/orders#${orderItemId}`,
+  page: "/dashboard/seller/messages",
+  path: "/seller/chats",
+  side: "STALL",
+  token
+});
+
 /** The conversations of whoever has this order. */
 export const chatsWithOrder = ({ key, token }: OrderAccess) => ("linkKey" in key ? visitorChats(key.linkKey) : buyerChats(token ?? null));
 
@@ -78,6 +86,10 @@ export function askAboutProduct(token: string, productId: string, text: string) 
 
 export function writeAboutOrder(order: OrderAccess, storeId: string, text: string) {
   return post<SentMessage>(chatsWithOrder(order), "orderId" in order.key ? `/orders/${order.key.orderId}` : "", { storeId, text });
+}
+
+export function writeToBuyer(token: string, orderId: string, text: string) {
+  return post<SentMessage>(stallChats(token), `/orders/${orderId}`, { text });
 }
 
 export function writeMessage(access: ChatAccess, id: string, text: string) {
