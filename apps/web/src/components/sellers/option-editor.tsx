@@ -7,8 +7,7 @@ import { Field } from "@/components/ui/field";
 import { Close } from "@/components/ui/icons";
 import { Photo } from "@/components/ui/photo";
 import { addValues, findOptionsProblem, listChoices, MOST_CHOICES, MOST_OPTIONS, type OptionsForm, toKey, withOptions } from "@/lib/option-form";
-
-type FormPhoto = { key: string; url: string };
+import type { FormPhoto } from "@/lib/product-form";
 
 /** The sizes, colours and other options of a product, with the stock, price and photo of each. */
 export function OptionEditor({ form, onChange, photos, usualPrice }: { form: OptionsForm; onChange: (form: OptionsForm) => void; photos: FormPhoto[]; usualPrice: string }) {
