@@ -5,9 +5,9 @@ import { useAdmin } from "@/components/admin/admin-shell";
 import { DecisionDialog } from "@/components/admin/decision-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
 import { ReviewCard } from "@/components/reviews/review-card";
-import { useReviewPages } from "@/components/reviews/use-review-pages";
 import Link from "@/components/ui/link";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
+import { usePages } from "@/components/ui/use-pages";
 import { formatDate } from "@/lib/format";
 import { AdminReview, decideReview, getAdminReviews, reportReasons, ReviewDecision } from "@/lib/reviews";
 
@@ -52,8 +52,9 @@ export function AdminReviews() {
   const { accessToken } = useAuth();
   const { refresh, stats } = useAdmin();
   const [showsGone, setShowsGone] = useState(false);
-  const { change, error, isLoading, news, reload, showMore, shown } = useReviewPages(
-    useCallback((page: number) => getAdminReviews(accessToken, page, showsGone), [accessToken, showsGone])
+  const { change, error, isLoading, news, reload, showMore, shown } = usePages(
+    useCallback((page: number) => getAdminReviews(accessToken, page, showsGone), [accessToken, showsGone]),
+    "We couldn’t load the reviews. Please try again."
   );
   const [open, setOpen] = useState<{ decision: ReviewDecision; review: AdminReview } | null>(null);
 

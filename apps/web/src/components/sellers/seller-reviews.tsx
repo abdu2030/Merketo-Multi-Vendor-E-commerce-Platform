@@ -4,9 +4,9 @@ import { useCallback, useState } from "react";
 import { DecisionDialog } from "@/components/admin/decision-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
 import { ReviewCard } from "@/components/reviews/review-card";
-import { useReviewPages } from "@/components/reviews/use-review-pages";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
+import { usePages } from "@/components/ui/use-pages";
 import { plural } from "@/lib/format";
 import { getSellerReviews, removeReply, replyToReview, SellerReview } from "@/lib/reviews";
 
@@ -17,8 +17,9 @@ export function SellerReviews() {
   const { accessToken } = useAuth();
   const { overview } = useSeller();
   const [onlyUnanswered, setOnlyUnanswered] = useState(false);
-  const { change, error, isLoading, news, reload, showMore, shown } = useReviewPages(
-    useCallback((page: number) => getSellerReviews(accessToken, page, onlyUnanswered), [accessToken, onlyUnanswered])
+  const { change, error, isLoading, news, reload, showMore, shown } = usePages(
+    useCallback((page: number) => getSellerReviews(accessToken, page, onlyUnanswered), [accessToken, onlyUnanswered]),
+    "We couldn’t load the reviews. Please try again."
   );
   const [open, setOpen] = useState<{ review: SellerReview; step: Step } | null>(null);
   const stall = overview?.store?.name ?? "Your stall";
