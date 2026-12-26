@@ -3,6 +3,7 @@ import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
 import { ARRIVAL_LIMITS, arrivesWithin, deliveryTermsSelect, quoteDelivery } from "../delivery/delivery";
 import { findCountry } from "../delivery/places";
 import { PrismaService } from "../prisma/prisma.service";
+import { priceNow, salesSelect } from "../sale-prices/sale-price";
 import { stallNameSelect } from "../stalls/stall-name";
 import { pausedWhere, pauseSelect, withPause } from "../stalls/stall-pause";
 import { ListProductsQueryDto, ProductSort } from "./dto/list-products-query.dto";
@@ -105,7 +106,7 @@ export class ProductsService {
 
     return {
       ...formatPublicProductDetail({ ...product, store }),
-      delivery: deliverTo ? quoteDelivery({ deliveryRates, dispatchDays }, findCountry(deliverTo), product.priceCents) : null
+      delivery: deliverTo ? quoteDelivery({ deliveryRates, dispatchDays }, findCountry(deliverTo), priceNow(product).priceCents) : null
     };
   }
 
@@ -185,7 +186,7 @@ export class ProductsService {
       products: products.map((product) => ({
         title: product.title,
         slug: product.slug,
-        priceCents: product.priceCents,
+        priceCents: priceNow(product).priceCents,
         hasSeveralPrices: product.variants.length > 0,
         currency: product.currency,
         image: product.images[0] ?? null
@@ -346,6 +347,7 @@ const publicProductSelect = {
   slug: true,
   description: true,
   priceCents: true,
+  sales: salesSelect,
   currency: true,
   stockQuantity: true,
   tags: true,
@@ -405,6 +407,7 @@ const publicProductDetailSelect = {
     orderBy: { sortOrder: "asc" },
     select: {
       id: true,
+      pricedSince: true,
       optionValues: true,
       imageId: true,
       priceDeltaCents: true,
@@ -574,7 +577,7 @@ function formatPublicProduct(product: Omit<PublicProduct, "variants">, hasSevera
     title: product.title,
     slug: product.slug,
     description: product.description,
-    priceCents: product.priceCents,
+    ...priceNow(product),
     hasSeveralPrices,
     currency: product.currency,
     stockQuantity: product.stockQuantity,
@@ -598,10 +601,11 @@ function formatPublicProductDetail(product: PublicProductDetail) {
     ...formatPublicProduct(product, product.variants.some((variant) => variant.priceDeltaCents > 0)),
     images: product.images,
     optionNames: product.optionNames,
-    variants: product.variants.map(({ priceDeltaCents, ...variant }) => ({
-      ...variant,
-      priceCents: product.priceCents + priceDeltaCents
-    }))
+    variants: product.variants.map(({ pricedSince, priceDeltaCents, ...variant }) => {
+      const { oldPriceCents, priceCents } = priceNow(product, { pricedSince, priceDeltaCents });
+
+      return { ...variant, priceCents, oldPriceCents };
+    })
   };
 }
 

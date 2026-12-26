@@ -888,6 +888,41 @@ test("nobody pays another total, or gets another date, than their page shows", a
   assert.equal((await pay(2600, arrivesTo)).amountCents, 2600);
 });
 
+test("a sale price is what the buyer pays and the stall gets, also when the sale ends during payment", async () => {
+  const mug = await createProduct({ priceCents: 2000, stock: 9 });
+  const shoe = await createShoe({ Black: 5, Red: 5 });
+  await setDelivery(mug, [{ ...toUnitedStates, freeFromCents: 3500 }]);
+  const buyer = await createBuyer([[mug, 2], [shoe, 1, shoe.Red]]);
+  const put = (product, priceCents, startsAt, endsAt) => db.productSale.create({ data: { productId: product.id, priceCents, startsAt: inHours(startsAt), endsAt: inHours(endsAt) } });
+  const pay = (totalCents) => checkout.createCheckoutSession(buyer.id, { addressId: buyer.addressId, expected: { totalCents, arrivals: [arrivesTo] } });
+  const inHours = (hours) => new Date(Date.now() + hours * 3_600_000);
+  const { stalls: [{ arrivesTo }] } = await cart.getDelivery({ userId: buyer.id }, "US");
+
+  // One that has ended and one that still has to start change nothing. Red costs 5 dollars more than black, and keeps doing so.
+  await put(mug, 100, -48, -24);
+  await put(shoe, 100, 24, 48);
+  assert.equal((await cart.getCartSummary({ userId: buyer.id })).totals.subtotalCents, 5500);
+  await db.productSale.deleteMany({ where: { productId: { in: [mug.id, shoe.id] } } });
+  const [sale] = [await put(mug, 1700, -1, 24), await put(shoe, 800, -1, 24)];
+
+  const { items, totals } = await cart.getCartSummary({ userId: buyer.id });
+  assert.deepEqual(items.map(({ pricing }) => [pricing.unitPriceCents, pricing.oldUnitPriceCents]), [[1700, 2000], [1300, null]]);
+  assert.equal(totals.subtotalCents, 4700);
+  // The mugs cost less than $35.00 now, so their delivery is not free.
+  const code = await createCode({ storeId: mug.storeId });
+  await assert.rejects(pay(5500), { status: 409, message: /has just changed/ });
+  assert.equal((await cart.getDiscount({ userId: buyer.id }, code, "US")).cents, 340);
+  const session = await pay(5300);
+  assert.equal(stripe.sessions.get(session.sessionId).amount_total, 5300);
+
+  await db.productSale.update({ where: { id: sale.id }, data: { endsAt: new Date() } });
+  await payAndNotify(session);
+
+  const [order] = await ordersOf(buyer);
+  assert.deepEqual([order.subtotalCents, order.totalCents], [4700, 5300]);
+  assert.deepEqual([mug, shoe].map((product) => orderItem(order, product)).map(({ feeCents, soldCents, unitPriceCents }) => [unitPriceCents, soldCents, feeCents]), [[1700, 3400, 340], [1300, 1300, 130]]);
+});
+
 test("a payment that takes days moves the delivery dates along, and not the price", async () => {
   const mug = await createProduct({ stock: 3 });
   await setDelivery(mug, [toUnitedStates]);
