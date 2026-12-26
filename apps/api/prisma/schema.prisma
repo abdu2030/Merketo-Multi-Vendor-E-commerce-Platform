@@ -152,6 +152,13 @@ enum ChatSide {
   STALL
 }
 
+enum ChatReportReason {
+  RUDE
+  PAY_ELSEWHERE
+  SPAM
+  OTHER
+}
+
 enum NotificationType {
   INFO
   SUCCESS
@@ -980,18 +987,25 @@ model Chat {
   buyerEmailedAt DateTime?
   stallEmailedAt DateTime?
   lastMessageAt  DateTime      @default(now())
+  /// An administrator closed it, so that nobody can write in it any more. Both sides read why.
+  closedAt       DateTime?
+  closedFor      String?
+  /// When the first report came that nobody decided about yet.
+  reportedAt     DateTime?
   createdAt      DateTime      @default(now())
   store          Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
   buyer          User?         @relation(fields: [buyerId], references: [id], onDelete: Restrict)
   order          Order?        @relation(fields: [orderId], references: [id], onDelete: Restrict)
   product        Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
   messages       ChatMessage[]
+  reports        ChatReport[]
 
   @@unique([orderId, storeId])
   @@unique([productId, buyerId])
   @@index([storeId, lastMessageAt])
   @@index([buyerId, lastMessageAt])
   @@index([lastMessageAt])
+  @@index([reportedAt])
   @@map("chats")
 }
 
@@ -1005,6 +1019,21 @@ model ChatMessage {
 
   @@index([chatId, createdAt])
   @@map("chat_messages")
+}
+
+/// One side finds that something in a conversation isn't right. It goes away when an administrator decides.
+model ChatReport {
+  id        String           @id @default(cuid())
+  chatId    String
+  /// Who reported it.
+  side      ChatSide
+  reason    ChatReportReason
+  note      String?
+  createdAt DateTime         @default(now())
+  chat      Chat             @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@unique([chatId, side])
+  @@map("chat_reports")
 }
 
 model WebhookEvent {

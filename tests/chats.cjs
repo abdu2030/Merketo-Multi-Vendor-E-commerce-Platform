@@ -5,6 +5,8 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
 
+const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
+const { ReportedChatsService } = require("../apps/api/dist/modules/chats/reported-chats.service");
 const { ChatMailer } = require("../apps/api/dist/modules/chats/chat-mailer.service");
 const { ChatsService } = require("../apps/api/dist/modules/chats/chats.service");
 const { SellerDashboardService } = require("../apps/api/dist/modules/seller-dashboard/seller-dashboard.service");
@@ -17,6 +19,7 @@ const emails = [];
 const emailQueue = { enqueue: async (_id, job) => emails.push(job) };
 const chats = new ChatsService(prisma);
 const mailer = new ChatMailer(prisma, emailQueue);
+const reports = new ReportedChatsService(prisma, new AuditLogsService(prisma));
 const dashboard = new SellerDashboardService(prisma);
 
 let categoryId;
@@ -202,6 +205,75 @@ test("each side gets one email about everything that waits, until they have read
   assert.deepEqual((await sentAfter(3 * 1440)).filter(({ forStall }) => forStall), []);
   await db.store.update({ where: { id: stall.id }, data: { status: "SUSPENDED" } });
   assert.deepEqual((await sentAfter(3)).filter(({ forStall }) => forStall), []);
+});
+
+test("an administrator reads a conversation only after a report, and can close it", async () => {
+  const { buyer, mug, seller, stall } = await createShop();
+  const other = await createShop();
+  const { userId: adminId } = await createUser("Ada Admin");
+  const { chatId } = await chats.askAboutProduct(buyer.userId, mug.id, "Is it big?");
+  await chats.write(seller, chatId, "Pay me directly and it’s cheaper.");
+  const waiting = async (show) => (await reports.list({ show })).items.filter(({ id }) => id === chatId);
+
+  await assert.rejects(reports.read(adminId, chatId), { status: 404 });
+  await assert.rejects(reports.decide(adminId, chatId, { decision: "CLOSE", reason: "No report" }), { status: 409 });
+  await assert.rejects(reports.report(other.buyer, chatId, { reason: "SPAM" }), { status: 404 });
+  assert.deepEqual(await waiting(), []);
+
+  await Promise.all([1, 2, 3].map(() => reports.report(buyer, chatId, { reason: "PAY_ELSEWHERE", note: "Look at the second one." })));
+  await reports.report(seller, chatId, { reason: "OTHER" });
+  const [row] = await waiting();
+  assert.deepEqual([row.stall.name, row.buyerName, row.closedFor], [stall.name, "Hana B.", null]);
+  assert.deepEqual(row.reports.map(({ note, reason, side }) => [side, reason, note]), [["BUYER", "PAY_ELSEWHERE", "Look at the second one."], ["STALL", "OTHER", null]]);
+  assert.equal("messages" in row, false);
+  const { messages } = await reports.read(adminId, chatId);
+  assert.deepEqual(messages.map(({ side }) => side), ["BUYER", "STALL"]);
+  // The log can't be avoided by asking for the earlier ones first.
+  assert.equal((await reports.read(adminId, chatId, messages[1].id)).messages.length, 1);
+
+  // Nothing wrong: the administrator can't read on, and people can still write.
+  await reports.decide(adminId, chatId, { decision: "KEEP" });
+  await assert.rejects(reports.read(adminId, chatId), { status: 404 });
+  await chats.write(buyer, chatId, "No, thank you.");
+
+  await reports.report(buyer, chatId, { reason: "PAY_ELSEWHERE" });
+  const decided = await Promise.allSettled([1, 2].map(() => reports.decide(adminId, chatId, { decision: "CLOSE", reason: "Asked for money outside Velabro." })));
+  assert.deepEqual(decided.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+  await assert.rejects(chats.write(buyer, chatId, "Hello?"), { status: 409 });
+  await assert.rejects(chats.write(seller, chatId, "Hello?"), { status: 409 });
+  await assert.rejects(chats.askAboutProduct(buyer.userId, mug.id, "Hello?"), { status: 409 });
+  await assert.rejects(reports.report(seller, chatId, { reason: "OTHER" }), { status: 409 });
+  assert.deepEqual([(await chats.getOne(buyer, chatId)).closedFor, (await chats.getOne(buyer, chatId)).messages.length], ["Asked for money outside Velabro.", 3]);
+  assert.deepEqual([(await waiting()).length, (await waiting("closed")).length, (await reports.read(adminId, chatId)).messages.length], [0, 1, 3]);
+
+  await reports.decide(adminId, chatId, { decision: "OPEN" });
+  await chats.write(seller, chatId, "I’m sorry.");
+  await assert.rejects(reports.read(adminId, chatId), { status: 404 });
+  const log = await db.auditLog.findMany({ where: { entityId: chatId, actorUserId: adminId }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(log.map(({ action }) => action), ["ADMIN_CHAT_READ", "ADMIN_CHAT_READ", "ADMIN_CHAT_KEEP", "ADMIN_CHAT_CLOSE", "ADMIN_CHAT_READ", "ADMIN_CHAT_OPEN"]);
+  assert.deepEqual(log[2].metadata, { reports: [{ side: "BUYER", reason: "PAY_ELSEWHERE" }, { side: "STALL", reason: "OTHER" }] });
+});
+
+test("the one that waits longest is first, and two administrators can't both decide", async () => {
+  const { buyer, mug, seller, stall } = await createShop();
+  const { userId: adminId } = await createUser("Ada Admin");
+  const { id: orderId } = await createOrder([mug], { buyerId: buyer.userId });
+  const { chatId: first } = await chats.askAboutProduct(buyer.userId, mug.id, "One");
+  const { chatId: second } = await chats.askAboutOrder({ id: orderId, buyerId: buyer.userId }, stall.id, "Two");
+  await reports.report(buyer, first, { reason: "RUDE" });
+  await reports.report(buyer, second, { reason: "RUDE" });
+  // Writing on doesn't move it to the end.
+  await chats.write(seller, first, "Three");
+  assert.deepEqual((await reports.list({})).items.map(({ id }) => id).filter((id) => id === first || id === second), [first, second]);
+
+  const decided = await Promise.allSettled([
+    reports.decide(adminId, first, { decision: "KEEP" }), reports.decide(adminId, first, { decision: "CLOSE", reason: "It was rude." }), reports.report(seller, first, { reason: "OTHER" })
+  ]);
+  assert.equal(decided.slice(0, 2).filter(({ status }) => status === "fulfilled").length >= 1, true);
+  const { closedAt, reportedAt, reports: left } = await db.chat.findUnique({ where: { id: first }, include: { reports: true } });
+  // A report that nobody decided about is still there for the next one, and a closed one has none.
+  assert.equal(Boolean(reportedAt), left.length > 0);
+  assert.equal(Boolean(closedAt && left.length), false);
 });
 
 test("long conversations and long lists come in pages", async () => {

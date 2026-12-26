@@ -19,6 +19,9 @@ export function stallOfSeller(userId: string) {
   return { ...openStallWhere, sellerProfile: { ...openStallWhere.sellerProfile, userId } } satisfies Prisma.StoreWhereInput;
 }
 
+/** Waits for an administrator. */
+export const reportedChat = { closedAt: null, reportedAt: { not: null } } satisfies Prisma.ChatWhereInput;
+
 /** Conversations where the other side wrote something that this side hasn't read yet. */
 export function unreadBy(side: ChatSide, { buyerReadAt, stallReadAt }: Prisma.ChatFieldRefs): Prisma.ChatWhereInput {
   return side === ChatSide.BUYER

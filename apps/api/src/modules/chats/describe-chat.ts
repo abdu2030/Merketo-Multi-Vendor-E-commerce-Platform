@@ -13,6 +13,8 @@ export const chatSelect = {
   stallWroteAt: true,
   buyerReadAt: true,
   stallReadAt: true,
+  closedAt: true,
+  closedFor: true,
   store: { select: { ...stallNameSelect, ...pauseSelect, status: true, sellerProfile: { select: { status: true } } } },
   buyer: { select: { fullName: true } },
   product: { select: { slug: true, status: true, category: { select: { isActive: true } }, images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } } } },
@@ -39,7 +41,9 @@ export function describeTopic(chat: ChatRecord) {
     id: chat.id,
     about: aboutWhat(chat),
     stall: { name: chat.store.name, slug: chat.store.slug, awningColor: chat.store.awningColor, pause: findPause(chat.store) },
-    buyerName: publicName(chat.buyer?.fullName ?? chat.order?.contactName ?? "")
+    buyerName: publicName(chat.buyer?.fullName ?? chat.order?.contactName ?? ""),
+    /** Why an administrator closed it. Null while people can write in it. */
+    closedFor: chat.closedAt && (chat.closedFor ?? "")
   };
 }
 
