@@ -158,7 +158,7 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
               </Field>
             )}
             <CategoryField
-              categories={isKnown ? categories : [...categories, { ...product.category, description: null, parentId: null }]}
+              categories={isKnown ? categories : [...categories, { ...product.category, description: null, hasSale: false, parentId: null }]}
               onChange={(categoryId) => (categoryId ? change({ categoryId }) : undefined)}
               value={form.categoryId}
             />

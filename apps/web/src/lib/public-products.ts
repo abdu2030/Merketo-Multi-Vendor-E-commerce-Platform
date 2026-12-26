@@ -91,6 +91,8 @@ export type PublicProductQuery = {
   minPriceCents?: number;
   maxPriceCents?: number;
   inStock?: boolean;
+  /** Only what costs less than usual right now. */
+  sale?: boolean;
   stalls?: string[];
   colours?: string[];
   sizes?: string[];

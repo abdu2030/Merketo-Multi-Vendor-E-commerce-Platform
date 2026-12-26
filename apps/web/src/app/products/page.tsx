@@ -35,8 +35,8 @@ const usualSortOptions = [
 type Props = { searchParams: Promise<Params> };
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  const { category, page, products, search, title } = await loadList(await searchParams);
-  const query = new URLSearchParams({ ...(category ? { categorySlug: category.slug } : {}), ...(page > 1 ? { page: String(page) } : {}) });
+  const { category, onlySale, page, products, search, title } = await loadList(await searchParams);
+  const query = new URLSearchParams({ ...(category ? { categorySlug: category.slug } : {}), ...(onlySale ? { sale: "true" } : {}), ...(page > 1 ? { page: String(page) } : {}) });
   const isEmpty = products?.items.length === 0;
   const preview = describePage({
     title: page > 1 ? `${title}, page ${page}` : title,
@@ -55,6 +55,7 @@ async function loadList(params: Params) {
   const minPrice = read(params.minPrice);
   const maxPrice = read(params.maxPrice);
   const inStock = read(params.inStock) === "true";
+  const onlySale = read(params.sale) === "true";
   const stalls = readAll(params.stall);
   const colours = readAll(params.colour);
   const sizes = readAll(params.size);
@@ -71,6 +72,7 @@ async function loadList(params: Params) {
       minPriceCents: toCents(minPrice),
       maxPriceCents: toCents(maxPrice),
       inStock,
+      sale: onlySale,
       stalls,
       colours,
       sizes,
@@ -87,9 +89,9 @@ async function loadList(params: Params) {
   const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : [];
   const category = categories.find(({ slug }) => slug === categorySlug);
   const correctedSearch = products?.meta.correctedSearch;
-  const title = category?.name || (search ? `Results for “${correctedSearch ?? search}”` : params.sort === "newest" ? "New in" : "Everything");
+  const title = category?.name || (search ? `Results for “${correctedSearch ?? search}”` : onlySale ? "Sale" : params.sort === "newest" ? "New in" : "Everything");
 
-  return { arrivesWithin, categories, category, colours, correctedSearch, country, inStock, maxPrice, minPrice, page, products, search, sizes, sort, sortOptions, stalls, title };
+  return { arrivesWithin, categories, category, colours, correctedSearch, country, inStock, maxPrice, minPrice, onlySale, page, products, search, sizes, sort, sortOptions, stalls, title };
 }
 
 export default async function ProductsPage({ searchParams }: Props) {
@@ -102,7 +104,7 @@ export default async function ProductsPage({ searchParams }: Props) {
   }
 
   const list = await loadList(params);
-  const { arrivesWithin, categories, category, colours, correctedSearch, country, inStock, maxPrice, minPrice, products, search, sizes, sort, sortOptions, stalls, title } = list;
+  const { arrivesWithin, categories, category, colours, correctedSearch, country, inStock, maxPrice, minPrice, onlySale, products, search, sizes, sort, sortOptions, stalls, title } = list;
   const mainCategory = category?.parentId ? categories.find(({ id }) => id === category.parentId) : category;
   const choices = products?.choices ?? { stalls: [], colours: [], sizes: [], arrivesWithin: [] };
   // What was chosen before may not be possible for another country. It stays here, so that it can be changed.
@@ -113,10 +115,11 @@ export default async function ProductsPage({ searchParams }: Props) {
     ...sizes.map((size) => ({ label: `Size ${size}`, without: [`size=${size}`] })),
     minPrice && { label: `From $${minPrice}`, without: ["minPrice"] },
     maxPrice && { label: `Up to $${maxPrice}`, without: ["maxPrice"] },
+    onlySale && { label: "Sale prices", without: ["sale"] },
     arrivesWithin && { label: `Arrives within ${waits[arrivesWithin]}`, without: ["arrivesWithin"] },
     inStock && { label: "In stock", without: ["inStock"] }
   ].filter((filter) => typeof filter === "object");
-  const active = search ? undefined : (mainCategory?.slug ?? (params.sort === "newest" ? "new" : maxPrice === "50" ? "gifts" : undefined));
+  const active = search ? undefined : (mainCategory?.slug ?? (onlySale ? "sale" : params.sort === "newest" ? "new" : maxPrice === "50" ? "gifts" : undefined));
 
   return (
     <ShopFrame active={active} categories={categories} searchText={search}>
@@ -156,6 +159,10 @@ export default async function ProductsPage({ searchParams }: Props) {
                   <span className="text-muted">to</span>
                   <input aria-label="Highest price" className="field h-[42px]" defaultValue={maxPrice} inputMode="decimal" name="maxPrice" placeholder="Up to" />
                 </div>
+                <label className="mt-2.5 flex h-9 w-fit items-center gap-2.5">
+                  <input className="tick" defaultChecked={onlySale} name="sale" type="checkbox" value="true" />
+                  Only sale prices
+                </label>
               </fieldset>
               {choices.stalls.length < 2 && !stalls.length ? null : (
                 <FilterChoices
@@ -236,7 +243,7 @@ export default async function ProductsPage({ searchParams }: Props) {
                 action={
                   filters.length ? (
                     <Link className="btn" href={linkWith(params, filters.flatMap(({ without }) => without))}>
-                      Clear the filters
+                      {onlySale && filters.length === 1 ? "See everything" : "Clear the filters"}
                     </Link>
                   ) : (
                     <Link className="btn" href="/products">
@@ -244,9 +251,9 @@ export default async function ProductsPage({ searchParams }: Props) {
                     </Link>
                   )
                 }
-                title={search ? `Nothing matches “${search}”` : filters.length ? "Nothing matches these filters" : "Nothing on sale here yet"}
+                title={search ? `Nothing matches “${search}”` : onlySale && filters.length === 1 ? "No sale prices right now" : filters.length ? "Nothing matches these filters" : "Nothing on sale here yet"}
               >
-                {search ? "Check the spelling, or try a simpler word such as “mug” or “shoes”." : "New pieces go on sale all the time, so look again soon."}
+                {search ? "Check the spelling, or try a simpler word such as “mug” or “shoes”." : onlySale ? "Stalls choose their own days for a sale, so look again soon." : "New pieces go on sale all the time, so look again soon."}
               </Empty>
             )}
 
