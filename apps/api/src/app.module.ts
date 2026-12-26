@@ -25,6 +25,7 @@ import { PrismaModule } from "./modules/prisma/prisma.module";
 import { ProductsModule } from "./modules/products/products.module";
 import { ReturnsModule } from "./modules/returns/returns.module";
 import { ReviewsModule } from "./modules/reviews/reviews.module";
+import { SalePricesModule } from "./modules/sale-prices/sale-prices.module";
 import { SavedModule } from "./modules/saved/saved.module";
 import { SellerApplicationsModule } from "./modules/seller-applications/seller-applications.module";
 import { SellerDashboardModule } from "./modules/seller-dashboard/seller-dashboard.module";
@@ -67,6 +68,7 @@ const nodeEnv = process.env.NODE_ENV?.trim() || "development";
     AdminSellerApplicationsModule,
     AdminProductsModule,
     ReviewsModule,
+    SalePricesModule,
     SellerApplicationsModule,
     SellerDashboardModule,
     SellerOrdersModule,

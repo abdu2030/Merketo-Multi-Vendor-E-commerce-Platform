@@ -75,6 +75,8 @@ Principles applied:
 | PUT, DELETE | `/seller/store/pause` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; store id not accepted | Whether the own store is paused, and until when |
 | GET | `/seller/store/delivery` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own delivery prices |
 | PUT | `/seller/store/delivery` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; store id not accepted | Own delivery prices |
+| GET | `/seller/store/sale-prices` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own products, and their sales |
+| PUT, DELETE | `/seller/store/sale-prices/:productId` | Yes | SELLER | 404 unless the product belongs to the seller's own store | The sale of an own product |
 | GET | `/seller/store/discounts` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own discount codes and how often each was used |
 | POST | `/seller/store/discounts` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id`; store id not accepted; 409 if the code is taken | Own discount codes |
 | PUT, DELETE | `/seller/store/discounts/:id` | Yes | SELLER | 404 unless the code belongs to the seller's own store | Own discount codes |
