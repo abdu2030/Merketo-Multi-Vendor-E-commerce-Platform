@@ -163,6 +163,32 @@ test("a product can have 12 photos", async () => {
   assert.deepEqual((await read(id)).images.map(({ sortOrder }) => sortOrder).sort((a, b) => a - b), [...Array(12).keys()]);
 });
 
+test("a draft can be deleted for good, but not something on sale or something that was bought", async () => {
+  const draft = await createProduct({ status: "DRAFT", photos: 1 });
+  const onSale = await createProduct();
+  const bought = await createProduct({ status: "ARCHIVED" });
+  await order(bought.id, null);
+  await db.cart.create({ data: { visitorKeyHash: randomUUID(), items: { create: { productId: draft.id, quantity: 1 } } } });
+  deleted.length = 0;
+
+  await assert.rejects(products.deleteDraft(neighbour, draft.id), { status: 404 });
+  await assert.rejects(products.deleteDraft(maker, onSale.id), { status: 409 });
+  await assert.rejects(products.deleteDraft(maker, bought.id), { status: 409 });
+  assert.deepEqual(await products.deleteDraft(maker, draft.id), { id: draft.id });
+  assert.equal(await db.product.findUnique({ where: { id: draft.id } }), null);
+  assert.deepEqual(deleted.splice(0), draft.images.map(({ publicId }) => publicId));
+});
+
+test("something can't be deleted while a shopper is paying for it", async () => {
+  const product = await createProduct({ status: "ARCHIVED" });
+  const payment = await db.payment.create({ data: { providerRef: randomUUID(), amountCents: 2000, holdStatus: "HELD",
+    checkoutSnapshot: { items: [{ productId: "another", quantity: 1 }, { productId: product.id, quantity: 1 }] } } });
+
+  await assert.rejects(products.deleteDraft(maker, product.id), { status: 409, message: /paying for this right now/ });
+  await db.payment.update({ where: { id: payment.id }, data: { holdStatus: "RELEASED" } });
+  await products.deleteDraft(maker, product.id);
+});
+
 test("a new product goes straight to an administrator only with real words and a price", async () => {
   const create = (change) => products.create(maker, { categoryId, title: "Bowl " + randomUUID(), description, priceCents: 1900, stockQuantity: 1, status: "PENDING_REVIEW", ...change });
 

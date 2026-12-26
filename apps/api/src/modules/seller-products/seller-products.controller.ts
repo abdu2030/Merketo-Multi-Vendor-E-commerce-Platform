@@ -56,7 +56,7 @@ export class SellerProductsController {
   }
 
   @Delete(":id")
-  delete(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseCuidPipe) id: string) {
-    return this.sellerProductsService.archive(user.id, id);
+  deleteDraft(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseCuidPipe) id: string) {
+    return this.sellerProductsService.deleteDraft(user.id, id);
   }
 }
