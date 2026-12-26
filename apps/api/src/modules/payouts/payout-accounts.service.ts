@@ -3,6 +3,7 @@ import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { AuthService } from "../auth/auth.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { StallOpeningService } from "../stalls/stall-opening.service";
 import { PayoutAccountDto } from "./dto/payout-account.dto";
 import { findOpenStall } from "./open-stall";
 
@@ -19,7 +20,8 @@ export class PayoutAccountsService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly auditLogs: AuditLogsService,
-    private readonly emailQueue: EmailQueueService
+    private readonly emailQueue: EmailQueueService,
+    private readonly opening: StallOpeningService
   ) {}
 
   async get(userId: string) {
@@ -34,7 +36,7 @@ export class PayoutAccountsService {
 
     await this.auth.confirmPassword(userId, password);
 
-    const { account, user } = await this.prisma.$transaction(async (tx) => {
+    const { account, user } = await this.opening.change(storeId, async (tx) => {
       const account = await tx.payoutAccount.create({ data: { storeId, ...details } });
       const { bank, ending } = describeAccount(account);
 

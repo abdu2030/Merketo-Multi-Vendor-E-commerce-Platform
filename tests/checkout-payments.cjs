@@ -22,6 +22,7 @@ const { BuyerReviewsService } = require("../apps/api/dist/modules/reviews/buyer-
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { TaxRatesService } = require("../apps/api/dist/modules/tax/tax-rates.service");
+const { StallOpeningService } = require("../apps/api/dist/modules/stalls/stall-opening.service");
 const { coupons, database, totalOf, webhookSecret } = require("./browser/fixture.cjs");
 
 const values = {
@@ -2295,7 +2296,7 @@ async function createTwoAtOneStall() {
 
 async function setDelivery({ storeId }, rates) {
   const { sellerProfile } = await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } });
-  await new SellerDeliveryService(prisma).replace(sellerProfile.userId, { dispatchDays: 1, rates });
+  await new SellerDeliveryService(prisma, new StallOpeningService(prisma)).replace(sellerProfile.userId, { dispatchDays: 1, rates });
 }
 
 const createAdmin = () =>

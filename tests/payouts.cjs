@@ -13,6 +13,7 @@ const { PayoutAccountsService } = require("../apps/api/dist/modules/payouts/payo
 const { PayoutMaker } = require("../apps/api/dist/modules/payouts/payout-maker.service");
 const { PayoutsService } = require("../apps/api/dist/modules/payouts/payouts.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { StallOpeningService } = require("../apps/api/dist/modules/stalls/stall-opening.service");
 const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
@@ -24,7 +25,7 @@ const auth = {
     if (password !== "right") throw Object.assign(new Error("That isn’t your password."), { status: 403 });
   }
 };
-const accounts = new PayoutAccountsService(prisma, auth, auditLogs, emailQueue);
+const accounts = new PayoutAccountsService(prisma, auth, auditLogs, emailQueue, new StallOpeningService(prisma));
 const maker = new PayoutMaker(prisma);
 const payouts = new PayoutsService(prisma);
 const admin = new AdminPayoutsService(prisma, auditLogs, emailQueue);

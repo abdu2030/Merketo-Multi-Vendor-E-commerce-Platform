@@ -3,12 +3,14 @@ import { ProductStatus } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { enterShop } from "../sale-prices/price-history";
+import { StallOpeningService } from "../stalls/stall-opening.service";
 
 @Injectable()
 export class AdminProductsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditLogs: AuditLogsService
+    private readonly auditLogs: AuditLogsService,
+    private readonly opening: StallOpeningService
   ) {}
 
   getPending() {
@@ -40,7 +42,7 @@ export class AdminProductsService {
       throw new ConflictException("Only pending review products can be approved.");
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    return this.opening.change(product.storeId, async (tx) => {
       const { count } = await tx.product.updateMany({
         where: { id: product.id, status: ProductStatus.PENDING_REVIEW, updatedAt: seenAt ? new Date(seenAt) : undefined },
         data: { status: ProductStatus.APPROVED }

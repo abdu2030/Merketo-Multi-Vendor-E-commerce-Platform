@@ -6,6 +6,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { lockProducts } from "../products/product-stock";
 import { assertSameStatus } from "../seller-products/product-check";
 import { MOST_PHOTOS } from "../seller-products/product-photos";
+import { StallOpeningService } from "../stalls/stall-opening.service";
 import { UploadImageDto, UploadProductImageDto } from "./dto/upload-image.dto";
 
 const uploadRateLimitWindowMs = 60_000;
@@ -23,6 +24,7 @@ export class SellerUploadsService {
   constructor(
     private readonly cloudinary: CloudinaryService,
     private readonly prisma: PrismaService,
+    private readonly opening: StallOpeningService,
     private readonly securityLogger: SecurityLoggerService = new SecurityLoggerService()
   ) {}
 
@@ -59,23 +61,21 @@ export class SellerUploadsService {
     this.assertUploadRateLimit(userId);
     const store = await this.findApprovedStore(userId);
     const uploaded = await this.cloudinary.uploadImage(dto.file, `stores/${store.id}/banner`);
-    const updatedStore = await this.prisma.store.update({
-      where: { id: store.id },
-      data: { bannerUrl: uploaded.url },
-      select: storeUploadSelect
-    });
-
-    await this.prisma.auditLog.create({
-      data: {
-        actorUserId: userId,
-        action: "STORE_BANNER_UPLOADED",
-        entity: "Store",
-        entityId: store.id,
-        metadata: {
-          publicId: uploaded.publicId,
-          url: uploaded.url
+    const updatedStore = await this.opening.change(store.id, async (tx) => {
+      await tx.auditLog.create({
+        data: {
+          actorUserId: userId,
+          action: "STORE_BANNER_UPLOADED",
+          entity: "Store",
+          entityId: store.id,
+          metadata: {
+            publicId: uploaded.publicId,
+            url: uploaded.url
+          }
         }
-      }
+      });
+
+      return tx.store.update({ where: { id: store.id }, data: { bannerUrl: uploaded.url }, select: storeUploadSelect });
     });
 
     return {
