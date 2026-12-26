@@ -46,3 +46,11 @@ async function changeStock(tx: Prisma.TransactionClient, { productId, variantId 
 function inLockOrder<Item extends StockItem>(items: Item[]) {
   return [...items].sort((a, b) => (a.productId < b.productId ? -1 : 1));
 }
+
+/**
+ * Nobody else can change these products until the transaction ends. Checkouts take them in the same order.
+ * New orders and carts can still point at them, in any order, so they never wait for this and this never waits for them.
+ */
+export async function lockProducts(tx: Prisma.TransactionClient, productIds: string[]) {
+  await tx.$queryRaw`SELECT id FROM products WHERE id IN (${Prisma.join(productIds)}) ORDER BY id COLLATE "C" FOR NO KEY UPDATE`;
+}

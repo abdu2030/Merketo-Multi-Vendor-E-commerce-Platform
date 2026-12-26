@@ -147,14 +147,7 @@ Errors use:
   "currency": "USD",
   "stockQuantity": 10,
   "status": "PENDING_REVIEW",
-  "tags": ["demo", "qa"],
-  "images": [
-    {
-      "url": "https://res.cloudinary.com/demo/image/upload/sample.jpg",
-      "altText": "Demo product",
-      "sortOrder": 0
-    }
-  ]
+  "tags": ["demo", "qa"]
 }
 ```
 

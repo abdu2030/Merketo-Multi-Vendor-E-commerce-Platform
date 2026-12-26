@@ -39,8 +39,8 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /seller-applications` | `CreateSellerApplicationDto` | Explicit application fields with `userId` from token |
 | `PATCH /seller/store/settings` | `UpdateStoreSettingsDto` | Explicit seller profile/store update maps |
 | `PUT /seller/store/delivery` | `UpdateDeliveryDto` | Known places only, once each; whole cents and days within limits; store id from the token |
-| `POST /seller/products` | `CreateSellerProductDto` | Explicit product, image, variant, audit, and inventory mappings |
-| `PATCH /seller/products/:id` | `UpdateSellerProductDto` + `ParseCuidPipe` | Explicit product/image/variant mappings after ownership check |
+| `POST /seller/products` | `CreateSellerProductDto` | Explicit product, variant, audit, and inventory mappings; no photo addresses |
+| `PATCH /seller/products/:id` | `UpdateSellerProductDto` + `ParseCuidPipe` | Explicit product/variant mappings after ownership check; no photo addresses |
 | `PATCH /seller/products/:id/archive` | `ParseCuidPipe` route param | Explicit status update after ownership check |
 | `DELETE /seller/products/:id` | `ParseCuidPipe` route param | Same archive path; explicit status update |
 | `POST /seller/uploads/store/logo` | `UploadImageDto` | Explicit store logo URL update after store ownership check |
