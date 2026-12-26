@@ -88,6 +88,10 @@ Principles applied:
 | GET | `/seller/orders` | Yes | SELLER | Store resolved by `user.id`; items scoped to store id | Own revenue/order item metrics; the buyer's name, email, and until it arrives also the delivery address and phone for the courier |
 | GET | `/seller/orders/:itemId` | Yes | SELLER | `OrderItem.id + storeId`; 404 if not owned | Own seller order item; processor ref omitted |
 | PATCH | `/seller/orders/:itemId/fulfillment` | Yes | SELLER | `OrderItem.id + storeId`; 404 if not owned | Own fulfillment result |
+| GET | `/seller/payouts` | Yes | SELLER | Approved store resolved by `user.id` | Own payouts and the orders that wait for one |
+| GET | `/seller/payouts/:id` | Yes | SELLER | `Payout.id` + own approved store; 404 if not owned | Own payout with its sales and refunds; the account's last four digits |
+| GET | `/seller/payouts/account` | Yes | SELLER | Approved store resolved by `user.id` | Bank, name and the last four digits |
+| PUT | `/seller/payouts/account` | Yes | SELLER | Approved store resolved by `user.id`; needs the password again, with its own limit on guesses; the seller gets an email | Bank, name and the last four digits |
 | GET | `/seller/returns` | Yes | SELLER | Approved store resolved by `user.id`; only its own returns | Own returns |
 | GET | `/seller/reviews` | Yes | SELLER | Approved store resolved by `user.id`; only reviews of its own products that everyone can see | Public review data |
 | POST, DELETE | `/seller/reviews/:reviewId/reply` | Yes | SELLER | `Review.id` + own approved store; 404 if not owned | None |
@@ -108,6 +112,9 @@ Principles applied:
 | POST | `/admin/returns/:returnId/answer` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | Yes | ADMIN | Admin role gate; `Refund.id + orderId`; only when it didn't get through | None |
+| GET | `/admin/payouts` | Yes | ADMIN | Admin role gate | Payouts; the whole account number only while there is something to send |
+| POST | `/admin/payouts/:id/sent` | Yes | ADMIN | Admin role gate; actor from `user.id`; the account has to be that stall's; 409 if someone else was first | None |
+| POST | `/admin/payouts/:id/failed` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 if someone else was first | None |
 | GET | `/admin/products/pending` | Yes | ADMIN | Admin role gate | Pending product data |
 | GET | `/admin/products/:id` | Yes | ADMIN | Admin role gate; 404 if missing | Product moderation detail |
 | PATCH | `/admin/products/:id/approve` | Yes | ADMIN | Admin role gate; actor from `user.id` | Moderated product |
@@ -140,13 +147,13 @@ Principles applied:
 | --- | --- | --- |
 | Inventory | Managed through seller product stock changes and audit logs | Seller product ownership required before stock changes |
 | Payments | Created and updated through checkout/webhook services only | Buyer identity comes from the payment row, checked against session metadata; webhooks require Stripe signature |
-| Payouts | Prisma model exists but no payout endpoints present | Deny by absence |
+| Amounts of payouts | Worked out by the API every Friday, see `docs/payouts.md` | No request sets an amount, and the API doesn't move money |
 ## Stage 19 Operational Authorization Review
 
 Review date: 2026-07-17
 
 - Admin endpoints remain role-gated with `Role.ADMIN`; no public Swagger/OpenAPI route is exposed for endpoint discovery.
 - Payment state changes remain restricted to backend checkout/provider verification paths; clients cannot mark orders paid.
-- Payouts remain deny-by-absence because no public payout endpoint is present.
+- Payouts: only an administrator can say that one was sent, and no request sets its amount. A seller needs their password to change where the money goes.
 - Bootstrap admin creation is environment-driven and should be run only during controlled deployment or seeding. Rotate bootstrap credentials after first production use.
 - Future endpoints must be added to this matrix before release with method, route, auth requirement, allowed roles, ownership check, and sensitive returned data.
