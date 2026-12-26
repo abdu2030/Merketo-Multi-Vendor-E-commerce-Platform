@@ -101,6 +101,14 @@ export function SellerToday() {
         <p className="mt-4 max-w-xl text-muted">New orders show up here as soon as they’re paid.</p>
       )}
 
+      {toSend.count > 1 ? (
+        <p className="mt-3">
+          <Link className="link" href="/dashboard/seller/orders/packing-slips">
+            Print all packing slips
+          </Link>
+        </p>
+      ) : null}
+
       <div className="my-10">
         <Figures>
           <Figure
@@ -186,7 +194,7 @@ function OrderRow({ order: { city, id: orderId, isBeingPacked, items, orderNumbe
   const quantity = items.reduce((total, item) => total + item.quantity, 0);
 
   return (
-    <li className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-line py-3 sm:grid-cols-[52px_minmax(0,1fr)_160px_120px]">
+    <li className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-line py-3 sm:grid-cols-[52px_minmax(0,1fr)_auto] xl:grid-cols-[52px_minmax(0,1fr)_160px_auto]">
       <Photo alt="" className="h-[52px] w-[52px] self-start" src={items[0].productImage} />
       <div className="min-w-0">
         {items.slice(0, MOST_LINES).map(({ id, optionLabel, productTitle, quantity: many }) => (
@@ -201,14 +209,19 @@ function OrderRow({ order: { city, id: orderId, isBeingPacked, items, orderNumbe
         {more > 0 ? <p className="text-sm">and {plural(more, "other thing")}</p> : null}
         <p className="truncate text-sm text-muted">{[orderNumber, plural(quantity, "item"), city].filter(Boolean).join(", ")}</p>
       </div>
-      <div className="col-start-2 flex items-center justify-between gap-4 sm:contents">
+      <div className="col-start-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:col-start-3 sm:grid sm:justify-items-end xl:contents">
         <div className="text-sm">
           {sendBy ? <DueDay className="font-semibold" sendBy={sendBy} /> : <p className="font-semibold">Paid {formatDate(placedAt)}</p>}
           {isBeingPacked ? <p className="text-muted">Being packed</p> : null}
         </div>
-        <Link className="btn btn-outline btn-small flex-none" href={`/dashboard/seller/orders#${orderId}`}>
-          Send<span className="sr-only"> order {orderNumber}</span>
-        </Link>
+        <div className="flex items-center gap-5">
+          <Link className="link" href={`/dashboard/seller/orders#${orderId}`}>
+            Send<span className="sr-only"> order {orderNumber}</span>
+          </Link>
+          <Link className="btn btn-outline btn-small flex-none" href={`/dashboard/seller/orders/packing-slips?order=${orderId}`}>
+            Packing slip<span className="sr-only"> for order {orderNumber}</span>
+          </Link>
+        </div>
       </div>
     </li>
   );
