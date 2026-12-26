@@ -1,3 +1,4 @@
+import { AskStall } from "@/components/chats/ask-stall";
 import { DeliveryFacts } from "@/components/products/delivery-facts";
 import { OptionPicker, ProductChoice, ProductPhotos, ProductPrice } from "@/components/products/product-choice";
 import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
@@ -16,7 +17,7 @@ type SheetProduct = Pick<
 >;
 
 /** What only a product in the shop has. A seller's preview goes without. */
-type Live = Pick<PublicProductDetail, "averageRating" | "delivery" | "reviewCount"> & { country: string; pause: StallPause | null };
+type Live = Pick<PublicProductDetail, "averageRating" | "delivery" | "reviewCount"> & { country: string; pause: StallPause | null; slug: string };
 
 /** A product the way shoppers see it. The seller's preview uses the same one, so that the two can't grow apart. */
 export function ProductSheet({ live, product, store }: { live?: Live; product: SheetProduct; store: NamedStall }) {
@@ -87,6 +88,8 @@ export function ProductSheet({ live, product, store }: { live?: Live; product: S
             </p>
           </div>
         </div>
+
+        {live ? <AskStall product={{ id, slug: live.slug, title }} stall={store.name} /> : null}
 
         {tags.length ? (
           <p className="mt-5 text-sm text-muted">
