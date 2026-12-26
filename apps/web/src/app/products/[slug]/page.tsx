@@ -77,7 +77,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
           <span>{title}</span>
         </nav>
 
-        <ProductSheet live={{ averageRating, country, delivery, pause: store.pause, reviewCount }} product={{ ...product, images: photos }} store={store} />
+        <ProductSheet live={{ averageRating, country, delivery, pause: store.pause, reviewCount, slug: product.slug }} product={{ ...product, images: photos }} store={store} />
 
         <div className="mt-14 scroll-mt-4 border-t border-line pt-10 lg:mt-[72px]" id="reviews">
           <WhatBuyersSay

@@ -61,6 +61,10 @@ export function getChat({ path, token }: ChatAccess, id: string, before?: string
   return apiRequest<ChatSummary & ChatMessages>(`${path}/${id}${before ? `?before=${before}` : ""}`, { token });
 }
 
+export function askAboutProduct(token: string, productId: string, text: string) {
+  return post<SentMessage>(buyerChats(token), `/products/${productId}`, { text });
+}
+
 export function writeMessage(access: ChatAccess, id: string, text: string) {
   return post<SentMessage>(access, `/${id}/messages`, { text });
 }
