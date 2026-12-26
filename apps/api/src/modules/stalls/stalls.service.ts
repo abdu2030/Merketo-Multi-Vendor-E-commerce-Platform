@@ -5,6 +5,7 @@ import { findCountry } from "../delivery/places";
 import { PrismaService } from "../prisma/prisma.service";
 import { ProductsService, buildPublicVisibilityWhere, openStallWhere } from "../products/products.service";
 import { describeReview, REVIEWS_ON_A_PAGE, reviewSelect } from "../reviews/what-to-review";
+import { stallNameSelect } from "./stall-name";
 
 const STALLS_ON_A_PAGE = 12;
 
@@ -88,8 +89,7 @@ export class StallsService {
       where: { ...openStallWhere, slug },
       select: {
         id: true,
-        name: true,
-        slug: true,
+        ...stallNameSelect,
         description: true,
         bannerUrl: true,
         deliveryNote: true,

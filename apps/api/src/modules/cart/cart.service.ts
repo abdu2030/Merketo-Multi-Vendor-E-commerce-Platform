@@ -7,6 +7,7 @@ import { findDiscount } from "../discounts/discount";
 import type { Theirs } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, withChosenVariant } from "../products/product-options";
+import { StallName, stallNameSelect } from "../stalls/stall-name";
 import { findTaxRate, workOutTax } from "../tax/tax";
 import { CartCacheService } from "./cart-cache.service";
 import { CartOwner, createCartKey, hashCartKey } from "./cart-owner";
@@ -521,8 +522,7 @@ const cartSelect = {
           store: {
             select: {
               id: true,
-              name: true,
-              slug: true,
+              ...stallNameSelect,
               status: true,
               sellerProfile: {
                 select: {
@@ -572,10 +572,8 @@ type SelectedCart = {
       stockQuantity: number;
       status: ProductStatus;
       category: { id: string; name: string; slug: string; isActive: boolean };
-      store: {
+      store: StallName & {
         id: string;
-        name: string;
-        slug: string;
         status: SellerStatus;
         sellerProfile: { status: SellerStatus };
       };
@@ -705,7 +703,8 @@ function formatCart(cart: SelectedCart) {
         store: {
           id: item.product.store.id,
           name: item.product.store.name,
-          slug: item.product.store.slug
+          slug: item.product.store.slug,
+          awningColor: item.product.store.awningColor
         },
         image: item.product.images[0] ?? null
       },

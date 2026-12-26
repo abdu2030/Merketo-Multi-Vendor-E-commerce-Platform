@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { ProductsService, openStallWhere } from "../products/products.service";
+import { stallNameSelect } from "./stall-name";
 
 const MOST_SHOWN = 60;
 
@@ -17,7 +18,7 @@ export class FollowsService {
       where: { userId, store: openStallWhere },
       orderBy: { createdAt: "desc" },
       take: MOST_SHOWN,
-      select: { store: { select: { id: true, name: true, slug: true, description: true, bannerUrl: true } } }
+      select: { store: { select: { id: true, ...stallNameSelect, description: true, bannerUrl: true } } }
     });
     const stalls = await this.products.getStalls(follows.map(({ store }) => store.id), 0);
 

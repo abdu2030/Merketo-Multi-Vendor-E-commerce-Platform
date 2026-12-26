@@ -1,15 +1,17 @@
+import type { StallName } from "../stalls/stall-name";
+
 /** The most to offer of each kind, and so the most that can be ticked. */
 export const MOST_CHOICES = 40;
 const namedSizes = ["xxs", "xs", "extra small", "s", "small", "m", "medium", "l", "large", "xl", "extra large", "xxl", "2xl", "3xl", "4xl"];
 
-type Listed = { optionNames: string[]; store: { name: string; slug: string }; variants: { optionValues: string[] }[] };
+type Listed = { optionNames: string[]; store: StallName; variants: { optionValues: string[] }[] };
 
 const isColour = (optionName: string) => /colou?r/i.test(optionName);
 export const isSize = (optionName: string) => /\bsizes?\b/i.test(optionName);
 
 /** What a shopper can narrow these products down by. Sellers name their own options, so only colours and sizes are known. */
 export function listChoices(products: Listed[]) {
-  const stalls = new Map<string, { name: string; slug: string; count: number }>();
+  const stalls = new Map<string, StallName & { count: number }>();
   const colours = new Map<string, { name: string; count: number }>();
   const sizes = new Map<string, { name: string; count: number }>();
 
@@ -30,7 +32,7 @@ export function listChoices(products: Listed[]) {
   }
 
   return {
-    stalls: mostCommon(stalls).map(({ name, slug }) => ({ name, slug })),
+    stalls: mostCommon(stalls).map(({ awningColor, name, slug }) => ({ name, slug, awningColor })),
     colours: mostCommon(colours).map(({ name }) => name),
     sizes: mostCommon(sizes).map(({ name }) => name).sort(compareSizes)
   };
