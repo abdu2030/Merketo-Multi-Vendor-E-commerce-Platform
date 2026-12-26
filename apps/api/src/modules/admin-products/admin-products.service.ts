@@ -42,7 +42,7 @@ export class AdminProductsService {
       throw new ConflictException("Only pending review products can be approved.");
     }
 
-    return this.opening.change(product.storeId, async (tx) => {
+    return this.opening.change(product.storeId, async (tx, isOpen) => {
       const { count } = await tx.product.updateMany({
         where: { id: product.id, status: ProductStatus.PENDING_REVIEW, updatedAt: seenAt ? new Date(seenAt) : undefined },
         data: { status: ProductStatus.APPROVED }
@@ -52,7 +52,10 @@ export class AdminProductsService {
         throw new ConflictException("The stall has changed this product since you opened it. Look at it again first.");
       }
 
-      await enterShop(tx, product.id);
+      // In a stall that isn't open yet, it waits for the day that shoppers can see it.
+      if (isOpen) {
+        await enterShop(tx, product.id);
+      }
 
       await this.auditLogs.create(
         {
