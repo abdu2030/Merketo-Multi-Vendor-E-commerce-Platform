@@ -50,6 +50,11 @@ export function formatDateTime(value: string) {
   );
 }
 
+/** 14:05 */
+export function formatTime(value: string) {
+  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+}
+
 export function plural(count: number, one: string, many = `${one}s`) {
   return `${formatCount(count)} ${count === 1 ? one : many}`;
 }
