@@ -37,7 +37,8 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /seller/reviews/:reviewId/reply` | `ReplyDto` + `ParseCuidPipe` | A text without links |
 | `POST /admin/reviews/:reviewId/decision` | `DecideReviewDto` + `ParseCuidPipe` | One of four decisions; a reason is needed when words go away |
 | `POST /seller-applications` | `CreateSellerApplicationDto` | Explicit application fields with `userId` from token |
-| `PATCH /seller/store/settings` | `UpdateStoreSettingsDto` | Explicit seller profile/store update maps |
+| `PATCH /seller/store/settings` | `UpdateStoreSettingsDto` | Explicit seller profile/store update maps; the awning is one of five known colours |
+| `PUT /seller/store/pause` | `PauseStallDto` | Only a day, from tomorrow and at most a year ahead; store id from the token |
 | `PUT /seller/store/delivery` | `UpdateDeliveryDto` | Known places only, once each; whole cents and days within limits; store id from the token |
 | `PATCH /seller/products/stock` | `ChangeStockDto` | 1 to 500 whole numbers within limits, one for each thing; ownership of every product checked first |
 | `POST /seller/products/drafts` | `StartDraftDto` | Only a name and a category; everything else starts empty |
