@@ -1,6 +1,6 @@
 // A new stall opens by itself with the last of the four things it needs, and shoppers can't see it before that.
 // These tests run the compiled code against a real PostgreSQL database.
-const { test, before, after } = require("node:test");
+const { test, before, beforeEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { readFileSync } = require("node:fs");
@@ -26,8 +26,8 @@ const { database } = require("./browser/fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
 const auditLogs = new AuditLogsService(prisma, { log() {} });
-const emailQueue = { enqueue: async () => true };
-const opening = new StallOpeningService(prisma);
+const emailQueue = { enqueue: async (id, job) => void emails.push({ id, ...job }) };
+const opening = new StallOpeningService(prisma, emailQueue);
 const cloudinary = { uploadImage: async () => ({ publicId: randomUUID(), url: "https://photos.example/stall.jpg" }) };
 const uploads = new SellerUploadsService(cloudinary, prisma, opening, { log() {} });
 const delivery = new SellerDeliveryService(prisma, opening);
@@ -43,10 +43,15 @@ const follows = new FollowsService(prisma, shop);
 
 let categoryId;
 let adminId;
+let emails;
 
 before(async () => {
   categoryId = (await db.category.create({ data: { name: "Opening fixture", slug: randomUUID() } })).id;
   adminId = (await createUser("ADMIN")).id;
+});
+
+beforeEach(() => {
+  emails = [];
 });
 
 after(() => Promise.all([db.$disconnect(), prisma.$disconnect()]));
@@ -63,6 +68,7 @@ test("whatever comes last, the stall opens with it, and shoppers can't see it be
   for (const last of names) {
     const stall = await createStall();
     const buyer = await createUser();
+    emails = [];
 
     for (const name of [...names.filter((name) => name !== last), last]) {
       assert.equal(await isSeen(stall), false);
@@ -77,10 +83,12 @@ test("whatever comes last, the stall opens with it, and shoppers can't see it be
     assert.ok(Date.now() - openedAt < 10_000);
     assert.deepEqual((await stalls.getOne(stall.slug)).openedAt, openedAt);
     assert.equal(await db.auditLog.count({ where: { entityId: stall.id, action: "STORE_OPENED" } }), 1);
+    assert.deepEqual(emails.filter(({ kind }) => kind === "stall-open").map(({ storeName, storeSlug, to }) => [storeName, storeSlug, to]), [[stall.name, stall.slug, stall.email]]);
 
     // Whatever changes later, it doesn't open twice.
     await steps[last === "product" ? "hasDelivery" : last](stall);
     assert.deepEqual((await read(stall)).openedAt, openedAt);
+    assert.equal(emails.filter(({ kind }) => kind === "stall-open").length, 1);
   }
 });
 
@@ -93,6 +101,7 @@ test("the last two things can happen at the same moment", async () => {
       await Promise.all(pair.map((name) => steps[name](stall)));
 
       assert.equal(await isSeen(stall), true, pair.join());
+      assert.equal(emails.filter(({ to, kind }) => to === stall.email && kind === "stall-open").length, 1);
       assert.notEqual((await db.product.findUniqueOrThrow({ where: { id: stall.productId } })).inShopSince, null);
     }
   }
@@ -116,6 +125,7 @@ test("a product that we approve while the stall opens is in the shop too, and th
   await both;
 
   assert.equal(await db.auditLog.count({ where: { entityId: stall.id, action: "STORE_OPENED" } }), 1);
+  assert.equal(emails.filter(({ kind }) => kind === "stall-open").length, 1);
   assert.equal(await db.product.count({ where: { storeId: stall.id, status: "APPROVED", inShopSince: { not: null } } }), 2);
 });
 
@@ -231,14 +241,16 @@ test("an open stall stays open without anything in it", async () => {
   assert.equal((await dashboard.getDashboard(stall.userId)).setup, null);
 });
 
-test("a suspended stall stays hidden until we let it back in", async () => {
+test("a suspended stall stays hidden, and hears nothing until we let it back in", async () => {
   const stall = await createStall();
   for (const name of names.slice(0, 3)) await steps[name](stall);
   await db.store.update({ where: { id: stall.id }, data: { status: "SUSPENDED" } });
+  emails = [];
 
   await steps.product(stall);
 
   assert.equal(await isSeen(stall), false);
+  assert.deepEqual(emails, []);
   await db.store.update({ where: { id: stall.id }, data: { status: "APPROVED" } });
   assert.equal(await isSeen(stall), true);
 });
@@ -266,13 +278,13 @@ function createUser(role = "BUYER") {
 
 /** A stall that isn't open yet, with one product. */
 async function createStall(product) {
-  const { id: userId } = await createUser();
+  const { email, id: userId } = await createUser();
   const name = "Kiln " + randomUUID();
   const { id, slug } = await db.store.create({ data: { name, slug: randomUUID(), description: "Pots from a small kiln.", openedAt: null, sellerProfile: { create: { userId, status: "APPROVED" } } } });
   const productId = await createProduct(id, product);
   const { slug: productSlug } = await db.product.findUniqueOrThrow({ where: { id: productId } });
 
-  return { id, productId, productSlug, slug, userId };
+  return { id, email, name, productId, productSlug, slug, userId };
 }
 
 async function createProduct(storeId, more = {}) {

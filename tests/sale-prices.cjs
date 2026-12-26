@@ -20,7 +20,7 @@ const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? datab
 const sales = new SalePricesService(prisma);
 const shop = new ProductsService(prisma);
 const products = new SellerProductsService(prisma, {});
-const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }), new StallOpeningService(prisma));
+const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }), new StallOpeningService(prisma, {}));
 
 const DAY_MS = 86_400_000;
 const at = (days) => new Date(Date.now() + days * DAY_MS);

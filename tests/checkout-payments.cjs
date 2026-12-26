@@ -2296,7 +2296,7 @@ async function createTwoAtOneStall() {
 
 async function setDelivery({ storeId }, rates) {
   const { sellerProfile } = await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } });
-  await new SellerDeliveryService(prisma, new StallOpeningService(prisma)).replace(sellerProfile.userId, { dispatchDays: 1, rates });
+  await new SellerDeliveryService(prisma, new StallOpeningService(prisma, {})).replace(sellerProfile.userId, { dispatchDays: 1, rates });
 }
 
 const createAdmin = () =>
