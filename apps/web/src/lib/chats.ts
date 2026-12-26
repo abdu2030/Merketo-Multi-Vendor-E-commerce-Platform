@@ -1,5 +1,6 @@
 import { apiRequest } from "./api";
 import type { NamedStall, StallPause } from "./named-stall";
+import { type OrderAccess, orderWithLink } from "./orders";
 
 export type ChatSide = "BUYER" | "STALL";
 
@@ -41,6 +42,16 @@ export const buyerChats = (token: string | null): ChatAccess => ({
   token
 });
 
+/** For someone without an account, who only sees what is about their order. */
+export function visitorChats(linkKey: string): ChatAccess {
+  const { page, path } = orderWithLink(linkKey);
+
+  return { orderPage: () => page, page: `${page}/messages`, path: `${path}/chats`, side: "BUYER" };
+}
+
+/** The conversations of whoever has this order. */
+export const chatsWithOrder = ({ key, token }: OrderAccess) => ("linkKey" in key ? visitorChats(key.linkKey) : buyerChats(token ?? null));
+
 /** The person that you write to. */
 export const otherSide = ({ side }: ChatAccess): ChatSide => (side === "BUYER" ? "STALL" : "BUYER");
 
@@ -63,6 +74,10 @@ export function getChat({ path, token }: ChatAccess, id: string, before?: string
 
 export function askAboutProduct(token: string, productId: string, text: string) {
   return post<SentMessage>(buyerChats(token), `/products/${productId}`, { text });
+}
+
+export function writeAboutOrder(order: OrderAccess, storeId: string, text: string) {
+  return post<SentMessage>(chatsWithOrder(order), "orderId" in order.key ? `/orders/${order.key.orderId}` : "", { storeId, text });
 }
 
 export function writeMessage(access: ChatAccess, id: string, text: string) {

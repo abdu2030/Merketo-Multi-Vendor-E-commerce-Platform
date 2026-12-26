@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { WriteTo } from "@/components/chats/write-to";
 import { BuyAgain } from "@/components/orders/buy-again";
 import { BuyerReturns } from "@/components/orders/buyer-returns";
 import { OrderItem, OrderView } from "@/components/orders/order-view";
@@ -11,6 +12,7 @@ import { Dialog } from "@/components/ui/dialog";
 import Link from "@/components/ui/link";
 import { Notice } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
+import { chatsWithOrder, writeAboutOrder } from "@/lib/chats";
 import { formatDays, formatMoney, messageFrom } from "@/lib/format";
 import { BuyerOrderDetail, Cancellable, cancelOrder, getOrder, OrderAccess, wasPaid } from "@/lib/orders";
 import { addReturnPhoto, askForReturn } from "@/lib/returns";
@@ -46,6 +48,31 @@ export function BuyerOrder({ access, onChange, order }: { access: OrderAccess; o
     setReturning(null);
   }
 
+  /** Cancels what the stall still has, or gives something back that it sent. */
+  function changeParcel(items: OrderItem[]) {
+    const offer = order.cancellable.find(({ itemIds }) => items.some(({ id }) => itemIds.includes(id)));
+
+    if (offer) {
+      return (
+        <button className="link py-1 text-sm" onClick={() => setCancelling(offer)} type="button">
+          {cancelsAll(offer) ? "Cancel order" : <>Cancel<span className="sr-only"> what {items[0].store.name} hasn’t sent</span></>}
+        </button>
+      );
+    }
+
+    const returnable = returnableOf(items)?.items.filter(({ itemId }) => items.some(({ id }) => id === itemId)) ?? [];
+    const until = returnable.flatMap((item) => item.until ?? []).sort()[0];
+
+    return returnable.length ? (
+      <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+        <button className="link py-1" onClick={() => setReturning(items)} type="button">
+          Return something<span className="sr-only"> to {items[0].store.name}</span>
+        </button>
+        {until ? <span className="text-muted">until {formatDays(until, until)}</span> : null}
+      </p>
+    ) : null;
+  }
+
   const cancel = (offer: Cancellable) => change(cancelOrder(access, offer), offer.amountCents ? `Cancelled. You get ${formatMoney(offer.amountCents, currency)} back.` : "Cancelled.");
 
   return (
@@ -64,27 +91,22 @@ export function BuyerOrder({ access, onChange, order }: { access: OrderAccess; o
         order={order}
         renderBelowItem={(item) => <YourReview access={access} item={item} onChange={change} order={order} />}
         renderParcelAction={(items) => {
-          const offer = order.cancellable.find(({ itemIds }) => items.some(({ id }) => itemIds.includes(id)));
+          const [{ store }] = items;
 
-          if (offer) {
-            return (
-              <button className="link py-1 text-sm" onClick={() => setCancelling(offer)} type="button">
-                {cancelsAll(offer) ? "Cancel order" : <>Cancel<span className="sr-only"> what {items[0].store.name} hasn’t sent</span></>}
-              </button>
-            );
-          }
-
-          const returnable = returnableOf(items)?.items.filter(({ itemId }) => items.some(({ id }) => id === itemId)) ?? [];
-          const until = returnable.flatMap((item) => item.until ?? []).sort()[0];
-
-          return returnable.length ? (
-            <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-              <button className="link py-1" onClick={() => setReturning(items)} type="button">
-                Return something<span className="sr-only"> to {items[0].store.name}</span>
-              </button>
-              {until ? <span className="text-muted">until {formatDays(until, until)}</span> : null}
-            </p>
-          ) : null;
+          return (
+            <>
+              {changeParcel(items)}
+              <WriteTo
+                access={chatsWithOrder(access)}
+                chatId={order.chats.find(({ storeId }) => storeId === store.id)?.id}
+                name={store.name}
+                onSend={(text) => writeAboutOrder(access, store.id, text)}
+                title={`Write to ${store.name} about this order`}
+              >
+                Message<span className="sr-only"> {store.name}</span>
+              </WriteTo>
+            </>
+          );
         }}
       >
         {news ? (

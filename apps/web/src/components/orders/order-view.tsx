@@ -61,12 +61,14 @@ export function OrderView({
                         {store.name}
                       </Link>
                     </h2>
-                    {trackingPage ? (
-                      <a className="link py-1 text-sm" href={trackingPage} rel="noreferrer" target="_blank">
-                        Track parcel<span className="sr-only"> from {store.name}, opens in a new tab</span>
-                      </a>
-                    ) : null}
-                    {renderParcelAction?.(items)}
+                    <div className="flex flex-wrap items-baseline gap-x-6">
+                      {trackingPage ? (
+                        <a className="link py-1 text-sm" href={trackingPage} rel="noreferrer" target="_blank">
+                          Track parcel<span className="sr-only"> from {store.name}, opens in a new tab</span>
+                        </a>
+                      ) : null}
+                      {renderParcelAction?.(items)}
+                    </div>
                   </div>
                   <ParcelProgress item={items[0]} paidAt={order.placedAt} promise={order.deliveries.find(({ storeId }) => storeId === store.id)} />
                   {items.map((item) => (
