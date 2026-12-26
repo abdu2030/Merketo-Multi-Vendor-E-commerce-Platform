@@ -976,6 +976,9 @@ model Chat {
   /// Up to where each side has read what the other wrote.
   buyerReadAt    DateTime?
   stallReadAt    DateTime?
+  /// The message that each side last got an email about.
+  buyerEmailedAt DateTime?
+  stallEmailedAt DateTime?
   lastMessageAt  DateTime      @default(now())
   createdAt      DateTime      @default(now())
   store          Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
@@ -988,6 +991,7 @@ model Chat {
   @@unique([productId, buyerId])
   @@index([storeId, lastMessageAt])
   @@index([buyerId, lastMessageAt])
+  @@index([lastMessageAt])
   @@map("chats")
 }
 

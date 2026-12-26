@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import nodemailer, { Transporter } from "nodemailer";
 import {
   renderBackInStockEmail,
+  renderChatEmail,
   renderEmailVerificationEmail,
   renderNotificationEmail,
   renderOrderConfirmationEmail,
@@ -20,7 +21,7 @@ import {
   renderShippingUpdateEmail,
   renderWelcomeEmail
 } from "./email-templates";
-import { QueuedEmailJob, SendMailOptions } from "./mail.types";
+import { ChatNews, QueuedEmailJob, SendMailOptions } from "./mail.types";
 
 const emailAddressPattern = /^[^\s@<>"'(),;:\\[\]]+@[^\s@<>"'(),;:\\[\]]+\.[^\s@<>"'(),;:\\[\]]+$/;
 
@@ -166,6 +167,8 @@ export class MailService implements OnModuleDestroy {
           orderUrl: job.orderId ? this.buyerOrderUrl({ ...job, orderId: job.orderId }) : `${this.frontendUrl}/dashboard/orders`,
           forVisitor: Boolean(job.linkKey)
         });
+      case "chat-message":
+        return renderChatEmail({ ...job, chatUrl: this.chatUrl(job), forVisitor: Boolean(job.linkKey) });
       case "payout-account":
         return renderPayoutAccountEmail({ ...job, payoutsUrl: `${this.frontendUrl}/dashboard/seller/payouts`, resetUrl: `${this.frontendUrl}/password-reset` });
       case "payout":
@@ -183,6 +186,12 @@ export class MailService implements OnModuleDestroy {
           productUrl: `${this.frontendUrl}/products/${encodeURIComponent(job.productSlug)}`
         });
     }
+  }
+
+  private chatUrl({ chatId, forStall, linkKey }: ChatNews) {
+    const pages = forStall ? "dashboard/seller" : linkKey ? `orders/${linkKey}` : "dashboard";
+
+    return `${this.frontendUrl}/${pages}/messages/${chatId}`;
   }
 
   private buyerOrderUrl({ linkKey, orderId }: { linkKey?: string; orderId: string }) {

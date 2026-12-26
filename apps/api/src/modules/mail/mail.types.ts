@@ -26,6 +26,18 @@ export type ReturnNews = {
   items: string[];
 };
 
+/** A conversation between a buyer and a stall. */
+export type ChatNews = {
+  chatId: string;
+  /** Opens the order of someone without an account. */
+  linkKey?: string;
+  forStall: boolean;
+  /** The other side. */
+  from: string;
+  /** A product, or "order VEL-1048". */
+  about: string;
+};
+
 export type QueuedEmailJob = EmailRecipient & (
   | {
       kind: "welcome";
@@ -141,6 +153,11 @@ export type QueuedEmailJob = EmailRecipient & (
       /** The reply, or why it is gone. */
       text: string;
     }
+  | ({
+      /** A buyer or a stall wrote to the other. */
+      kind: "chat-message";
+      text: string;
+    } & ChatNews)
   | {
       /** A seller changed where their money goes. */
       kind: "payout-account";
