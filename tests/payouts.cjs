@@ -10,6 +10,7 @@ const { keepBalance } = require("../apps/api/dist/modules/payouts/balance");
 const { PayoutAccountDto } = require("../apps/api/dist/modules/payouts/dto/payout-account.dto");
 const { PayoutAccountsService } = require("../apps/api/dist/modules/payouts/payout-accounts.service");
 const { PayoutMaker } = require("../apps/api/dist/modules/payouts/payout-maker.service");
+const { PayoutsService } = require("../apps/api/dist/modules/payouts/payouts.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { database } = require("./browser/fixture.cjs");
 
@@ -24,6 +25,7 @@ const auth = {
 };
 const accounts = new PayoutAccountsService(prisma, auth, auditLogs, emailQueue);
 const maker = new PayoutMaker(prisma);
+const payouts = new PayoutsService(prisma);
 /** A Friday. The next ones are the 8th and the 15th. */
 const FRIDAY = new Date("2027-01-01T06:00:00Z");
 const DAY = 86_400_000;
@@ -163,6 +165,49 @@ test("nobody is paid before we know where to, and a closed stall waits until it 
   for (const one of [stall, closed]) {
     assert.deepEqual((await payoutsOf(one)).map(({ amountCents, dueOn }) => [amountCents, dueOn.toISOString().slice(0, 10)]), [[900, "2027-01-01"]]);
   }
+});
+
+test("a seller sees what comes next, what comes later and why, and what came before", async () => {
+  const stall = await createStall({ account: true });
+  assert.deepEqual(await payouts.getAll(stall.userId, FRIDAY), {
+    feeBasisPoints: 1000, next: { day: "2027-01-08", amountCents: 0, count: 0, orders: [] }, later: { amountCents: 0, count: 0, orders: [] }, paidCents: 0, payouts: []
+  });
+
+  await sell(stall, { arrived: -8, things: [1000] });
+  await maker.makeDue(FRIDAY);
+  await sell(stall, { arrived: -3, things: [2000], delivery: 250 });
+  // Everyone else's payouts are made, and this one could be in them too.
+  await sell(stall, { arrived: -9, things: [100] });
+  await sell(stall, { arrived: 5, things: [3000], placed: -2 });
+  await sell(stall, { things: [{ soldCents: 4000, sellerFulfillmentStatus: "PAID" }], placed: -1 });
+  const returned = await sell(stall, { arrived: 0, things: [5000], placed: -3 });
+  await db.orderReturn.create({ data: { orderId: returned.id, storeId: stall.storeId, reason: "FAULTY" } });
+  const cancelled = await sell(stall, { things: [{ soldCents: 6000, sellerFulfillmentStatus: "PAID" }] });
+  await giveBack(stall, cancelled, 6000, { status: "CANCELLED" });
+
+  const { later: rest, next, paidCents, payouts: [made] } = await payouts.getAll(stall.userId, FRIDAY);
+  assert.deepEqual([next.day, next.amountCents, next.count], ["2027-01-08", 2050 + 90, 2]);
+  assert.deepEqual([rest.amountCents, rest.orders.map(({ amountCents, day, waitsFor }) => [amountCents, day, waitsFor])], [2700 + 4500 + 3600, [[2700, "2027-01-15", null], [4500, null, "RETURN"], [3600, null, "SENDING"]]]);
+  assert.deepEqual([made.day, made.amountCents, made.status, made.account, paidCents], ["2027-01-01", 900, "PENDING", null, 0]);
+});
+
+test("a statement has every sale and refund of a payout, for its own stall only", async () => {
+  const stall = await createStall({ account: true });
+  const first = await sell(stall, { arrived: -9, things: [2000], delivery: 300 });
+  await giveBack(stall, first, 500, { status: "DELIVERED" });
+  await maker.makeDue(FRIDAY);
+  const [{ id }] = await payoutsOf(stall);
+
+  const statement = await payouts.getOne(stall.userId, id);
+  assert.deepEqual(statement.totals, { itemsCents: 1500, deliveryCents: 300, feeCents: 150 });
+  assert.deepEqual(statement.lines.map(({ amountCents, deliveryCents, feeCents, itemsCents, orderNumber }) => [orderNumber, itemsCents, deliveryCents, feeCents, amountCents]), [
+    [first.orderNumber, 2000, 300, 200, 2100],
+    [first.orderNumber, -500, 0, -50, -450]
+  ]);
+  assert.deepEqual([statement.amountCents, statement.day, statement.reference, statement.account], [1650, "2027-01-01", null, null]);
+
+  await assert.rejects(payouts.getOne((await createStall()).userId, id), { status: 404 });
+  await assert.rejects(payouts.getAll((await createStall({ status: "SUSPENDED" })).userId), { status: 403 });
 });
 
 const payoutsOf = ({ storeId }) => db.payout.findMany({ where: { storeId }, orderBy: { dueOn: "asc" }, include: { lines: true } });
