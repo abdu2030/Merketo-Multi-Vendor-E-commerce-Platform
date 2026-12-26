@@ -1,9 +1,14 @@
-const stallColors = ["green", "tomato", "cobalt", "marigold", "sky"] as const;
+import { NamedStall, StallColor, stallColors } from "@/lib/named-stall";
 
-export type AwningColor = (typeof stallColors)[number] | "ink";
+/** The marketplace itself also has a black one, for its administrators. */
+export type AwningColor = StallColor | "INK";
 
-/** Stalls can't choose a colour yet, so each one gets a colour from its web address and always keeps it. */
-export function stallColor(slug: string): AwningColor {
+/** The one the seller chose. Until then a stall gets a colour from its web address, and always keeps it. */
+export function stallColor({ awningColor, slug }: Pick<NamedStall, "awningColor" | "slug">): StallColor {
+  if (awningColor) {
+    return awningColor;
+  }
+
   let sum = 0;
 
   for (const letter of slug) {
@@ -13,14 +18,14 @@ export function stallColor(slug: string): AwningColor {
   return stallColors[sum % stallColors.length];
 }
 
-export function Awning({ className = "", color = "green", size }: { className?: string; color?: AwningColor; size?: "small" | "large" }) {
-  return <span aria-hidden="true" className={`awning awning-${color} ${size ? `awning-${size}` : ""} ${className}`} />;
+export function Awning({ className = "", color = "GREEN", size }: { className?: string; color?: AwningColor; size?: "small" | "large" }) {
+  return <span aria-hidden="true" className={`awning awning-${color.toLowerCase()} ${size ? `awning-${size}` : ""} ${className}`} />;
 }
 
-export function StallName({ className = "text-sm text-muted", store }: { className?: string; store: { name: string; slug: string } }) {
+export function StallName({ className = "text-sm text-muted", store }: { className?: string; store: NamedStall }) {
   return (
     <span className={`flex min-w-0 items-center gap-2 ${className}`}>
-      <Awning color={stallColor(store.slug)} size="small" />
+      <Awning color={stallColor(store)} size="small" />
       <span className="truncate">{store.name}</span>
     </span>
   );

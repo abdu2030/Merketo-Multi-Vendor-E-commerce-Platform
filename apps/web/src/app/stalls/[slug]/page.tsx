@@ -69,7 +69,7 @@ export default async function StallPage({ params, searchParams }: Props) {
 
   return (
     <ShopFrame active="stalls" categories={categories}>
-      <Awning color={stallColor(slug)} size="large" />
+      <Awning color={stallColor(stall)} size="large" />
       <div className="page">
         <StallHeader stall={stall} />
 

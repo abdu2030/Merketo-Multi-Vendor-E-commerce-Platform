@@ -1,4 +1,4 @@
-type Store = { id: string; name: string; slug: string };
+type Store = { id: string };
 
 /** Puts each stall's things together, in the order the stalls first appear. */
 export function groupByStore<Item, ItemStore extends Store>(items: Item[], storeOf: (item: Item) => ItemStore) {

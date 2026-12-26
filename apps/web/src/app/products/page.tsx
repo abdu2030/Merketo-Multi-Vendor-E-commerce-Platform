@@ -160,7 +160,7 @@ export default async function ProductsPage({ searchParams }: Props) {
               {choices.stalls.length < 2 && !stalls.length ? null : (
                 <FilterChoices
                   chosen={stalls}
-                  items={choices.stalls.map(({ name, slug }) => ({ label: name, picture: <Awning color={stallColor(slug)} size="small" />, value: slug }))}
+                  items={choices.stalls.map((stall) => ({ label: stall.name, picture: <Awning color={stallColor(stall)} size="small" />, value: stall.slug }))}
                   legend="Stall"
                   name="stall"
                 />

@@ -26,7 +26,7 @@ export function OrderSummary({
       <h2 className="text-2xl">Your order</h2>
       {stalls.map(({ items, store }) => (
         <section aria-label={store.name} className="mt-4 bg-paper pb-4 first-of-type:mt-5" key={store.id}>
-          <Awning color={stallColor(store.slug)} />
+          <Awning color={stallColor(store)} />
           <div className="px-5 pt-2">
             <h3 className="font-sans text-base font-semibold tracking-normal">{store.name}</h3>
             {items.map(({ id, optionLabel, pricing, product, quantity }) => (

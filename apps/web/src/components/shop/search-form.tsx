@@ -146,11 +146,11 @@ function listChoices({ categories, products, stalls }: Suggestions): Choice[] {
       note: `${hasSeveralPrices ? "From " : ""}${formatMoney(priceCents, currency)}`,
       picture: <Photo alt="" className="h-10 w-10" eager src={image?.url} />
     })),
-    ...stalls.map(({ name, slug }) => ({
-      href: `/stalls/${encodeURIComponent(slug)}`,
-      label: name,
+    ...stalls.map((stall) => ({
+      href: `/stalls/${encodeURIComponent(stall.slug)}`,
+      label: stall.name,
       note: "Stall",
-      picture: <Awning color={stallColor(slug)} size="small" />
+      picture: <Awning color={stallColor(stall)} size="small" />
     })),
     ...categories.map(({ name, slug }) => ({
       href: `/products?categorySlug=${encodeURIComponent(slug)}`,

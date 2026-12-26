@@ -1,12 +1,11 @@
 import { apiRequest } from "./api";
+import type { NamedStall } from "./named-stall";
 import type { PublicProduct } from "./public-products";
-
-type Place = { name: string; slug: string };
 
 export type Suggestions = {
   products: Pick<PublicProduct, "title" | "slug" | "priceCents" | "hasSeveralPrices" | "currency" | "image">[];
-  stalls: Place[];
-  categories: Place[];
+  stalls: NamedStall[];
+  categories: { name: string; slug: string }[];
   /** Another spelling, when nothing matched what the shopper typed. */
   correctedSearch: string | null;
 };

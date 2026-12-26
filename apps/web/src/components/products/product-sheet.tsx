@@ -7,6 +7,7 @@ import { Card, SendBack, Star, Truck } from "@/components/ui/icons";
 import Link from "@/components/ui/link";
 import { RETURN_DAYS, WHO_PAYS_TO_RETURN } from "@/lib/brand";
 import { plural } from "@/lib/format";
+import type { NamedStall } from "@/lib/named-stall";
 import type { PublicProductDetail } from "@/lib/public-products";
 
 type SheetProduct = Pick<
@@ -18,7 +19,7 @@ type SheetProduct = Pick<
 type Live = Pick<PublicProductDetail, "averageRating" | "delivery" | "reviewCount"> & { country: string };
 
 /** A product the way shoppers see it. The seller's preview uses the same one, so that the two can't grow apart. */
-export function ProductSheet({ live, product, store }: { live?: Live; product: SheetProduct; store: { name: string; slug: string } }) {
+export function ProductSheet({ live, product, store }: { live?: Live; product: SheetProduct; store: NamedStall }) {
   const { currency, description, hasSeveralPrices, id, images, optionNames, priceCents, stockQuantity, tags, title, variants } = product;
   const Title = live ? "h1" : "h3";
 

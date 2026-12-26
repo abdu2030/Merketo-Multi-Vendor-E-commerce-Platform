@@ -112,7 +112,7 @@ export function SellerApplicationStatus() {
       {application.rejectionReason ? <Notice className="mt-6 max-w-2xl">{application.rejectionReason}</Notice> : null}
 
       <section className="mt-8 max-w-2xl border border-t-0 border-line">
-        <Awning color={application.status === "APPROVED" ? "green" : "ink"} />
+        <Awning color={application.status === "APPROVED" ? "GREEN" : "INK"} />
         <div className="px-4 pb-6 pt-3 sm:px-6">
           <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
             <h2 className="min-w-0 break-words text-2xl">{application.storeName}</h2>

@@ -1,5 +1,6 @@
 import type { DeliveryAddress } from "./addresses";
 import { apiRequest } from "./api";
+import type { NamedStall } from "./named-stall";
 import type { Refund } from "./refunds";
 import type { OrderReturn, Returnable } from "./returns";
 import type { OwnReview } from "./reviews";
@@ -94,11 +95,7 @@ export type OrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
       slug: string;
       status: string;
     };
-    store: {
-      id: string;
-      name: string;
-      slug: string;
-    };
+    store: NamedStall & { id: string };
   }>;
 };
 

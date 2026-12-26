@@ -33,7 +33,7 @@ export function SellerShell({ children }: { children: ReactNode }) {
   return (
     <SellerContext.Provider value={{ error, overview, refresh }}>
       <WorkShell
-        awning={store ? stallColor(store.slug) : "green"}
+        awning={store ? stallColor(store) : "GREEN"}
         label="Your stall"
         links={[
           { href: "/dashboard/seller", label: "Today" },
