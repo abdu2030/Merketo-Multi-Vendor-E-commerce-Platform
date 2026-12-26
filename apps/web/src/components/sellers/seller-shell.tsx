@@ -52,6 +52,7 @@ export function SellerShell({ children }: { children: ReactNode }) {
           { href: "/dashboard/seller/reviews", label: "Reviews" },
           { href: "/dashboard/seller/products", label: "Products" },
           { href: "/dashboard/seller/delivery", label: "Delivery" },
+          { href: "/dashboard/seller/sale-prices", label: "Sale prices" },
           { href: "/dashboard/seller/discounts", label: "Discount codes" },
           { href: "/dashboard/seller/settings", label: "Stall settings" }
         ]}
