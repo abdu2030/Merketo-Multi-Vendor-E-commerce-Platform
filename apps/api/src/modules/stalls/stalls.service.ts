@@ -6,6 +6,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { ProductsService, buildPublicVisibilityWhere, openStallWhere } from "../products/products.service";
 import { describeReview, REVIEWS_ON_A_PAGE, reviewSelect } from "../reviews/what-to-review";
 import { stallNameSelect } from "./stall-name";
+import { pauseSelect, withPause } from "./stall-pause";
 
 const STALLS_ON_A_PAGE = 12;
 
@@ -51,7 +52,7 @@ export class StallsService {
     const story = sellerProfile.bio?.trim();
 
     return {
-      ...store,
+      ...withPause(store),
       // Every seller starts with the same words in both, taken from their application.
       story: story && story !== store.description.trim() ? story : null,
       photoUrl: bannerUrl,
@@ -90,6 +91,7 @@ export class StallsService {
       select: {
         id: true,
         ...stallNameSelect,
+        ...pauseSelect,
         description: true,
         bannerUrl: true,
         deliveryNote: true,
