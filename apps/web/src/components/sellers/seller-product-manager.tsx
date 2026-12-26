@@ -263,19 +263,13 @@ export function SellerProductManager() {
       const savedProduct = await updateSellerProduct(selectedProduct.id, isStockChanged ? { ...payload, stockQuantity } : payload, accessToken);
 
       const uploadedIds: Record<string, string> = {};
+      let statusSeen = savedProduct.status;
 
       for (let index = 0; index < imageFiles.length; index += 1) {
         const file = imageFiles[index];
 
-        const { image } = await uploadSellerProductImage(
-          savedProduct.id,
-          {
-            file: await readPhoto(file),
-            altText: savedProduct.title,
-            sortOrder: (savedProduct.images?.length ?? 0) + index,
-          },
-          accessToken,
-        );
+        const { image, status: next } = await uploadSellerProductImage(savedProduct.id, { file: await readPhoto(file), statusSeen }, accessToken);
+        statusSeen = next;
         uploadedIds[NEW_PHOTO + index] = image.id;
       }
 

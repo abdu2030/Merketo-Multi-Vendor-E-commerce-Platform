@@ -59,24 +59,32 @@ export type SellerProductDetail = SellerProduct & {
   turnedDownBecause?: string | null;
 };
 
-export type SellerProductInput = {
-  categoryId: string;
-  title: string;
-  description: string;
+export type VariantInput = {
+  optionValues: string[];
+  imageId?: string | null;
   priceCents: number;
-  currency?: string;
-  stockQuantity: number;
-  status?: ProductStatus;
-  tags?: string[];
-  /** Send both of these together. Leave out a stock number or a photo to keep it as it is. */
-  optionNames?: string[];
-  variants?: Array<{ optionValues: string[]; imageId?: string | null; priceCents: number; stockQuantity?: number }>;
+  /** Leave it out to keep it as it is. With a number, say how many there were when it was typed. */
+  stockQuantity?: number;
+  stockSeen?: number;
 };
 
-export type ProductImageUploadInput = {
-  file: string;
-  altText?: string;
-  sortOrder?: number;
+/** Leave out what hasn't changed. */
+export type SellerProductChanges = {
+  categoryId?: string;
+  title?: string;
+  description?: string;
+  priceCents?: number;
+  stockQuantity?: number;
+  stockSeen?: number;
+  status?: ProductStatus;
+  /** What this page thinks it is now. When that isn't true any more, nothing is saved. */
+  statusSeen?: ProductStatus;
+  tags?: string[];
+  /** These two go together. */
+  optionNames?: string[];
+  variants?: VariantInput[];
+  photoOrder?: string[];
+  removedPhotoIds?: string[];
 };
 
 export function getSellerProducts(accessToken: string) {
@@ -96,15 +104,11 @@ export function startProductDraft(input: { categoryId: string; title: string }, 
   return apiRequest<SellerProductDetail>("/seller/products/drafts", { method: "POST", token: accessToken, body: JSON.stringify(input) });
 }
 
-export function updateSellerProduct(
-  productId: string,
-  input: Partial<SellerProductInput>,
-  accessToken: string
-) {
+export function updateSellerProduct(productId: string, changes: SellerProductChanges, accessToken: string) {
   return apiRequest<SellerProductDetail>(`/seller/products/${productId}`, {
     method: "PATCH",
     token: accessToken,
-    body: JSON.stringify(input)
+    body: JSON.stringify(changes)
   });
 }
 
@@ -115,17 +119,10 @@ export function archiveSellerProduct(productId: string, accessToken: string) {
   });
 }
 
-export function uploadSellerProductImage(
-  productId: string,
-  input: ProductImageUploadInput,
-  accessToken: string
-) {
-  return apiRequest<{ image: ProductImage; upload: { url: string; publicId: string } }>(
-    `/seller/uploads/products/${productId}/images`,
-    {
-      method: "POST",
-      token: accessToken,
-      body: JSON.stringify(input)
-    }
-  );
+export function uploadSellerProductImage(productId: string, photo: { file: string; statusSeen: ProductStatus }, accessToken: string) {
+  return apiRequest<{ image: ProductImage; status: ProductStatus }>(`/seller/uploads/products/${productId}/images`, {
+    method: "POST",
+    token: accessToken,
+    body: JSON.stringify(photo)
+  });
 }
