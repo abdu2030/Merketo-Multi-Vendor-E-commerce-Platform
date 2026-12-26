@@ -1,0 +1,94 @@
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { ChatSide, Prisma } from "@prisma/client";
+import { PrismaService } from "../prisma/prisma.service";
+import { buildPublicVisibilityWhere, openStallWhere } from "../products/products.service";
+import { chatSelect, describeChat, describeMessage, readMessages } from "./describe-chat";
+import { chatsOf, lockChat, Party } from "./whose-chat";
+
+const CHATS_ON_A_PAGE = 20;
+const NOT_THERE = "This conversation wasn’t found.";
+
+/** What buyers and stalls write to each other. */
+@Injectable()
+export class ChatsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** The ones where something was written last are on top. */
+  async list(party: Party, page = 1) {
+    const chats = await this.prisma.chat.findMany({
+      where: chatsOf(party),
+      orderBy: [{ lastMessageAt: "desc" }, { id: "asc" }],
+      skip: (page - 1) * CHATS_ON_A_PAGE,
+      // One more than fits, to know whether there is another page.
+      take: CHATS_ON_A_PAGE + 1,
+      select: chatSelect
+    });
+
+    return { items: chats.slice(0, CHATS_ON_A_PAGE).map(describeChat), hasMore: chats.length > CHATS_ON_A_PAGE };
+  }
+
+  async getOne(party: Party, id: string, before?: string) {
+    const chat = await this.prisma.chat.findFirst({ where: { AND: [{ id }, chatsOf(party)] }, select: chatSelect });
+
+    if (!chat) {
+      throw new NotFoundException(NOT_THERE);
+    }
+
+    return { ...describeChat(chat), ...(await readMessages(this.prisma, id, before)) };
+  }
+
+  /** The same person asks about the same product in the same conversation. */
+  async askAboutProduct(userId: string, productId: string, text: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, ...buildPublicVisibilityWhere() },
+      select: { title: true, storeId: true, store: { select: { sellerProfile: { select: { userId: true } } } } }
+    });
+
+    if (!product) {
+      throw new NotFoundException("This isn’t in the shop any more.");
+    }
+
+    if (product.store.sellerProfile.userId === userId) {
+      throw new ForbiddenException("This is your own stall.");
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const { id } = await tx.chat.upsert({
+        where: { productId_buyerId: { productId, buyerId: userId } },
+        create: { productId, buyerId: userId, storeId: product.storeId, productTitle: product.title },
+        update: {},
+        select: { id: true }
+      });
+
+      return this.add(tx, id, ChatSide.BUYER, text);
+    });
+  }
+
+  write(party: Party, id: string, text: string) {
+    return this.prisma.$transaction(async (tx) => {
+      if (!(await tx.chat.count({ where: { AND: [{ id }, chatsOf(party)] } }))) {
+        throw new NotFoundException(NOT_THERE);
+      }
+
+      return this.add(tx, id, party.side, text);
+    });
+  }
+
+  /** Call this only for someone who may write here. */
+  private async add(tx: Prisma.TransactionClient, chatId: string, side: ChatSide, text: string) {
+    // Messages come one after another, so that the last one is really the last.
+    await lockChat(tx, chatId);
+    const { lastMessageAt } = await tx.chat.findUniqueOrThrow({ where: { id: chatId }, select: { lastMessageAt: true } });
+
+    if (side === ChatSide.BUYER && !(await tx.chat.count({ where: { id: chatId, store: openStallWhere } }))) {
+      throw new ConflictException("This stall isn’t open any more, so nobody would read your message.");
+    }
+
+    // The clocks of two servers can differ a little.
+    const createdAt = new Date(Math.max(Date.now(), lastMessageAt.getTime() + 1));
+    const message = await tx.chatMessage.create({ data: { chatId, side, text, createdAt } });
+    await tx.chat.update({ where: { id: chatId }, data: { lastMessageAt: createdAt } });
+
+    return { chatId, message: describeMessage(message) };
+  }
+}
