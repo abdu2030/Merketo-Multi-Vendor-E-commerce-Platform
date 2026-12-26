@@ -2,22 +2,16 @@ import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { DeliveryFacts } from "@/components/products/delivery-facts";
-import { OptionPicker, ProductChoice, ProductPhotos, ProductPrice } from "@/components/products/product-choice";
 import { ProductData } from "@/components/products/product-data";
-import { ProductPurchaseActions } from "@/components/products/product-purchase-actions";
+import { ProductSheet } from "@/components/products/product-sheet";
 import { RecentlyViewed } from "@/components/products/recently-viewed";
-import { SaveButton } from "@/components/saved/save-button";
 import { WhatBuyersSay } from "@/components/reviews/what-buyers-say";
 import { ProductRow } from "@/components/shop/product-row";
 import { ShopFrame } from "@/components/shop/shop-frame";
-import { StallName } from "@/components/ui/awning";
-import { Card, SendBack, Star } from "@/components/ui/icons";
 import { orNull } from "@/lib/api";
-import { RETURN_DAYS, WHO_PAYS_TO_RETURN } from "@/lib/brand";
 import { getCategories } from "@/lib/categories";
 import { getDeliverTo } from "@/lib/deliver-to-server";
-import { formatMoney, plural } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { getPublicProduct, getPublicProducts, type PublicProduct } from "@/lib/public-products";
 import { fitWords, getProductReviews } from "@/lib/reviews";
 import { describePage } from "@/lib/site";
@@ -47,7 +41,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
     getProductReviews(product.id).catch(() => null),
     getPublicProducts({ storeSlug: product.store.slug, inStock: true, limit: 24 }).catch(() => null)
   ]);
-  const { category, currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, store, title, variants } = product;
+  const { averageRating, category, delivery, id, reviewCount, store, title } = product;
   const mainCategoryId = categories.find(({ id }) => id === category.id)?.parentId;
   const mainCategory = categories.find(({ id }) => id === mainCategoryId) ?? category;
   const photos = product.images.length ? product.images : product.image ? [product.image] : [];
@@ -83,82 +77,16 @@ export default async function ProductPage({ params }: ProductPageProps) {
           <span>{title}</span>
         </nav>
 
-        <ProductChoice
-          className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:gap-14"
-          product={{ currency, hasSeveralPrices, id, optionNames, priceCents, stockQuantity, title, variants }}
-        >
-          <div className="relative">
-            <ProductPhotos photos={photos} title={title} />
-            <SaveButton className="absolute right-0 top-3.5 sm:right-3.5 lg:hidden" product={{ id, title }} />
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between gap-4">
-              <StallName className="font-medium" store={store} />
-              <Link className="link whitespace-nowrap text-sm" href={stallHref}>
-                Visit stall
-              </Link>
-            </div>
-            <h1 className="mt-4 break-words text-3xl lg:text-5xl">{title}</h1>
-            <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-1">
-              <ProductPrice />
-              {product.reviewCount ? (
-                <p className="flex items-center gap-1.5">
-                  <Star size={16} />
-                  <span className="font-semibold">{product.averageRating.toFixed(1)}</span>
-                  <a className="ml-1 text-sm underline underline-offset-4" href="#reviews">
-                    {plural(product.reviewCount, "review")}
-                  </a>
-                </p>
-              ) : null}
-            </div>
-            <p className="mt-4 whitespace-pre-line break-words text-lg">{product.description}</p>
-
-            <OptionPicker />
-            <ProductPurchaseActions />
-
-            <div className="mt-5 grid gap-3 bg-linen px-5 py-[18px]">
-              <DeliveryFacts country={country} currency={currency} delivery={product.delivery} stall={store.name} />
-              <div className="flex gap-3">
-                <SendBack size={24} />
-                <p>
-                  <strong className="font-semibold">{RETURN_DAYS} days to return it</strong>
-                  <span className="block text-sm text-muted">{WHO_PAYS_TO_RETURN}</span>
-                </p>
-              </div>
-              <div className="flex gap-3">
-                <Card size={24} />
-                <p>
-                  <strong className="font-semibold">Pay once for every stall</strong>
-                  <span className="block text-sm text-muted">You pay on Stripe’s secure page. We never see your card number.</span>
-                </p>
-              </div>
-            </div>
-
-            {product.tags.length ? (
-              <p className="mt-5 text-sm text-muted">
-                See more:{" "}
-                {product.tags.map((tag, index) => (
-                  <span key={tag}>
-                    {index ? ", " : null}
-                    <Link className="text-ink underline underline-offset-4" href={`/products?q=${encodeURIComponent(tag)}`}>
-                      {tag}
-                    </Link>
-                  </span>
-                ))}
-              </p>
-            ) : null}
-          </div>
-        </ProductChoice>
+        <ProductSheet live={{ averageRating, country, delivery, reviewCount }} product={{ ...product, images: photos }} store={store} />
 
         <div className="mt-14 scroll-mt-4 border-t border-line pt-10 lg:mt-[72px]" id="reviews">
           <WhatBuyersSay
             about={{ productId: id }}
-            averageRating={product.averageRating}
+            averageRating={averageRating}
             empty="No reviews yet. If you buy this, yours could be the first."
             first={reviews}
             key={id}
-            reviewCount={product.reviewCount}
+            reviewCount={reviewCount}
             stall={store.name}
           >
             {reviews?.fit ? (
