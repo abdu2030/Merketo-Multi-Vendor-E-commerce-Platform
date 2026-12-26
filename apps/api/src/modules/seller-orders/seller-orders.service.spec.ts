@@ -215,6 +215,7 @@ function buildSellerOrderItem({
       orderNumber: "ORD-TEST",
       status: OrderStatus.PAID,
       placedAt: new Date("2026-07-01T10:00:00.000Z"),
+      chats: [],
       deliveries: [
         { storeId: "store_other", priceCents: 9900, paidCents: 9900, sendBy: new Date("2026-07-09") },
         { storeId, priceCents: 600, paidCents: 540, sendBy: new Date("2026-07-02") }

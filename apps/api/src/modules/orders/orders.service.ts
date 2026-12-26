@@ -53,14 +53,15 @@ export class OrdersService {
     return this.describeForBuyer(order, { email: order.contactEmail ?? "", name: order.contactName }, false);
   }
 
-  /** Adds their name for the receipt, what they wrote about these things, also from another order, and what they can still write about. */
+  /** Adds their name for the receipt, their conversations with the stalls, and what they wrote or can still write about these things. */
   private async describeForBuyer(order: OrderDetailRecord, { email, name }: { email: string; name: string | null }, hasAccount: boolean) {
-    const [reviews, ownStall] = await Promise.all([
+    const [reviews, ownStall, chats] = await Promise.all([
       this.prisma.review.findMany({ where: { ...writtenBy(email), productId: { in: order.items.map(({ productId }) => productId) } }, select: ownReviewSelect }),
-      this.prisma.store.findFirst({ where: stallOf(email), select: { id: true } })
+      this.prisma.store.findFirst({ where: stallOf(email), select: { id: true } }),
+      this.prisma.chat.findMany({ where: { orderId: order.id }, select: { id: true, storeId: true } })
     ]);
 
-    return { ...formatOrderDetail(order), buyerName: name, ...describeWriting(order.items, reviews, { hasAccount, ownStoreId: ownStall?.id }) };
+    return { ...formatOrderDetail(order), buyerName: name, chats, ...describeWriting(order.items, reviews, { hasAccount, ownStoreId: ownStall?.id }) };
   }
 }
 

@@ -60,6 +60,7 @@ describe("OrdersService", () => {
           ]
         })
       },
+      chat: { findMany: jest.fn().mockResolvedValue([]) },
       review: { findMany: jest.fn().mockResolvedValue([]) },
       store: { findFirst: jest.fn().mockResolvedValue(null) }
     };
