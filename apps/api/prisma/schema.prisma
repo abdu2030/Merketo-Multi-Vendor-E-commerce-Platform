@@ -795,7 +795,6 @@ model Payment {
   buyer            User?            @relation(fields: [buyerId], references: [id], onDelete: Restrict)
   cart             Cart?            @relation(fields: [cartId], references: [id], onDelete: SetNull)
   discountCode     DiscountCode?    @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
-  payouts          Payout[]
 
   @@index([buyerId])
   @@index([cartId])
@@ -805,7 +804,7 @@ model Payment {
   @@map("payments")
 }
 
-/// What a sale or a refund does to the money that a stall is owed. Only ever added, never changed. The amount is the items plus the delivery, less the fee.
+/// What a sale or a refund does to the money that a stall is owed. Only ever added, and never changed after that except to say which payout it is in. The amount is the items plus the delivery, less the fee.
 model BalanceLine {
   id            String   @id @default(cuid())
   storeId       String
@@ -815,11 +814,15 @@ model BalanceLine {
   deliveryCents Int
   feeCents      Int
   createdAt     DateTime @default(now())
+  /// Null while the stall still has to get this money.
+  payoutId      String?
   store         Store    @relation(fields: [storeId], references: [id])
   order         Order    @relation(fields: [orderId], references: [id])
+  payout        Payout?  @relation(fields: [payoutId], references: [id], onDelete: Restrict)
 
-  @@index([storeId])
+  @@index([storeId, payoutId])
   @@index([orderId])
+  @@index([payoutId])
   @@map("balance_lines")
 }
 
@@ -834,31 +837,36 @@ model PayoutAccount {
   number    String
   createdAt DateTime @default(now())
   store     Store    @relation(fields: [storeId], references: [id])
+  payouts   Payout[]
 
   @@index([storeId, createdAt])
   @@map("payout_accounts")
 }
 
+/// What a stall gets on one Friday. Its amount is that of its lines, and neither changes any more.
 model Payout {
-  id            String       @id @default(cuid())
+  id            String         @id @default(cuid())
   storeId       String
-  paymentId     String?
-  provider      String       @default("stripe")
-  providerRef   String?      @unique
+  dueOn         DateTime       @db.Date
   amountCents   Int
-  currency      String       @default("USD")
-  status        PayoutStatus @default(PENDING)
-  scheduledAt   DateTime?
+  currency      String         @default("USD")
+  /// PENDING until an administrator has sent the money. FAILED when it came back, or couldn't be sent.
+  status        PayoutStatus   @default(PENDING)
   paidAt        DateTime?
+  /// Where the money went. Null until it was sent.
+  accountId     String?
+  /// What the bank calls it, so that both sides can find it.
+  reference     String?
+  /// Why it didn't get through, for the seller to read.
   failureReason String?
-  metadata      Json?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  store         Store        @relation(fields: [storeId], references: [id])
-  payment       Payment?     @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  store         Store          @relation(fields: [storeId], references: [id])
+  account       PayoutAccount? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  lines         BalanceLine[]
 
-  @@index([storeId])
-  @@index([paymentId])
+  @@unique([storeId, dueOn])
+  @@index([accountId])
   @@index([status])
   @@map("payouts")
 }

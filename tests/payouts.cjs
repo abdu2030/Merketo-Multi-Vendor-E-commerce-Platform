@@ -1,13 +1,15 @@
 // What a stall is paid, when, and where the money goes. These tests run the compiled code against a real PostgreSQL database.
-const { test, beforeEach, after } = require("node:test");
+const { test, before, beforeEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { ValidationPipe } = require("@nestjs/common");
 const { PrismaClient } = require("@prisma/client");
 
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
+const { keepBalance } = require("../apps/api/dist/modules/payouts/balance");
 const { PayoutAccountDto } = require("../apps/api/dist/modules/payouts/dto/payout-account.dto");
 const { PayoutAccountsService } = require("../apps/api/dist/modules/payouts/payout-accounts.service");
+const { PayoutMaker } = require("../apps/api/dist/modules/payouts/payout-maker.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { database } = require("./browser/fixture.cjs");
 
@@ -21,8 +23,18 @@ const auth = {
   }
 };
 const accounts = new PayoutAccountsService(prisma, auth, auditLogs, emailQueue);
+const maker = new PayoutMaker(prisma);
+/** A Friday. The next ones are the 8th and the 15th. */
+const FRIDAY = new Date("2027-01-01T06:00:00Z");
+const DAY = 86_400_000;
+const later = (days) => new Date(FRIDAY.getTime() + days * DAY);
 const telebirr = { bank: "Telebirr", holder: "Selam Seller", number: "+251 91 234 5678" };
+let categoryId;
 let emails;
+
+before(async () => {
+  categoryId = (await db.category.create({ data: { name: "Payout fixture", slug: randomUUID() } })).id;
+});
 
 beforeEach(() => {
   emails = [];
@@ -73,6 +85,117 @@ test("a stall that isn't open has no payouts, and details that can't be right ar
   }
 });
 
+test("on Friday each stall gets what arrived a week ago, less ten percent of the things", async () => {
+  const [stall, other] = [await createStall({ account: true }), await createStall({ account: true })];
+  await sell(stall, { arrived: -7, things: [5000, 1999, { ...other, soldCents: 3000 }], delivery: 600 });
+  await sell(stall, { arrived: -12, things: [1000] });
+  // These come a week later: one arrived a day too late, and one was only sent today.
+  await sell(stall, { arrived: -6, things: [7000] });
+  await sell(stall, { things: [{ soldCents: 8000, sellerFulfillmentStatus: "SHIPPED" }] });
+
+  // Two servers that look at the same moment make it once.
+  await Promise.all([maker.makeDue(FRIDAY), maker.makeDue(FRIDAY), maker.makeDue(later(1))]);
+
+  const [payout, ...more] = await payoutsOf(stall);
+  // 500 of 5000, 200 of 1999 and 100 of 1000. Nothing of the 600 for delivery.
+  assert.deepEqual([more.length, payout.amountCents, payout.status, payout.dueOn.toISOString().slice(0, 10)], [0, 7999 + 600 - 800, "PENDING", "2027-01-01"]);
+  assert.equal(payout.lines.length, 2);
+  assert.deepEqual((await payoutsOf(other)).map(({ amountCents }) => amountCents), [2700]);
+
+  // The one that was never marked as delivered was promised for the 1st too.
+  await maker.makeDue(later(7));
+  assert.deepEqual((await payoutsOf(stall)).map(({ amountCents }) => amountCents), [7799, 13500]);
+});
+
+test("money waits for the parcel, and for a return that isn't settled", async () => {
+  const stall = await createStall({ account: true });
+  await sell(stall, { arrived: -20, things: [1000, { soldCents: 1000, sellerFulfillmentStatus: "PROCESSING" }] });
+  const returned = await sell(stall, { arrived: -20, things: [3000] });
+  const { id } = await db.orderReturn.create({ data: { orderId: returned.id, storeId: stall.storeId, reason: "FAULTY", status: "SENT" } });
+
+  await maker.makeDue(FRIDAY);
+  assert.deepEqual(await payoutsOf(stall), []);
+
+  await db.orderReturn.update({ where: { id }, data: { status: "WITHDRAWN" } });
+  await maker.makeDue(FRIDAY);
+  assert.deepEqual((await payoutsOf(stall)).map(({ amountCents }) => amountCents), [2700]);
+});
+
+test("what goes back after a payout comes off the next ones, and older payouts stay as they were", async () => {
+  const stall = await createStall({ account: true });
+  const first = await sell(stall, { arrived: -8, things: [4000], delivery: 500 });
+  await maker.makeDue(FRIDAY);
+
+  // All of it goes back, more than the stall sells that week. The parcel was sent, so its delivery stays paid.
+  await giveBack(stall, first, 4000);
+  await sell(stall, { arrived: -1, things: [1000] });
+  await maker.makeDue(later(7));
+  assert.deepEqual((await payoutsOf(stall)).map(({ amountCents }) => amountCents), [4100]);
+
+  await sell(stall, { arrived: 6, things: [5000] });
+  await maker.makeDue(later(14));
+  const [paid, next] = await payoutsOf(stall);
+  assert.deepEqual([paid.amountCents, paid.lines.length, next.amountCents, next.lines.length], [4100, 1, 900 - 3600 + 4500, 3]);
+});
+
+test("an order that was cancelled in time costs the stall nothing", async () => {
+  const stall = await createStall({ account: true });
+  const order = await sell(stall, { things: [{ soldCents: 2000, sellerFulfillmentStatus: "PAID" }], delivery: 600, placed: -9 });
+  await giveBack(stall, order, 2000, { delivery: 600, status: "CANCELLED" });
+  await sell(stall, { arrived: -8, things: [1000] });
+
+  await maker.makeDue(FRIDAY);
+  assert.deepEqual((await payoutsOf(stall)).map(({ amountCents, lines }) => [amountCents, lines.length]), [[900, 3]]);
+});
+
+test("nobody is paid before we know where to, and a closed stall waits until it is open again", async () => {
+  const [stall, closed, paused] = [await createStall(), await createStall({ account: true, status: "SUSPENDED" }), await createStall({ account: true })];
+  await db.sellerProfile.update({ where: { userId: paused.userId }, data: { status: "SUSPENDED" } });
+  for (const one of [stall, closed, paused]) await sell(one, { arrived: -9, things: [1000] });
+  await maker.makeDue(FRIDAY);
+  for (const one of [stall, closed, paused]) assert.deepEqual(await payoutsOf(one), []);
+
+  // The money of last Friday was waiting for them. What is ready since then waits for the next Friday.
+  await accounts.change(stall.userId, { ...telebirr, password: "right" });
+  await db.store.update({ where: { id: closed.storeId }, data: { status: "APPROVED" } });
+  for (const one of [stall, closed]) await sell(one, { arrived: -4, things: [2000] });
+  await maker.makeDue(later(4));
+  for (const one of [stall, closed]) {
+    assert.deepEqual((await payoutsOf(one)).map(({ amountCents, dueOn }) => [amountCents, dueOn.toISOString().slice(0, 10)]), [[900, "2027-01-01"]]);
+  }
+});
+
+const payoutsOf = ({ storeId }) => db.payout.findMany({ where: { storeId }, orderBy: { dueOn: "asc" }, include: { lines: true } });
+
+/** Everything was delivered so many days after the first Friday, unless a thing says otherwise. It was bought and sent long before. */
+async function sell(stall, { arrived, delivery = 0, placed = -30, things }) {
+  const { id: productId } = await db.product.create({ data: { storeId: stall.storeId, categoryId, title: "Thing", slug: randomUUID(), description: "Fixture", priceCents: 1000, stockQuantity: 9, status: "APPROVED" } });
+  const items = things.map((thing) => (typeof thing === "number" ? { soldCents: thing } : thing)).map(({ email: _email, soldCents, storeId = stall.storeId, userId: _userId, ...thing }) => ({
+    productId, storeId, productTitle: "Thing", quantity: 1, unitPriceCents: soldCents, totalCents: soldCents, paidCents: soldCents, soldCents, feeCents: Math.round(soldCents / 10),
+    sellerFulfillmentStatus: "DELIVERED", sentAt: later(placed + 1), deliveredAt: arrived === undefined ? null : later(arrived), ...thing
+  }));
+  const subtotalCents = items.reduce((total, { soldCents }) => total + soldCents, 0);
+  const order = await db.order.create({
+    data: {
+      orderNumber: randomUUID(), status: "PAID", linkKey: randomUUID(), contactName: "Bethel Buyer", contactEmail: "bethel@example.invalid", placedAt: later(placed),
+      subtotalCents, totalCents: subtotalCents + delivery, shippingAddress: {}, items: { create: items },
+      deliveries: { create: { storeId: stall.storeId, priceCents: delivery, paidCents: delivery, earnedCents: delivery, sendBy: later(placed), arrivesFrom: later(placed), arrivesTo: FRIDAY } }
+    },
+    include: { items: true }
+  });
+  await keepBalance(db, order.id);
+
+  return order;
+}
+
+/** The first thing in the order goes back, with its money. */
+async function giveBack({ storeId }, { id: orderId, items: [{ id }] }, amountCents, { delivery = 0, status = "REFUNDED" } = {}) {
+  const lines = [{ orderItemId: id, amountCents }, ...(delivery ? [{ amountCents: delivery }] : [])];
+  await db.refund.create({ data: { orderId, storeId, decidedBy: "SELLER", amountCents: amountCents + delivery, lines: { create: lines } } });
+  await db.orderItem.update({ where: { id }, data: { sellerFulfillmentStatus: status } });
+  await keepBalance(db, orderId);
+}
+
 async function createUser() {
   const email = `${randomUUID()}@example.invalid`;
   const { id: userId } = await db.user.create({ data: { email, fullName: "Selam Seller", passwordHash: "not-used" } });
@@ -80,10 +203,10 @@ async function createUser() {
   return { email, userId };
 }
 
-async function createStall({ status = "APPROVED" } = {}) {
+async function createStall({ account = false, status = "APPROVED" } = {}) {
   const user = await createUser();
   const { id: sellerProfileId } = await db.sellerProfile.create({ data: { userId: user.userId, status: "APPROVED" } });
-  const { id: storeId } = await db.store.create({ data: { sellerProfileId, name: "Payout Pots", slug: randomUUID(), description: "Fixture stall for tests.", status } });
+  const { id: storeId } = await db.store.create({ data: { sellerProfileId, name: "Payout Pots", slug: randomUUID(), description: "Fixture stall for tests.", status, ...(account && { payoutAccounts: { create: telebirr } }) } });
 
   return { storeId, ...user };
 }
