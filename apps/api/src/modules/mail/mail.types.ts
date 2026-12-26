@@ -170,6 +170,12 @@ export type QueuedEmailJob = EmailRecipient & (
       reason: string;
     } & ChatNews)
   | {
+      /** A new stall has everything it needs, so shoppers can visit it. */
+      kind: "stall-open";
+      storeName: string;
+      storeSlug: string;
+    }
+  | {
       /** A seller changed where their money goes. */
       kind: "payout-account";
       bank: string;

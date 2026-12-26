@@ -123,7 +123,7 @@ Errors use:
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| GET | `/seller/dashboard` | Seller | The stall, and how many orders, returns and unread messages wait for the seller |
+| GET | `/seller/dashboard` | Seller | The stall, and how many orders, returns and unread messages wait for the seller. For a new stall, `setup` says what it has of everything it needs before it can open. See [opening-a-stall.md](opening-a-stall.md) |
 | GET | `/seller/today` | Seller | Orders to send by due day, sales of the last 14 days, the rating and what is running low. `timeZone`, such as `Africa/Addis_Ababa`, says when the seller's days begin |
 | GET | `/seller/store/settings` | Seller | Store settings |
 | PATCH | `/seller/store/settings` | Seller | Update store settings, such as the texts and `awningColor` |

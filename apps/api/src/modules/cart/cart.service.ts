@@ -7,6 +7,7 @@ import { findDiscount } from "../discounts/discount";
 import type { Theirs } from "../orders/order-buyer";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, priceSelect, withChosenVariant } from "../products/product-options";
+import { buildPublicVisibilityWhere } from "../products/products.service";
 import { StallName, stallNameSelect } from "../stalls/stall-name";
 import { findPause, pauseSelect } from "../stalls/stall-pause";
 import { findTaxRate, workOutTax } from "../tax/tax";
@@ -442,6 +443,7 @@ export class CartService {
               select: {
                 name: true,
                 ...pauseSelect,
+                openedAt: true,
                 status: true,
                 sellerProfile: {
                   select: { status: true }
@@ -489,11 +491,7 @@ const deliveredItemSelect = {
 
 const cartRefSelect = { id: true, userId: true } as const;
 
-const forSale = {
-  status: ProductStatus.APPROVED,
-  category: { isActive: true },
-  store: { status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } }
-} satisfies Prisma.ProductWhereInput;
+const forSale = buildPublicVisibilityWhere();
 
 const buyableSelect = { id: true, ...priceSelect, stockQuantity: true, optionNames: true, store: { select: { name: true, ...pauseSelect } } } as const;
 
@@ -535,6 +533,7 @@ const cartSelect = {
               id: true,
               ...stallNameSelect,
               ...pauseSelect,
+              openedAt: true,
               status: true,
               sellerProfile: {
                 select: {
@@ -590,6 +589,7 @@ type SelectedCart = {
         id: string;
         pausedAt: Date | null;
         reopensOn: Date | null;
+        openedAt: Date | null;
         status: SellerStatus;
         sellerProfile: { status: SellerStatus };
       };
@@ -789,7 +789,7 @@ function getCartItemValidation(item: SelectedCart["items"][number]) {
     });
   }
 
-  if (item.product.store.status !== SellerStatus.APPROVED) {
+  if (item.product.store.status !== SellerStatus.APPROVED || item.product.store.openedAt === null) {
     issues.push({
       code: "STORE_UNAVAILABLE",
       message: "Store is no longer approved for selling."
@@ -862,12 +862,13 @@ function assertCartItemStillPurchasable(product: {
   status: ProductStatus;
   stockQuantity: number;
   category: { isActive: boolean };
-  store: { status: SellerStatus; sellerProfile: { status: SellerStatus } };
+  store: { openedAt: Date | null; status: SellerStatus; sellerProfile: { status: SellerStatus } };
 }) {
   if (
     product.status !== ProductStatus.APPROVED ||
     !product.category.isActive ||
     product.store.status !== SellerStatus.APPROVED ||
+    product.store.openedAt === null ||
     product.store.sellerProfile.status !== SellerStatus.APPROVED
   ) {
     throw new ConflictException("Product is no longer available for purchase.");

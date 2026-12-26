@@ -8,6 +8,7 @@ import { CategoryField } from "@/components/sellers/category-field";
 import { OptionEditor } from "@/components/sellers/option-editor";
 import { PhotoTiles } from "@/components/sellers/photo-tiles";
 import { ProductPreview } from "@/components/sellers/product-preview";
+import { useSeller } from "@/components/sellers/seller-shell";
 import { useProductForm } from "@/components/sellers/use-product-form";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -22,17 +23,21 @@ import { afterSaving, deleteProductDraft, getSellerProduct, type ProductStatus, 
 const PRODUCTS = "/dashboard/seller/products";
 const SALE_PRICES = "/dashboard/seller/sale-prices";
 
-/** What a save has done, from how the product was before. */
-function tellSaved(before: ProductStatus, now: ProductStatus) {
+/** What a save has done, from how the product was before. Nothing is in the shop while the stall isn't open yet. */
+function tellSaved(before: ProductStatus, now: ProductStatus, isOpen: boolean) {
   if (now === "PENDING_REVIEW") {
     return before === "APPROVED"
-      ? "Saved. We check what’s new first, so shoppers can’t see it until then."
+      ? `Saved. We check what’s new first${isOpen ? ", so shoppers can’t see it until then" : ""}.`
       : before === "PENDING_REVIEW"
         ? "Saved. It’s still waiting for our check."
-        : "Sent for review. It’s in the shop once we’ve checked it.";
+        : `Sent for review.${isOpen ? " It’s in the shop once we’ve checked it." : ""}`;
   }
 
-  return now === "APPROVED" ? "Saved. It’s still in the shop." : `It’s ${before === "APPROVED" ? "out of the shop" : "a draft again"}. Only you can see it.`;
+  if (now === "APPROVED") {
+    return isOpen ? "Saved. It’s still in the shop." : "Saved.";
+  }
+
+  return `It’s ${before === "APPROVED" && isOpen ? "out of the shop" : "a draft again"}. Only you can see it.`;
 }
 
 export function ProductEditor({ productId }: { productId: string }) {
@@ -65,7 +70,9 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
   const [dialog, setDialog] = useState<"delete" | "preview" | null>(null);
   const [message, setMessage] = useState("");
   const photoUrls = useRef<string[]>([]);
+  const { isOpen, refresh } = useSeller();
   const { sale, status } = saved;
+  const isInShop = status === "APPROVED" && isOpen;
   const savesItself = isDraft(status);
   const problems: Record<string, string> = findProblems(form);
   const missing = listMissing(form);
@@ -114,7 +121,9 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
     const result = await save({ status: next });
 
     if (result) {
-      setMessage(tellSaved(status, result.status));
+      setMessage(tellSaved(status, result.status, isOpen));
+      // A new stall counts what is left, and this can be the last thing.
+      void refresh();
     }
   }
 
@@ -184,10 +193,10 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
               </button>
             ) : (
               <button className="link py-2" disabled={isSaving} onClick={() => void saveNow("DRAFT")} type="button">
-                {status === "APPROVED" ? "Take it out of the shop" : "Take it back to drafts"}
+                {isInShop ? "Take it out of the shop" : "Take it back to drafts"}
               </button>
             )}
-            {status === "APPROVED" ? (
+            {isInShop ? (
               <>
                 {sale ? null : (
                   <Link className="link py-2" href={`${SALE_PRICES}?product=${product.id}`}>
@@ -204,7 +213,7 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
 
         <div className="sticky bottom-0 z-10 -mx-4 mt-6 grid gap-3 border-t border-line bg-paper px-4 py-3 sm:-mx-6 sm:px-6 lg:bottom-auto lg:top-8 lg:mx-0 lg:mt-0 lg:self-start lg:border-0 lg:p-0">
           <p className="flex items-center justify-between gap-4 text-sm">
-            <StatusText label={status === "APPROVED" ? "In the shop" : undefined} status={status} />
+            <StatusText label={isInShop ? "In the shop" : undefined} status={status} />
             <span className={hasUnsavable || (problem && isChanged) ? "font-semibold text-tomato" : "text-muted"}>
               {isSaving ? "Saving..." : hasUnsavable ? "Not all saved" : !isChanged ? "Saved" : problem || !savesItself ? "Not saved yet" : "Saving..."}
             </span>
@@ -223,7 +232,7 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
           ) : savesItself && missing.length ? (
             <p className="text-sm text-muted">Still needed: {missing.join(", ")}.</p>
           ) : status === "APPROVED" ? (
-            <p className="hidden text-sm text-muted lg:block">If you change the words, category or photos, we check it again first. Shoppers can’t see it until then.</p>
+            <p className="hidden text-sm text-muted lg:block">If you change the words, category or photos, we check it again first.{isInShop ? " Shoppers can’t see it until then." : null}</p>
           ) : null}
           <div className="flex gap-2.5 lg:grid">
             {savesItself ? (
