@@ -77,6 +77,8 @@ describe("CheckoutService webhook order handling", () => {
         create: jest.fn()
       },
       order: {
+        // What the stall gets for it is tested with a real database, in tests/checkout-payments.cjs.
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ balanceLines: [], items: [] }),
         create: jest.fn().mockResolvedValue({
           id: "order_1",
           orderNumber: "ORD-TEST",

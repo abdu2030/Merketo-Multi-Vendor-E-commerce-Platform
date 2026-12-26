@@ -127,7 +127,7 @@ describe("Inventory and concurrency security", () => {
       orderReturn: { findMany: jest.fn().mockResolvedValue([]) },
       refund: { create: jest.fn().mockResolvedValue({ id: "refund_1", amountCents: 1000 }) },
       payment: { update: jest.fn() },
-      order: { update: jest.fn(), findUnique: jest.fn().mockImplementation(async () => buildRefundableOrder(itemStatus)) }
+      order: { findUniqueOrThrow: jest.fn().mockResolvedValue({ balanceLines: [], items: [] }), update: jest.fn(), findUnique: jest.fn().mockImplementation(async () => buildRefundableOrder(itemStatus)) }
     };
     const prisma = {
       store: { findFirst: jest.fn().mockResolvedValue({ id: "store_1" }) },
@@ -225,6 +225,7 @@ function createCheckoutTx(state: {
     productVariant: { count: jest.fn().mockResolvedValue(0) },
     inventoryLog: { create: jest.fn() },
     order: {
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ balanceLines: [], items: [] }),
       create: jest.fn(async () => {
         state.onOrderCreated();
         return buildOrderEmailRecord();

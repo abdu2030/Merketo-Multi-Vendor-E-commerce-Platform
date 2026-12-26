@@ -288,6 +288,7 @@ model Store {
   paidDiscounts   Order[]
   refunds         Refund[]
   returns         OrderReturn[]
+  balanceLines    BalanceLine[]
 
   @@index([status])
   @@map("stores")
@@ -574,6 +575,7 @@ model Order {
   refunds         Refund[]
   returns         OrderReturn[]
   returnPhotos    OrderReturnPhoto[]
+  balanceLines    BalanceLine[]
   discountStore   Store?      @relation(fields: [discountStoreId], references: [id], onDelete: Restrict)
 
   @@index([buyerId])
@@ -800,6 +802,24 @@ model Payment {
   @@index([holdStatus, holdExpiresAt])
   @@index([discountCodeId])
   @@map("payments")
+}
+
+/// What a sale or a refund does to the money that a stall is owed. Only ever added, never changed. The amount is the items plus the delivery, less the fee.
+model BalanceLine {
+  id            String   @id @default(cuid())
+  storeId       String
+  orderId       String
+  /// What the things sold for. All three are below zero when money went back.
+  itemsCents    Int
+  deliveryCents Int
+  feeCents      Int
+  createdAt     DateTime @default(now())
+  store         Store    @relation(fields: [storeId], references: [id])
+  order         Order    @relation(fields: [orderId], references: [id])
+
+  @@index([storeId])
+  @@index([orderId])
+  @@map("balance_lines")
 }
 
 model Payout {
