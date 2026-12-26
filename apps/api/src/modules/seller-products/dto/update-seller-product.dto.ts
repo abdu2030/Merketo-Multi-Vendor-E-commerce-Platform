@@ -8,13 +8,18 @@ import {
   IsOptional,
   IsString,
   Length,
+  Matches,
+  Max,
+  MaxLength,
   Min,
   MinLength,
   ValidateNested
 } from "class-validator";
 import { IsCuid } from "../../../common/validation/cuid";
+import { CURRENCY_CODE, HIGHEST_PRICE_CENTS, LONGEST_DESCRIPTION, LONGEST_TITLE, MOST_IN_STOCK, PRICE_TOO_HIGH, TOO_MANY_IN_STOCK } from "./product-limits";
 import { ProductVariantInputDto } from "./product-variant-input.dto";
 
+/** Every field can be left out. A draft can also be unfinished, so the service checks what it needs before anyone else sees it. */
 export class UpdateSellerProductDto {
   @IsOptional()
   @IsCuid()
@@ -22,7 +27,7 @@ export class UpdateSellerProductDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(3)
+  @Length(1, LONGEST_TITLE, { message: `Give it a name of up to ${LONGEST_TITLE} characters.` })
   title?: string;
 
   @IsOptional()
@@ -32,24 +37,26 @@ export class UpdateSellerProductDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(20)
+  @MaxLength(LONGEST_DESCRIPTION, { message: `Keep the description under ${LONGEST_DESCRIPTION} characters.` })
   description?: string;
 
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  @Min(1)
+  @Min(0)
+  @Max(HIGHEST_PRICE_CENTS, { message: PRICE_TOO_HIGH })
   priceCents?: number;
 
   @IsOptional()
   @IsString()
-  @Length(3, 3)
+  @Matches(CURRENCY_CODE, { message: "Use a currency code of three letters, such as USD." })
   currency?: string;
 
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(MOST_IN_STOCK, { message: TOO_MANY_IN_STOCK })
   stockQuantity?: number;
 
   @IsOptional()

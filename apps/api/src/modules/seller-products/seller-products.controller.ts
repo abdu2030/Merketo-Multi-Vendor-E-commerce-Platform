@@ -8,6 +8,7 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { CreateSellerProductDto } from "./dto/create-seller-product.dto";
 import { ListSellerProductsQueryDto } from "./dto/list-seller-products-query.dto";
+import { StartDraftDto } from "./dto/start-draft.dto";
 import { UpdateSellerProductDto } from "./dto/update-seller-product.dto";
 import { SellerProductsService } from "./seller-products.service";
 
@@ -23,6 +24,11 @@ export class SellerProductsController {
     @Query() query: ListSellerProductsQueryDto
   ) {
     return this.sellerProductsService.getAll(user.id, query);
+  }
+
+  @Post("drafts")
+  startDraft(@CurrentUser() user: AuthenticatedUser, @Body() dto: StartDraftDto) {
+    return this.sellerProductsService.startDraft(user.id, dto);
   }
 
   @Get(":id")

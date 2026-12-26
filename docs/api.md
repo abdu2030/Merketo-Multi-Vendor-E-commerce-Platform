@@ -131,6 +131,7 @@ Errors use:
 | PUT | `/seller/store/delivery` | Seller | Replace all of them |
 | GET | `/seller/products` | Seller | List seller products |
 | GET | `/seller/products/:id` | Seller | Product detail |
+| POST | `/seller/products/drafts` | Seller | Start a draft with a name and a category. The same request again gives the same draft |
 | POST | `/seller/products` | Seller | Create product |
 | PATCH | `/seller/products/:id` | Seller | Update product |
 | PATCH | `/seller/products/:id/archive` | Seller | Archive product |
@@ -153,7 +154,7 @@ Errors use:
 
 ### Update product
 
-Send only what changes. Before it goes to review it needs a name of 3 characters, a description of 20, a price and a photo.
+Send only what changes. A draft can be unfinished. Before it goes to review it needs a name of 3 characters, a description of 20, a price and a photo.
 
 - An approved product goes back to review by itself when its words, category, web address or photos are new. A new price, new stock and fewer words keep it on sale.
 

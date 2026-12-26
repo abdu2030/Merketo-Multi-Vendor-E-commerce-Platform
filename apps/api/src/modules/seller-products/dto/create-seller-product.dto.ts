@@ -8,11 +8,15 @@ import {
   IsOptional,
   IsString,
   Length,
+  Matches,
+  Max,
+  MaxLength,
   Min,
   MinLength,
   ValidateNested
 } from "class-validator";
 import { IsCuid } from "../../../common/validation/cuid";
+import { CURRENCY_CODE, HIGHEST_PRICE_CENTS, LONGEST_DESCRIPTION, LONGEST_TITLE, MOST_IN_STOCK, PRICE_TOO_HIGH, TOO_MANY_IN_STOCK } from "./product-limits";
 import { ProductVariantInputDto } from "./product-variant-input.dto";
 
 export class CreateSellerProductDto {
@@ -21,6 +25,7 @@ export class CreateSellerProductDto {
 
   @IsString()
   @MinLength(3)
+  @MaxLength(LONGEST_TITLE, { message: `Give it a name of up to ${LONGEST_TITLE} characters.` })
   title!: string;
 
   @IsOptional()
@@ -30,21 +35,24 @@ export class CreateSellerProductDto {
 
   @IsString()
   @MinLength(20)
+  @MaxLength(LONGEST_DESCRIPTION, { message: `Keep the description under ${LONGEST_DESCRIPTION} characters.` })
   description!: string;
 
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(HIGHEST_PRICE_CENTS, { message: PRICE_TOO_HIGH })
   priceCents!: number;
 
   @IsOptional()
   @IsString()
-  @Length(3, 3)
+  @Matches(CURRENCY_CODE, { message: "Use a currency code of three letters, such as USD." })
   currency?: string;
 
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(MOST_IN_STOCK, { message: TOO_MANY_IN_STOCK })
   stockQuantity!: number;
 
   @IsOptional()
