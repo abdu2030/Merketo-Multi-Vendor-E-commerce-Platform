@@ -227,6 +227,20 @@ test("the seller reads why a product was turned down, but not the notes from bef
   assert.equal((await products.getOne(maker, id)).turnedDownBecause, null);
 });
 
+test("an administrator only approves what they have seen", async () => {
+  const { id } = await createProduct({ status: "PENDING_REVIEW" });
+  const look = async () => (await admin.getOne(id)).updatedAt.toISOString();
+
+  const words = await look();
+  await products.update(maker, id, { description: description + " Changed while they looked." });
+  await assert.rejects(admin.approve(id, maker, words), { status: 409 });
+  const photos = await look();
+  await uploads.uploadProductImage(maker, id, { file: "photo" });
+  await assert.rejects(admin.approve(id, maker, photos), { status: 409 });
+  assert.equal((await read(id)).status, "PENDING_REVIEW");
+  assert.equal((await admin.approve(id, maker, await look())).status, "APPROVED");
+});
+
 test("new stock for many things is saved together, with a record of each change", async () => {
   const cup = await createProduct({ stockQuantity: 4 });
   const shoe = await createShoe([3, 0]);
