@@ -43,6 +43,8 @@ export type CartItem = {
   };
   pricing: {
     unitPriceCents: number;
+    /** What one cost before the sale. */
+    oldUnitPriceCents: number | null;
     lineTotalCents: number;
     currency: string;
     recalculatedAt: string;

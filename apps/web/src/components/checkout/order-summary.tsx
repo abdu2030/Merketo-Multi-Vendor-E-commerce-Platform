@@ -2,11 +2,11 @@ import { DiscountField } from "@/components/checkout/discount-field";
 import { TotalRows } from "@/components/checkout/total-rows";
 import type { useCartDelivery } from "@/components/checkout/use-cart-delivery";
 import type { useDiscount } from "@/components/checkout/use-discount";
+import { Price } from "@/components/products/price";
 import { Awning, stallColor } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
 import { groupByStore } from "@/lib/by-store";
 import type { CartSummary } from "@/lib/cart";
-import { formatMoney } from "@/lib/format";
 
 export function OrderSummary({
   cart,
@@ -37,7 +37,9 @@ export function OrderSummary({
                   {optionLabel ? <p className="break-words text-sm text-muted">{optionLabel}</p> : null}
                   <p className="text-sm text-muted">Quantity {quantity}</p>
                 </div>
-                <p className="font-semibold">{formatMoney(pricing.lineTotalCents, pricing.currency)}</p>
+                <p className="flex flex-wrap justify-end gap-x-2.5 text-right">
+                  <Price currency={pricing.currency} oldPriceCents={pricing.oldUnitPriceCents && pricing.oldUnitPriceCents * quantity} priceCents={pricing.lineTotalCents} />
+                </p>
               </div>
             ))}
           </div>
