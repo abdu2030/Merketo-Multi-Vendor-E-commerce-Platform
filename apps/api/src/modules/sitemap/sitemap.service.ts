@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { HomePageService } from "../home-page/home-page.service";
 import { PrismaService } from "../prisma/prisma.service";
-import { buildPublicVisibilityWhere } from "../products/products.service";
+import { buildOnSaleWhere, buildPublicVisibilityWhere } from "../products/products.service";
 
 // Search engines read at most 50,000 addresses from one sitemap.
 const MOST_PRODUCTS = 40_000;
@@ -14,7 +14,7 @@ export class SitemapService {
     private readonly homePage: HomePageService
   ) {}
 
-  /** Everything that has a page of its own and that shoppers can open now. */
+  /** Everything that has a page of its own and that shoppers can open now. Categories only when there is something in them to buy. */
   async getAll() {
     const visible = buildPublicVisibilityWhere();
     const select = { slug: true, updatedAt: true } as const;
@@ -23,7 +23,7 @@ export class SitemapService {
       this.prisma.store.findMany({ where: { products: { some: visible } }, orderBy: { createdAt: "desc" }, take: MOST_STALLS, select }),
       this.prisma.category.findMany({
         where: { isActive: true },
-        select: { id: true, parentId: true, slug: true, _count: { select: { products: { where: visible } } } }
+        select: { id: true, parentId: true, slug: true, _count: { select: { products: { where: buildOnSaleWhere() } } } }
       }),
       this.homePage.getPublished()
     ]);

@@ -6,7 +6,7 @@ import { FollowsController } from "./follows.controller";
 import { FollowsService } from "./follows.service";
 
 const open = { status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } };
-const stall = (id: string) => ({ id, name: id, slug: id, description: "Fixture", bannerUrl: null });
+const stall = (id: string) => ({ id, name: id, slug: id, description: "Fixture", bannerUrl: null, pausedAt: null, reopensOn: null });
 
 function setUp() {
   const prisma = {
@@ -68,7 +68,7 @@ describe("following stalls", () => {
     const { busy, follows, prisma, products } = setUp();
 
     expect(await follows.getAll("cuser00001")).toEqual([
-      { id: "cquiet0001", name: "cquiet0001", slug: "cquiet0001", description: "Fixture", photoUrl: null, products: [] },
+      { id: "cquiet0001", name: "cquiet0001", slug: "cquiet0001", description: "Fixture", pause: null, photoUrl: null, products: [] },
       busy
     ]);
     expect(prisma.storeFollow.findMany.mock.calls[0][0].where).toEqual({ userId: "cuser00001", store: open });

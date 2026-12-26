@@ -3,7 +3,7 @@ import { EmailQueueService } from "../jobs/email-queue.service";
 import { MailService } from "../mail/mail.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { describeOption, nameWithOption } from "../products/product-options";
-import { buildPublicVisibilityWhere } from "../products/products.service";
+import { buildOnSaleWhere, buildPublicVisibilityWhere } from "../products/products.service";
 import { AskForStockAlertDto } from "./dto/ask-for-stock-alert.dto";
 
 // Anyone can type any address, so nobody can line up a flood of emails for someone else.
@@ -57,7 +57,7 @@ export class StockAlertsService {
 
     const inStock = { stockQuantity: { gt: 0 } };
     const due = await this.prisma.stockAlert.findMany({
-      where: { product: buildPublicVisibilityWhere(), OR: [{ variantId: null, product: inStock }, { variant: inStock }] },
+      where: { product: buildOnSaleWhere(), OR: [{ variantId: null, product: inStock }, { variant: inStock }] },
       orderBy: { createdAt: "asc" },
       take: MOST_AT_ONCE,
       select: {

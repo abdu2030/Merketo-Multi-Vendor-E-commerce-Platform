@@ -9,8 +9,11 @@ const { CartService } = require("../apps/api/dist/modules/cart/cart.service");
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
+const { HomePageService } = require("../apps/api/dist/modules/home-page/home-page.service");
 const { SellerDashboardService } = require("../apps/api/dist/modules/seller-dashboard/seller-dashboard.service");
 const { SellerPauseService } = require("../apps/api/dist/modules/seller-dashboard/seller-pause.service");
+const { SitemapService } = require("../apps/api/dist/modules/sitemap/sitemap.service");
+const { StockAlertsService } = require("../apps/api/dist/modules/stock-alerts/stock-alerts.service");
 const { FollowsService } = require("../apps/api/dist/modules/stalls/follows.service");
 const { StallsService } = require("../apps/api/dist/modules/stalls/stalls.service");
 const { database } = require("./browser/fixture.cjs");
@@ -24,6 +27,10 @@ const stalls = new StallsService(prisma, products);
 const follows = new FollowsService(prisma, products);
 const settings = new SellerDashboardService(prisma);
 const pauses = new SellerPauseService(prisma);
+const homePage = new HomePageService(prisma, products);
+const sitemap = new SitemapService(prisma, homePage);
+const emails = [];
+const stockAlerts = new StockAlertsService(prisma, { enqueue: async (_id, job) => emails.push(job.to) }, { isConfigured: () => true });
 
 let categoryId;
 
@@ -100,6 +107,96 @@ test("a seller closes the stall until a day, changes their mind, and opens it ag
 
 test("someone without a stall can't close one", async () => {
   await assert.rejects(pauses.pause((await createUser()).id, {}), { status: 404 });
+});
+
+test("a stall on a break stays on its own page, and leaves everywhere that shoppers look for things to buy", async () => {
+  const category = await db.category.create({ data: { name: "Pause fixture", slug: randomUUID() } });
+  const [stall, other] = [await createStall({}), await createStall({})];
+  const word = randomUUID().replace(/-/g, "");
+  const inCategory = { categoryId: category.id, title: `Jug ${word}` };
+  const [jug, otherJug] = [await createProduct(stall, inCategory), await createProduct(other, inCategory)];
+  const buyer = await createUser();
+  await follows.follow(buyer.id, stall.id);
+  const content = {
+    scene: { title: "Now", text: "", photoId: null, photoAlt: "", tags: [{ productId: jug.id, x: 1, y: 1 }, { productId: otherJug.id, x: 2, y: 2 }] },
+    storeIds: [stall.id],
+    collections: [{ slug: "jugs", title: "Jugs", text: "", photoId: null, photoAlt: "", productIds: [jug.id, otherJug.id] }]
+  };
+  const storesOf = (items) => items.map(({ store }) => store.id).sort();
+
+  const look = async () => {
+    const [searched, inCategoryNow, onItsPage, saved, page, suggested, home, map, everyStall, [followed]] = await Promise.all([
+      products.getAll({ q: word, withChoices: true }),
+      products.getAll({ categorySlug: category.slug }),
+      products.getAll({ storeSlug: stall.slug }),
+      products.getAll({ ids: [jug.id, otherJug.id] }),
+      products.getOneBySlug(jug.slug),
+      products.suggest(word),
+      homePage.fill(content),
+      sitemap.getAll(),
+      products.getStalls([stall.id], 0),
+      follows.getAll(buyer.id)
+    ]);
+
+    return {
+      searched: storesOf(searched.items),
+      choices: searched.choices.stalls.map(({ slug }) => slug).sort(),
+      inCategory: storesOf(inCategoryNow.items),
+      suggested: suggested.products.map(({ slug }) => slug).sort(),
+      scene: storesOf(home.scene.tags.map(({ product }) => product)),
+      collection: storesOf(home.collections[0].products),
+      isOnHomePage: home.stalls.some(({ id }) => id === stall.id),
+      homeStalls: home.stalls.length,
+      // These stay, with the reason beside them.
+      onItsPage: onItsPage.items.map(({ store }) => store.pause),
+      saved: saved.items.length,
+      page: page.store.pause,
+      stall: everyStall[0].pause,
+      followed: followed.pause,
+      hasPages: map.stalls.some(({ slug }) => slug === stall.slug) && map.products.some(({ slug }) => slug === jug.slug)
+    };
+  };
+
+  const [both, slugs, jugs] = [[stall.id, other.id].sort(), [stall.slug, other.slug].sort(), [jug.slug, otherJug.slug].sort()];
+  const open = await look();
+  assert.deepEqual(open, {
+    searched: both, choices: slugs, inCategory: both, suggested: jugs, scene: both, collection: both, isOnHomePage: true, homeStalls: open.homeStalls,
+    onItsPage: [null], saved: 2, page: null, stall: null, followed: null, hasPages: true
+  });
+
+  await pauses.pause(stall.userId, { reopensOn: dayFromNow(3) });
+  const pause = { reopensOn: dayFromNow(3) };
+  const closed = await look();
+  assert.deepEqual(closed, {
+    searched: [other.id], choices: [other.slug], inCategory: [other.id], suggested: [otherJug.slug], scene: [other.id], collection: [other.id],
+    isOnHomePage: false, homeStalls: closed.homeStalls, onItsPage: [pause], saved: 2, page: pause, stall: pause, followed: pause, hasPages: true
+  });
+  // Another stall takes its place on the home page.
+  assert.ok(closed.homeStalls > 0);
+
+  // Someone who looks for the stall by name still finds it. A category with nothing left to buy isn't offered to search engines.
+  assert.deepEqual((await products.suggest(stall.name)).stalls.map(({ slug }) => slug), [stall.slug]);
+  await pauses.pause(other.userId, {});
+  assert.ok(!(await sitemap.getAll()).categories.some(({ slug }) => slug === category.slug));
+
+  // On its day it is back, and nobody had to do anything.
+  await db.store.updateMany({ where: { id: { in: [stall.id, other.id] } }, data: { reopensOn: new Date(dayFromNow(0)) } });
+  assert.deepEqual({ ...(await look()), homeStalls: 0 }, { ...open, homeStalls: 0 });
+});
+
+test("the email that something is back in stock waits until the stall opens", async () => {
+  const stall = await createStall();
+  const mug = await createProduct(stall, { stockQuantity: 0 });
+  const email = `waits-${randomUUID()}@example.invalid`;
+  await stockAlerts.ask({ email, productId: mug.id });
+  await pauses.pause(stall.userId, {});
+  await db.product.update({ where: { id: mug.id }, data: { stockQuantity: 3 } });
+
+  await stockAlerts.sendDue();
+  assert.ok(!emails.includes(email));
+  await pauses.open(stall.userId);
+  await stockAlerts.sendDue();
+  assert.equal(emails.filter((to) => to === email).length, 1);
 });
 
 /** A day in UTC, the way the shop counts them. */
