@@ -1,11 +1,15 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { ReactNode, useEffect, useState } from "react";
 import { Check } from "@/components/ui/icons";
 import Link from "@/components/ui/link";
-import { PageHead } from "@/components/ui/states";
+import { Notice, PageHead } from "@/components/ui/states";
 import { plural } from "@/lib/format";
+import type { SellerDashboardOverview } from "@/lib/seller-dashboard";
 import { countLeft, listSteps, SetupStep, StallSetup as Setup } from "@/lib/stall-setup";
+
+const TODAY = "/dashboard/seller";
 
 /** The front page of a new stall: what it still needs before shoppers can visit it. */
 export function StallSetup({ notice, setup }: { notice: ReactNode; setup: Setup }) {
@@ -54,4 +58,39 @@ function StepRow({ isNext, step: { link, state, text, title } }: { isNext: boole
       </Link>
     </li>
   );
+}
+
+/** On every other page of a new stall, the way back to that list. When the last thing gets done, the good news. */
+export function SetupNotice({ overview }: { overview: SellerDashboardOverview | null }) {
+  const pathname = usePathname();
+  const setup = overview?.setup;
+  const [closedOn, setClosedOn] = useState("");
+
+  useEffect(() => {
+    if (setup) {
+      setClosedOn(pathname);
+    }
+  }, [pathname, setup]);
+
+  if (setup) {
+    const left = countLeft(setup);
+
+    return pathname === TODAY ? null : (
+      <Notice className="mb-6 print:hidden" tone="note">
+        Your stall isn’t open yet. {left ? `${plural(left, "thing")} left.` : "We’re checking your first product."}{" "}
+        <Link className="link" href={TODAY}>
+          See what’s left
+        </Link>
+      </Notice>
+    );
+  }
+
+  return overview?.store && closedOn === pathname ? (
+    <Notice className="mb-6 print:hidden" tone="good">
+      Your stall is open. Shoppers can visit it now.{" "}
+      <Link className="link" href={`/stalls/${overview.store.slug}`}>
+        See your stall
+      </Link>
+    </Notice>
+  ) : null;
 }

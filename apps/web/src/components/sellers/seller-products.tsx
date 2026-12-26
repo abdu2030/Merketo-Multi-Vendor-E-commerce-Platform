@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useOwnData } from "@/components/auth/use-own-data";
 import { Price } from "@/components/products/price";
+import { useSeller } from "@/components/sellers/seller-shell";
 import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
@@ -16,6 +17,7 @@ const PRODUCTS = "/dashboard/seller/products";
 /** Everything in the stall, with drafts and things that aren't on sale any more. */
 export function SellerProducts() {
   const { accessToken } = useAuth();
+  const { isOpen, refresh } = useSeller();
   const { data: products, error: loadError, isLoading, reload } = useOwnData(getSellerProducts, "We couldn’t load your products. Please try again.");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -31,8 +33,8 @@ export function SellerProducts() {
 
     try {
       await archiveSellerProduct(product.id, accessToken ?? "");
-      setSuccess("Archived. Shoppers can’t see it any more.");
-      await reload();
+      setSuccess(isOpen ? "Archived. Shoppers can’t see it any more." : "Archived.");
+      await Promise.all([reload(), refresh()]);
     } catch (caught) {
       setError(messageFrom(caught, "We couldn’t archive the product. Please try again."));
     }
@@ -96,6 +98,7 @@ export function SellerProducts() {
 }
 
 function ProductRow({ onArchive, product }: { onArchive: () => void; product: SellerProduct }) {
+  const { isOpen } = useSeller();
   const { category, currency, id, images, priceCents, sale, status, stockQuantity, title } = product;
 
   return (
@@ -106,7 +109,7 @@ function ProductRow({ onArchive, product }: { onArchive: () => void; product: Se
         <p className="truncate text-sm text-muted">{category.name}</p>
       </div>
       <div className="col-start-2 flex flex-wrap items-center gap-x-5 gap-y-1 md:contents">
-        <StatusText label={status === "APPROVED" ? "In the shop" : undefined} status={status} />
+        <StatusText label={status === "APPROVED" && isOpen ? "In the shop" : undefined} status={status} />
         <span className={stockQuantity ? "" : status === "DRAFT" ? "text-muted" : "font-semibold text-tomato"}>
           {stockQuantity ? `${stockQuantity} left` : status === "DRAFT" ? "None yet" : "Sold out"}
         </span>

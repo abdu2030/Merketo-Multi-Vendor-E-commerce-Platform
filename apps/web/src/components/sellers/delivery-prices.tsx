@@ -20,7 +20,7 @@ type DeliveryForm = { dispatchDays: string; rates: RateForm[] };
 
 export function DeliveryPrices() {
   const { accessToken } = useAuth();
-  const { refresh } = useSeller();
+  const { isOpen, refresh } = useSeller();
   const [form, setForm] = useState<DeliveryForm | null>(null);
   /** The form as it was when it was last loaded or saved. */
   const [savedForm, setSavedForm] = useState<DeliveryForm | null>(null);
@@ -171,7 +171,7 @@ export function DeliveryPrices() {
           {error ? <Notice className="mt-6">{error}</Notice> : null}
           {isSaved ? (
             <Notice className="mt-6" tone="good">
-              Saved. Shoppers see your prices right away. Orders already placed don’t change.
+              Saved.{isOpen ? " Shoppers see your prices right away. Orders already placed don’t change." : null}
             </Notice>
           ) : null}
           <button className="btn mt-6" type="submit">
