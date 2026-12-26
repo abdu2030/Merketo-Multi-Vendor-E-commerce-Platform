@@ -177,7 +177,8 @@ export function mergeSaved(form: ProductForm, sent: ProductForm, before: SellerP
   if (photos.map(({ key }) => key).join() !== form.photos.map(({ key }) => key).join()) news.photos = photos;
 
   if (![form, sent, old, fresh].some(({ options }) => options.options.length)) {
-    if (isUntouched("price", "priceCents") && fresh.price !== old.price) news.price = fresh.price;
+    // During a sale the price can't be saved, and its field is closed.
+    if (now.sale ? fresh.price !== form.price : isUntouched("price", "priceCents") && fresh.price !== old.price) news.price = fresh.price;
     if (isUntouched("stock", "stockQuantity") && fresh.stock !== old.stock) news.stock = fresh.stock;
   } else if (isUntouched("options", "optionNames") && isUntouched("price", "priceCents") && isUntouched("stock", "stockQuantity")) {
     if (JSON.stringify([fresh.options, fresh.price, fresh.stock]) !== JSON.stringify([old.options, old.price, old.stock])) {
