@@ -203,8 +203,8 @@ export function renderSellerDecisionEmail(input: SellerDecisionEmailInput): Emai
   const decisionCopy = {
     approved: {
       subject: `Your ${input.storeName} seller application was approved`,
-      heading: "Your store is ready",
-      message: `${input.storeName} is approved. You can now manage your storefront and publish products.`
+      heading: "Your application is accepted",
+      message: `${input.storeName} is approved. The page of your stall shows what’s left before shoppers can visit it.`
     },
     rejected: {
       subject: `Update on your ${input.storeName} seller application`,
