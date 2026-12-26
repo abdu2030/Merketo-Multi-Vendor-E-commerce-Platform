@@ -46,6 +46,7 @@ export function SellerToday() {
 
   const { nextPayout, rating, runningLow, sales, toSend } = today;
   const waitingReturns = overview?.waiting.returns ?? 0;
+  const unreadMessages = overview?.waiting.messages ?? 0;
   const lastDays = `last ${sales.days.length} days`;
 
   return (
@@ -77,6 +78,15 @@ export function SellerToday() {
           {waitingReturns === 1 ? "1 return is waiting for you." : `${formatCount(waitingReturns)} returns are waiting for you.`}{" "}
           <Link className="link" href="/dashboard/seller/returns">
             See your returns
+          </Link>
+        </Notice>
+      ) : null}
+
+      {unreadMessages ? (
+        <Notice className="mt-6" tone="note">
+          {unreadMessages === 1 ? "A buyer wrote to you." : `Buyers wrote to you in ${formatCount(unreadMessages)} conversations.`}{" "}
+          <Link className="link" href="/dashboard/seller/messages">
+            Read your messages
           </Link>
         </Notice>
       ) : null}
