@@ -102,6 +102,12 @@ export class ListProductsQueryDto extends DeliverToQueryDto {
   @IsBoolean()
   inStock?: boolean;
 
+  /** Only what costs less than usual right now. */
+  @IsOptional()
+  @Transform(({ value }) => toOptionalBoolean(value))
+  @IsBoolean()
+  sale?: boolean;
+
   @IsOptional()
   @IsIn(productSortOptions)
   sort: ProductSort = "newest";

@@ -41,11 +41,13 @@ test("a sale starts and ends by the clock, and shoppers see the old price as lon
 
   assert.deepEqual(mine.sale, { priceCents: 1500, startsOn: day(0), endsOn: day(6), isOn: true });
   assert.deepEqual(await seen(mug), [1500, 2000, day(6)]);
+  assert.deepEqual((await list({ sale: true })).map(({ id }) => id), [mug.id]);
 
   await moveSale(mug, { startsAt: at(1) });
   assert.deepEqual(await seen(mug), [2000, null, null]);
   await moveSale(mug, { startsAt: at(-2), endsAt: at(-1) });
   assert.deepEqual(await seen(mug), [2000, null, null]);
+  assert.deepEqual(await list({ sale: true }), []);
 });
 
 test("something new has to be in the shop for 30 days first", async () => {
@@ -237,6 +239,21 @@ test("a price that is saved while a sale is set doesn't slip through", async () 
   }
 });
 
+test("lists sort and filter by what things cost now", async () => {
+  const theirs = await createSeller();
+  const [cheap, dear, reduced, middle] = [await createProduct({ priceCents: 1000 }, theirs), await createProduct({ priceCents: 5000 }, theirs), await createProduct({ priceCents: 9000 }, theirs), await createProduct({ priceCents: 3000 }, theirs)];
+  await sales.set(theirs, reduced.id, { priceCents: 2000, endsOn: day(6) });
+  const { slug: storeSlug } = await storeOf(theirs);
+  const names = new Map([[cheap.id, "cheap"], [dear.id, "dear"], [reduced.id, "reduced"], [middle.id, "middle"]]);
+  const find = async (query) => (await list({ storeSlug, ...query })).map(({ id }) => names.get(id));
+
+  assert.deepEqual(await find({ sort: "price_asc" }), ["cheap", "reduced", "middle", "dear"]);
+  assert.deepEqual(await find({ sort: "price_desc" }), ["dear", "middle", "reduced", "cheap"]);
+  assert.deepEqual([await find({ sort: "price_asc", limit: 3 }), await find({ sort: "price_asc", limit: 3, page: 2 }), await find({ sort: "price_asc", limit: 3, page: 3 })], [["cheap", "reduced", "middle"], ["dear"], []]);
+  assert.deepEqual(await find({ sort: "price_asc", minPriceCents: 1500, maxPriceCents: 3000 }), ["reduced", "middle"]);
+  assert.deepEqual(await find({ sort: "price_asc", minPriceCents: 8000 }), []);
+});
+
 test("nobody changes another stall's sale", async () => {
   const mug = await createProduct();
   await sales.set(maker, mug.id, { priceCents: 1500, endsOn: day(6) });
@@ -258,6 +275,7 @@ test("two sales that are set at the same moment become one", async () => {
 const read = (id) => db.product.findUniqueOrThrow({ where: { id } });
 const findMine = async (id) => (await sales.getAll(maker)).find((product) => product.id === id);
 const storeOf = (userId) => db.store.findFirstOrThrow({ where: { sellerProfile: { userId } } });
+const list = async (query) => (await shop.getAll({ categoryId: category.id, sort: "newest", page: 1, limit: 60, ...query })).items;
 
 /** As if everything until now happened so many days ago. */
 async function wasAway(id, days) {

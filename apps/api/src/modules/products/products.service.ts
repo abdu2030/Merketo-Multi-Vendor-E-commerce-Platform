@@ -3,7 +3,7 @@ import { Prisma, ProductStatus, SellerStatus } from "@prisma/client";
 import { ARRIVAL_LIMITS, arrivesWithin, deliveryTermsSelect, quoteDelivery } from "../delivery/delivery";
 import { findCountry } from "../delivery/places";
 import { PrismaService } from "../prisma/prisma.service";
-import { priceNow, salesSelect } from "../sale-prices/sale-price";
+import { onNow, priceNow, salesSelect } from "../sale-prices/sale-price";
 import { stallNameSelect } from "../stalls/stall-name";
 import { pausedWhere, pauseSelect, withPause } from "../stalls/stall-pause";
 import { ListProductsQueryDto, ProductSort } from "./dto/list-products-query.dto";
@@ -206,11 +206,15 @@ export class ProductsService {
       return this.findBestMatches(where, words, skip, take);
     }
 
+    if (query.sort === "price_asc" || query.sort === "price_desc") {
+      return this.findByPrice(where, query.sort === "price_asc" ? "asc" : "desc", skip, take);
+    }
+
     const [total, products] = await this.prisma.$transaction([
       this.prisma.product.count({ where }),
       this.prisma.product.findMany({
         where,
-        orderBy: buildProductOrderBy(query.sort ?? "newest"),
+        orderBy: buildProductOrderBy(query.sort),
         skip,
         take,
         select: publicProductSelect
@@ -218,6 +222,44 @@ export class ProductsService {
     ]);
 
     return { products, total };
+  }
+
+  /** A sale price is in another table, so the database puts both kinds in order, and here they come together. */
+  private async findByPrice(where: Prisma.ProductWhereInput, direction: Prisma.SortOrder, skip: number, take: number) {
+    const total = await this.prisma.product.count({ where });
+
+    if (skip >= total) {
+      return { products: [], total };
+    }
+
+    const isOn = onNow();
+    const [reduced, usual] = await this.prisma.$transaction([
+      this.prisma.productSale.findMany({
+        where: { ...isOn, product: where },
+        orderBy: [{ priceCents: direction }, { product: { createdAt: "desc" } }],
+        take: skip + take,
+        select: { priceCents: true, product: { select: { id: true, createdAt: true } } }
+      }),
+      this.prisma.product.findMany({
+        where: { AND: [where, { sales: { none: isOn } }] },
+        orderBy: [{ priceCents: direction }, { createdAt: "desc" }],
+        take: skip + take,
+        select: { id: true, createdAt: true, priceCents: true }
+      })
+    ]);
+    const sign = direction === "asc" ? 1 : -1;
+    const ids = [...reduced.map(({ priceCents, product }) => ({ ...product, priceCents })), ...usual]
+      .sort((a, b) => sign * (a.priceCents - b.priceCents) || b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(skip, skip + take)
+      .map(({ id }) => id);
+
+    return { products: await this.findInOrder(where, ids), total };
+  }
+
+  private async findInOrder(where: Prisma.ProductWhereInput, ids: string[]) {
+    const products = await this.prisma.product.findMany({ where: { ...where, id: { in: ids } }, select: publicProductSelect });
+
+    return products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
   }
 
   private async findBestMatches(where: Prisma.ProductWhereInput, words: string[], skip: number, take: number) {
@@ -233,9 +275,8 @@ export class ProductsService {
       .sort((a, b) => b.rating - a.rating)
       .slice(skip, skip + take)
       .map(({ id }) => id);
-    const products = await this.prisma.product.findMany({ where: { ...where, id: { in: ids } }, select: publicProductSelect });
 
-    return { products: products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)), total: matches.length };
+    return { products: await this.findInOrder(where, ids), total: matches.length };
   }
 
   /** Someone looking for blue sees the blue one, when the seller has said which photo that is. */
@@ -473,6 +514,7 @@ function buildPublicProductWhere(
   const where = buildPublicVisibilityWhere();
   // Someone who asks for one stall, or for what they saved, also sees what is on a break.
   const isLookingAround = !query.storeId && !query.storeSlug && !query.ids;
+  const isOn = onNow();
 
   if (typeof query.minPriceCents !== "undefined") {
     priceCents.gte = query.minPriceCents;
@@ -500,7 +542,10 @@ function buildPublicProductWhere(
         status: SellerStatus.APPROVED
       }
     },
-    ...(Object.keys(priceCents).length ? { priceCents } : {}),
+    ...(Object.keys(priceCents).length
+      ? { AND: { OR: [{ sales: { some: { ...isOn, priceCents } } }, { sales: { none: isOn }, priceCents }] } }
+      : {}),
+    ...(query.sale ? { sales: { some: isOn } } : {}),
     ...(query.inStock ? { stockQuantity: { gt: 0 } } : {}),
     // One option has to be all of these. A shoe in blue, and in 42 but only in red, isn't a blue 42.
     ...(spellings
@@ -549,19 +594,11 @@ function matchEveryWord(words: string[], inDescriptions = true): Prisma.ProductW
   ];
 }
 
-function buildProductOrderBy(sort: ProductSort): Prisma.ProductOrderByWithRelationInput[] {
+function buildProductOrderBy(sort?: ProductSort): Prisma.ProductOrderByWithRelationInput[] {
   const newestFirst: Prisma.ProductOrderByWithRelationInput = { createdAt: "desc" };
 
   if (sort === "oldest") {
     return [{ createdAt: "asc" }];
-  }
-
-  if (sort === "price_asc") {
-    return [{ priceCents: "asc" }, newestFirst];
-  }
-
-  if (sort === "price_desc") {
-    return [{ priceCents: "desc" }, newestFirst];
   }
 
   if (sort === "rating_desc") {

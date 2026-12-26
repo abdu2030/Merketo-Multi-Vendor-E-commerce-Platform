@@ -22,7 +22,7 @@ describe("ProductsService", () => {
       minPriceCents: 1000,
       maxPriceCents: 5000,
       inStock: true,
-      sort: "price_asc",
+      sort: "newest",
       page: 2,
       limit: 6
     });
@@ -30,7 +30,13 @@ describe("ProductsService", () => {
     expect(prisma.product.count).toHaveBeenCalledWith({
       where: expect.objectContaining({
         status: ProductStatus.APPROVED,
-        priceCents: { gte: 1000, lte: 5000 },
+        // During a sale, its price is the one that counts.
+        AND: {
+          OR: [
+            { sales: { some: expect.objectContaining({ priceCents: { gte: 1000, lte: 5000 } }) } },
+            { sales: { none: expect.anything() }, priceCents: { gte: 1000, lte: 5000 } }
+          ]
+        },
         stockQuantity: { gt: 0 },
         category: { isActive: true, id: { in: ["footwear_id"] } },
         store: expect.objectContaining({
@@ -45,7 +51,7 @@ describe("ProductsService", () => {
       })
     });
     expect(prisma.product.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      orderBy: [{ priceCents: "asc" }, { createdAt: "desc" }],
+      orderBy: [{ createdAt: "desc" }],
       skip: 6,
       take: 6
     }));
@@ -64,7 +70,7 @@ describe("ProductsService", () => {
         totalPages: 1,
         hasNextPage: false,
         hasPreviousPage: true,
-        sort: "price_asc"
+        sort: "newest"
       }
     });
   });
