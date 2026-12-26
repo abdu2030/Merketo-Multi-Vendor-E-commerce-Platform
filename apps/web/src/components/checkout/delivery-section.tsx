@@ -18,7 +18,9 @@ export function DeliverySection({ cart, quote }: { cart: CartSummary; quote: Ret
     <CheckoutSection title={stalls.length > 1 ? "Delivery from each stall" : "Delivery"}>
       <ul aria-busy={isChecking} className="mt-4 grid gap-x-7 gap-y-5 sm:grid-cols-2">
         {stalls.map(({ store }) => {
-          const { price, when } = describe(delivery?.stalls.find(({ storeId }) => storeId === store.id), isChecking);
+          const { price, when } = store.pause
+            ? { price: "", when: "On a break, so you can’t buy from here now" }
+            : describe(delivery?.stalls.find(({ storeId }) => storeId === store.id), isChecking);
 
           return (
             <li key={store.id}>

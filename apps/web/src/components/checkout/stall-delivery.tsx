@@ -1,8 +1,20 @@
 import type { CartDelivery } from "@/lib/delivery";
 import { formatDays, formatMoney } from "@/lib/format";
 
-/** One stall's delivery, under the things it sends. */
-export function StallDelivery({ className = "", delivery, itemsCents, storeId }: { className?: string; delivery: CartDelivery | null; itemsCents: number; storeId: string }) {
+/** One stall's delivery, under the things it sends. A stall on a break can't say when it arrives. */
+export function StallDelivery({
+  className = "",
+  delivery,
+  isPaused = false,
+  itemsCents,
+  storeId
+}: {
+  className?: string;
+  delivery: CartDelivery | null;
+  isPaused?: boolean;
+  itemsCents: number;
+  storeId: string;
+}) {
   const quote = delivery?.stalls.find((stall) => stall.storeId === storeId);
 
   if (!delivery || !quote) {
@@ -20,7 +32,7 @@ export function StallDelivery({ className = "", delivery, itemsCents, storeId }:
   return (
     <div className={className}>
       <div className="flex items-baseline justify-between gap-4">
-        <p>Delivery{arrivesFrom && arrivesTo ? `, arrives ${formatDays(arrivesFrom, arrivesTo, "short")}` : ""}</p>
+        <p>Delivery{arrivesFrom && arrivesTo && !isPaused ? `, arrives ${formatDays(arrivesFrom, arrivesTo, "short")}` : ""}</p>
         <p className="font-semibold">{priceCents ? formatMoney(priceCents, "USD") : "Free"}</p>
       </div>
       {missingCents > 0 ? <p className="text-muted">Spend {formatMoney(missingCents, "USD")} more here for free delivery.</p> : null}

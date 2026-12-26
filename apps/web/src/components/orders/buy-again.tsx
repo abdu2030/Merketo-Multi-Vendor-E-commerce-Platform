@@ -78,7 +78,7 @@ export function BuyAgain({ items, order }: { items: OrderItem[]; order: OrderKey
   );
 }
 
-function WhyMissing({ item: { optionLabel, product, productTitle, quantity }, missing: { available, reason } }: { item: OrderItem; missing: MissingItem }) {
+function WhyMissing({ item: { optionLabel, product, productTitle, quantity, store }, missing: { available, reason } }: { item: OrderItem; missing: MissingItem }) {
   const name = optionLabel ? `${productTitle} (${optionLabel})` : productTitle;
 
   if (reason === "GONE") {
@@ -90,6 +90,10 @@ function WhyMissing({ item: { optionLabel, product, productTitle, quantity }, mi
       {name}
     </Link>
   );
+
+  if (reason === "PAUSED") {
+    return <>{page} has to wait, because {store.name} is taking a break.</>;
+  }
 
   if (reason === "CHOICE") {
     return <>{page} comes in different kinds now, so choose one on its page.</>;

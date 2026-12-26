@@ -389,7 +389,7 @@ function CheckoutPage() {
                 </div>
                 {cart.totals.invalidItemCount || cart.totals.hasStockIssues ? (
                   <Notice className="mt-5">
-                    Something in your cart has sold out or changed.{" "}
+                    Something in your cart can’t be bought right now.{" "}
                     <Link className="link" href="/cart">
                       Check your cart
                     </Link>
