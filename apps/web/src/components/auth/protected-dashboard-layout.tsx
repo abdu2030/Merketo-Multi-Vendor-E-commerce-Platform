@@ -2,12 +2,13 @@
 
 import Link from "@/components/ui/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useRef } from "react";
 import { AccountShell } from "@/components/account/account-shell";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { SellerShell } from "@/components/sellers/seller-shell";
 import { SimpleFrame } from "@/components/shop/simple-frame";
 import { Empty, Loading } from "@/components/ui/states";
+import { readPlace, signInPath } from "@/lib/after-sign-in";
 import { AccountCard } from "./account-card";
 import { useAuth } from "./auth-provider";
 import { SessionRetry } from "./session-retry";
@@ -20,11 +21,17 @@ export function ProtectedDashboardLayout({ children }: { children: ReactNode }) 
   const router = useRouter();
   const { user, isLoading, isSessionUnknown, isSigningOut } = useAuth();
 
+  const hasLeft = useRef(false);
+
   useEffect(() => {
+    // Whoever signs in after someone signed out can be somebody else.
+    hasLeft.current ||= isSigningOut;
+
     if (!isLoading && !isSessionUnknown && !user) {
-      router.replace("/login");
+      // The emails about messages lead to a page in here.
+      router.replace(signInPath(hasLeft.current ? undefined : readPlace(pathname.slice(1))));
     }
-  }, [isLoading, isSessionUnknown, router, user]);
+  }, [isLoading, isSessionUnknown, isSigningOut, pathname, router, user]);
 
   if (isSessionUnknown) {
     return (
