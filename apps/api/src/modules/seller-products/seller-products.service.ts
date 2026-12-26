@@ -213,8 +213,8 @@ export class SellerProductsService {
 
       await keepPriceChanges(tx, before, saved);
 
-      if (before.status === ProductStatus.APPROVED && !dto.status && hasNewWords(before, saved)) {
-        await tx.product.update({ where: { id: productId }, data: { status: ProductStatus.PENDING_REVIEW } });
+      if (before.status === ProductStatus.APPROVED && (dto.status || hasNewWords(before, saved))) {
+        await tx.product.update({ where: { id: productId }, data: { status: dto.status ?? ProductStatus.PENDING_REVIEW, leftShopAt: new Date() } });
         saved = await read();
       }
 
@@ -297,6 +297,7 @@ export class SellerProductsService {
     await this.findOwnedProduct(userId, productId);
 
     return this.prisma.$transaction(async (tx) => {
+      await tx.product.updateMany({ where: { id: productId, status: ProductStatus.APPROVED }, data: { leftShopAt: new Date() } });
       const product = await tx.product.update({
         where: { id: productId },
         data: { status: ProductStatus.ARCHIVED },

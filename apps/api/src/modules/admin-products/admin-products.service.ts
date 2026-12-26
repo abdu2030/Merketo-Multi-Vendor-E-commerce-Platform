@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from "@nestjs/common
 import { ProductStatus } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { enterShop } from "../sale-prices/price-history";
 
 @Injectable()
 export class AdminProductsService {
@@ -48,6 +49,8 @@ export class AdminProductsService {
       if (!count) {
         throw new ConflictException("The stall has changed this product since you opened it. Look at it again first.");
       }
+
+      await enterShop(tx, product.id);
 
       await this.auditLogs.create(
         {

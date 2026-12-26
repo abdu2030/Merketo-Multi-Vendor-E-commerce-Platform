@@ -62,6 +62,42 @@ test("something new has to be in the shop for 30 days first", async () => {
   assert.deepEqual(await seen({ id }), [2000, null, null]);
 });
 
+test("days out of the shop don't count, so a price that nobody saw can't be the old price", async () => {
+  const [mug, bowl, vase] = [await createProduct({ inShopSince: at(-20) }), await createProduct(), await createProduct()];
+  const until = async ({ id }) => (await findMine(id)).wait?.until;
+  assert.equal(await until(mug), day(11));
+  for (const { id } of [mug, bowl]) await products.archive(maker, id);
+  await products.update(maker, vase.id, { title: "Another name" });
+  // Raised while it was away, so nobody ever paid $90.00.
+  await products.update(maker, bowl.id, { priceCents: 9000 });
+  for (const { id } of [mug, bowl, vase]) await wasAway(id, 40);
+  for (const { id } of [mug, bowl, vase]) await comeBack(id);
+
+  assert.deepEqual([await until(mug), await until(bowl), await until(vase)], [day(11), day(31), undefined]);
+  assert.equal((await read(mug.id)).leftShopAt, null);
+  // Raised and gone the same day is no better.
+  await products.update(maker, vase.id, { priceCents: 9000 });
+  await products.archive(maker, vase.id);
+  await wasAway(vase.id, 40);
+  await comeBack(vase.id);
+  assert.equal(await until(vase), day(31));
+});
+
+test("a sale that is planned waits for the days that its product was out of the shop", async () => {
+  const [moved, gone, running] = [await createProduct({ inShopSince: at(-20) }), await createProduct({ inShopSince: at(-20) }), await createProduct()];
+  await sales.set(maker, moved.id, { priceCents: 1500, startsOn: day(11), endsOn: day(20) });
+  await sales.set(maker, gone.id, { priceCents: 1500, startsOn: day(11), endsOn: day(12) });
+  await sales.set(maker, running.id, { priceCents: 1500, endsOn: day(6) });
+  for (const { id } of [moved, gone, running]) await products.archive(maker, id);
+  await db.product.updateMany({ where: { id: { in: [moved.id, gone.id] } }, data: { leftShopAt: at(-5) } });
+  for (const { id } of [moved, gone, running]) await comeBack(id);
+
+  const planned = (await findMine(moved.id)).sale;
+  assert.deepEqual([planned.startsOn, planned.endsOn, planned.isOn], [day(15), day(20), false]);
+  assert.equal((await findMine(gone.id)).sale, null);
+  assert.deepEqual(await seen(running), [1500, 2000, day(6)]);
+});
+
 test("something that came into the shop before we kept this counts from its last change", async () => {
   const { id } = await createProduct({ inShopSince: null });
 
@@ -222,6 +258,16 @@ test("two sales that are set at the same moment become one", async () => {
 const read = (id) => db.product.findUniqueOrThrow({ where: { id } });
 const findMine = async (id) => (await sales.getAll(maker)).find((product) => product.id === id);
 const storeOf = (userId) => db.store.findFirstOrThrow({ where: { sellerProfile: { userId } } });
+
+/** As if everything until now happened so many days ago. */
+async function wasAway(id, days) {
+  const past = (date) => new Date(date - days * DAY_MS);
+  const { inShopSince, leftShopAt, priceChanges } = await db.product.findUniqueOrThrow({ where: { id }, include: { priceChanges: true } });
+
+  await db.product.update({ where: { id }, data: { inShopSince: past(inShopSince), leftShopAt: past(leftShopAt) } });
+  await Promise.all(priceChanges.map((change) => db.priceChange.update({ where: { id: change.id }, data: { createdAt: past(change.createdAt) } })));
+}
+
 const moveSale = ({ id }, data) => db.productSale.updateMany({ where: { productId: id }, data });
 
 /** An administrator puts it in the shop again, also when it only waited for a check. */
