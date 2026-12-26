@@ -46,6 +46,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         links={[
           { href: "/dashboard/admin", label: "Today" },
           { count: stats ? stats.stuckRefunds + stats.waitingReturns : undefined, href: "/dashboard/admin/orders", label: "Orders" },
+          { count: stats?.unsentPayouts, href: "/dashboard/admin/payouts", label: "Payouts" },
           { count: stats?.pendingApprovals.sellerApplications, href: "/dashboard/admin/seller-applications", label: "Stall applications" },
           { count: stats?.pendingApprovals.products, href: "/dashboard/admin/products", label: "Products to review" },
           { count: stats?.reportedReviews, href: "/dashboard/admin/reviews", label: "Reviews" },
