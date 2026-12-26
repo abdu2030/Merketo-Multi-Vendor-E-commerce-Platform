@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
 
+const { ChatMailer } = require("../apps/api/dist/modules/chats/chat-mailer.service");
 const { ChatsService } = require("../apps/api/dist/modules/chats/chats.service");
 const { SellerDashboardService } = require("../apps/api/dist/modules/seller-dashboard/seller-dashboard.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
@@ -12,7 +13,10 @@ const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
+const emails = [];
+const emailQueue = { enqueue: async (_id, job) => emails.push(job) };
 const chats = new ChatsService(prisma);
+const mailer = new ChatMailer(prisma, emailQueue);
 const dashboard = new SellerDashboardService(prisma);
 
 let categoryId;
@@ -144,6 +148,60 @@ test("reading goes up to what was on the screen, and never back", async () => {
   assert.equal(await chats.countUnread(seller), 0);
   await chats.markRead(seller, chatId, first.id);
   assert.equal(await chats.countUnread(seller), 0);
+});
+
+test("each side gets one email about everything that waits, until they have read it", async () => {
+  const { buyer, mug, seller, stall } = await createShop();
+  const { linkKey } = await createOrder([mug], { linkKey: randomUUID(), contactName: "Noor Haddad", contactEmail: "noor@example.invalid" });
+  const visitor = { side: "BUYER", linkKey };
+  const { chatId, message } = await chats.askAboutOrder({ linkKey }, stall.id, "Where is it?");
+  const { email: toStall } = await db.user.findUnique({ where: { id: seller.userId } });
+  const { orderNumber } = await db.order.findUnique({ where: { linkKey } });
+  /** What went out for this conversation when the server looks so many minutes after now. */
+  const sentAfter = async (minutes, id = chatId) => {
+    const before = emails.length;
+    // Two servers look at the same moment.
+    await Promise.all([1, 2].map(() => mailer.sendDue(new Date(Date.now() + minutes * 60_000))));
+    return emails.slice(before).filter((job) => job.chatId === id);
+  };
+
+  // Someone who has the page open would read it before the email goes out.
+  assert.deepEqual(await sentAfter(1), []);
+  await chats.write(visitor, chatId, "Hello?");
+  assert.deepEqual(await sentAfter(3), [
+    { kind: "chat-message", to: toStall, recipientName: "Liya Maker", chatId, linkKey: undefined, forStall: true, from: "Noor H.", about: `order ${orderNumber}`, text: "Where is it?\nHello?" }
+  ]);
+  const { message: last } = await chats.write(visitor, chatId, "Is anyone there?");
+  assert.deepEqual(await sentAfter(3), []);
+
+  // A day later they still haven't read any of it.
+  assert.deepEqual((await sentAfter(1441)).map(({ text }) => text), ["Where is it?\nHello?\nIs anyone there?"]);
+  assert.deepEqual(await sentAfter(1441), []);
+  await chats.markRead(seller, chatId, last.id);
+  await chats.write(visitor, chatId, "Thank you.");
+  assert.deepEqual((await sentAfter(3)).map(({ text }) => text), ["Thank you."]);
+
+  // What was read before the email went out doesn't need one.
+  const { message: answer } = await chats.write(seller, chatId, "It left today.");
+  await chats.markRead(visitor, chatId, answer.id);
+  assert.deepEqual(await sentAfter(3), []);
+  await chats.write(seller, chatId, "It’s with you on Monday.");
+  assert.deepEqual((await sentAfter(3)).map(({ forStall, from, linkKey: key, text, to }) => [to, from, forStall, key, text]), [["noor@example.invalid", stall.name, false, linkKey, "It’s with you on Monday."]]);
+  assert.ok(message.writtenAt < last.writtenAt);
+
+  // Anyone can sign up with somebody else's address, and answer them from their own stall.
+  const asked = await chats.askAboutProduct(buyer.userId, mug.id, "Is it big?");
+  await chats.write(seller, asked.chatId, "It holds half a litre.");
+  assert.deepEqual((await sentAfter(3, asked.chatId)).map(({ about, forStall }) => [about, forStall]), [[mug.title, true]]);
+  await db.user.update({ where: { id: buyer.userId }, data: { emailVerifiedAt: new Date() } });
+  assert.deepEqual((await sentAfter(3, asked.chatId)).map(({ linkKey: key, recipientName }) => [key, recipientName]), [[undefined, "Hana Bekele"]]);
+
+  // Nobody gets news about a stall that is gone, or from last week.
+  await chats.markRead(seller, chatId, (await chats.write(seller, chatId, "Bye")).message.id);
+  await chats.write(visitor, chatId, "Bye!");
+  assert.deepEqual((await sentAfter(3 * 1440)).filter(({ forStall }) => forStall), []);
+  await db.store.update({ where: { id: stall.id }, data: { status: "SUSPENDED" } });
+  assert.deepEqual((await sentAfter(3)).filter(({ forStall }) => forStall), []);
 });
 
 test("long conversations and long lists come in pages", async () => {

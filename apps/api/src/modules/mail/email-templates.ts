@@ -502,6 +502,28 @@ export function renderReviewNewsEmail(input: Extract<QueuedEmailJob, { kind: "re
   };
 }
 
+export function renderChatEmail(input: Extract<QueuedEmailJob, { kind: "chat-message" }> & { chatUrl: string; forVisitor?: boolean }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  // A line break in a title would break the subject.
+  const about = input.about.replace(/\s+/g, " ").trim();
+  const subject = `${input.from} wrote to you about ${about}`;
+  const body = [...input.text.split(/\n+/), "Please answer on Velabro. They don’t get answers to this email."];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "Read and answer", input.chatUrl),
+    html: emailLayout({
+      preheader: body[0],
+      heading: subject,
+      greeting: `Hi ${name},`,
+      body,
+      actionLabel: "Read and answer",
+      actionUrl: input.chatUrl,
+      reason: input.forVisitor ? BOUGHT_SOMETHING : undefined
+    })
+  };
+}
+
 export function renderPayoutAccountEmail(input: Extract<QueuedEmailJob, { kind: "payout-account" }> & { payoutsUrl: string; resetUrl: string }): EmailTemplate {
   const name = input.recipientName.trim() || "there";
   const subject = "Your payout details have changed";

@@ -20,13 +20,14 @@ export function stallOfSeller(userId: string) {
 }
 
 /** Conversations where the other side wrote something that this side hasn't read yet. */
-export function countUnread(prisma: PrismaService, party: Party) {
-  const { buyerReadAt, stallReadAt } = prisma.chat.fields;
-  const unread: Prisma.ChatWhereInput = party.side === ChatSide.BUYER
+export function unreadBy(side: ChatSide, { buyerReadAt, stallReadAt }: Prisma.ChatFieldRefs): Prisma.ChatWhereInput {
+  return side === ChatSide.BUYER
     ? { stallWroteAt: { not: null }, OR: [{ buyerReadAt: null }, { stallWroteAt: { gt: buyerReadAt } }] }
     : { buyerWroteAt: { not: null }, OR: [{ stallReadAt: null }, { buyerWroteAt: { gt: stallReadAt } }] };
+}
 
-  return prisma.chat.count({ where: { AND: [chatsOf(party), unread] } });
+export function countUnread(prisma: PrismaService, party: Party) {
+  return prisma.chat.count({ where: { AND: [chatsOf(party), unreadBy(party.side, prisma.chat.fields)] } });
 }
 
 /** Everyone who changes a conversation waits for the others who do the same. */

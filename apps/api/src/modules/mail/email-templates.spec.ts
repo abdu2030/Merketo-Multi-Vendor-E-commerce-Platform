@@ -1,5 +1,6 @@
 import {
   renderBackInStockEmail,
+  renderChatEmail,
   renderEmailVerificationEmail,
   renderNotificationEmail,
   renderOrderConfirmationEmail,
@@ -230,6 +231,18 @@ describe("email templates", () => {
     expect(replied.html).toContain("because you have a Velabro account");
     expect(renderReviewNewsEmail({ ...news, forVisitor: true }).html).toContain("because you bought something");
     expect(renderReviewNewsEmail({ ...news, news: "TAKEN_DOWN", text: "It names someone" }).text).toContain("can’t see your review of Mug Bcc: x any more.\nReason: It names someone\n");
+  });
+
+  it("brings a message with a link to answer it", () => {
+    const job = { kind: "chat-message", to: "seller@marketo.example", recipientName: "Liya", chatId: "chat", forStall: true, from: "Sara K.", about: "Mug\nBcc: x", text: "Hello <b>you</b>\n\nIs it big?", chatUrl: "https://marketo.example/chat" } as const;
+    const { html, subject, text } = renderChatEmail(job);
+
+    expect(subject).toBe("Sara K. wrote to you about Mug Bcc: x");
+    expect(text).toContain("\nHello <b>you</b>\nIs it big?\nPlease answer on Velabro.");
+    expect(text).toContain("\nRead and answer: https://marketo.example/chat\n");
+    expect(html).toContain("Hello &lt;b&gt;you&lt;/b&gt;</p>");
+    expect(html).toContain("because you have a Velabro account");
+    expect(renderChatEmail({ ...job, forVisitor: true }).html).toContain("because you bought something");
   });
 
   it("tells the buyer what the tax was", () => {
