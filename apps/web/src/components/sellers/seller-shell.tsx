@@ -39,6 +39,7 @@ export function SellerShell({ children }: { children: ReactNode }) {
           { href: "/dashboard/seller", label: "Today" },
           { count: overview?.waiting.orders, href: "/dashboard/seller/orders", label: "Orders" },
           { count: overview?.waiting.returns, href: "/dashboard/seller/returns", label: "Returns" },
+          { href: "/dashboard/seller/payouts", label: "Payouts" },
           { href: "/dashboard/seller/reviews", label: "Reviews" },
           { href: "/dashboard/seller/products", label: "Products" },
           { href: "/dashboard/seller/delivery", label: "Delivery" },
