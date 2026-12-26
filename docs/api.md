@@ -151,6 +151,12 @@ Errors use:
 }
 ```
 
+### Update product
+
+Send only what changes. Before it goes to review it needs a name of 3 characters, a description of 20, a price and a photo.
+
+- An approved product goes back to review by itself when its words, category, web address or photos are new. A new price, new stock and fewer words keep it on sale.
+
 ## Uploads
 
 | Method | Path | Auth | Purpose |

@@ -1,8 +1,9 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from "@nestjs/common";
-import { SellerStatus } from "@prisma/client";
+import { ProductStatus, SellerStatus } from "@prisma/client";
 import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { lockProducts } from "../products/product-stock";
 import { UploadImageDto } from "./dto/upload-image.dto";
 
 const uploadRateLimitWindowMs = 60_000;
@@ -88,16 +89,29 @@ export class SellerUploadsService {
       dto.file,
       `stores/${product.storeId}/products/${product.id}`
     );
-    const sortOrder = dto.sortOrder ?? (await this.getNextProductImageSortOrder(product.id));
-    const image = await this.prisma.productImage.create({
-      data: {
-        productId: product.id,
-        url: uploaded.url,
-        publicId: uploaded.publicId,
-        altText: dto.altText?.trim() || product.title,
-        sortOrder
-      },
-      select: productImageSelect
+    const image = await this.prisma.$transaction(async (tx) => {
+      await lockProducts(tx, [productId]);
+      const { images, status } = await tx.product.findUniqueOrThrow({
+        where: { id: productId },
+        select: { images: { orderBy: { sortOrder: "desc" }, select: { sortOrder: true } }, status: true }
+      });
+      // Shoppers only see photos that we have checked. The time tells an administrator that something changed while they looked.
+      await tx.product.update({
+        where: { id: productId },
+        data: { status: status === ProductStatus.APPROVED ? ProductStatus.PENDING_REVIEW : undefined, updatedAt: new Date() }
+      });
+
+      return tx.productImage.create({
+        data: {
+          productId,
+          url: uploaded.url,
+          publicId: uploaded.publicId,
+          // Without its own words, pages use the product's name, which can still change.
+          altText: dto.altText?.trim() || null,
+          sortOrder: dto.sortOrder ?? (images[0]?.sortOrder ?? -1) + 1
+        },
+        select: productImageSelect
+      });
     });
 
     await this.prisma.auditLog.create({
@@ -171,7 +185,6 @@ export class SellerUploadsService {
       select: {
         id: true,
         storeId: true,
-        title: true,
         store: {
           select: {
             sellerProfile: {
@@ -198,16 +211,6 @@ export class SellerUploadsService {
     }
 
     return product;
-  }
-
-  private async getNextProductImageSortOrder(productId: string) {
-    const latestImage = await this.prisma.productImage.findFirst({
-      where: { productId },
-      orderBy: { sortOrder: "desc" },
-      select: { sortOrder: true }
-    });
-
-    return (latestImage?.sortOrder ?? -1) + 1;
   }
 }
 
