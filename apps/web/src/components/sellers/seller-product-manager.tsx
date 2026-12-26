@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { ChoosablePhoto, findOptionsProblem, hasNewWords, NEW_PHOTO, noOptions, OptionEditor, OptionsForm, readOptionsForm, toOptionsInput } from "@/components/sellers/option-editor";
+import { OptionEditor } from "@/components/sellers/option-editor";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { Field } from "@/components/ui/field";
 import Link from "@/components/ui/link";
@@ -11,6 +11,7 @@ import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { StatusText } from "@/components/ui/status";
 import { formatMoney, messageFrom, plural } from "@/lib/format";
 import { Category, getCategories } from "@/lib/categories";
+import { findOptionsProblem, noOptions, OptionsForm, readOptionsForm, toVariants } from "@/lib/option-form";
 import { MOST_PHOTO_BYTES, PHOTO_TYPES, readPhoto } from "@/lib/photo-file";
 import {
   SellerProduct,
@@ -21,6 +22,9 @@ import {
   updateSellerProduct,
   uploadSellerProductImage,
 } from "@/lib/seller-products";
+
+/** Starts the key of a photo that hasn’t been uploaded yet. */
+const NEW_PHOTO = "new-";
 
 type ProductFormState = {
   categoryId: string;
@@ -60,7 +64,7 @@ export function SellerProductManager() {
   const [form, setForm] = useState<ProductFormState>(emptyForm);
   const [options, setOptions] = useState<OptionsForm>(noOptions);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
-  const [newPhotos, setNewPhotos] = useState<ChoosablePhoto[]>([]);
+  const [newPhotos, setNewPhotos] = useState<{ key: string; url: string }[]>([]);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -128,7 +132,7 @@ export function SellerProductManager() {
   }, [isLoading]);
 
   useEffect(() => {
-    const photos = imageFiles.map((file, index) => ({ id: NEW_PHOTO + index, url: URL.createObjectURL(file) }));
+    const photos = imageFiles.map((file, index) => ({ key: NEW_PHOTO + index, url: URL.createObjectURL(file) }));
 
     setNewPhotos(photos);
     // These ids belonged to the files that were picked before.
@@ -180,17 +184,6 @@ export function SellerProductManager() {
     });
   }
 
-  function changesWhatWeChecked() {
-    return (
-      imageFiles.length > 0 ||
-      form.categoryId !== selectedProduct?.categoryId ||
-      form.title.trim() !== selectedProduct.title ||
-      form.description.trim() !== (selectedProduct.description ?? "") ||
-      form.tags !== (selectedProduct.tags?.join(", ") ?? "") ||
-      hasNewWords(options, selectedProduct)
-    );
-  }
-
   function resetForm() {
     setIsFormOpen(false);
     setSelectedProduct(null);
@@ -237,8 +230,8 @@ export function SellerProductManager() {
       return;
     }
 
-    // Shoppers saw what we approved, so new words or photos are checked again. New stock and prices aren’t.
-    const status = form.status !== "KEEP" ? form.status : changesWhatWeChecked() ? "PENDING_REVIEW" : undefined;
+    // The server knows what we have checked, so it decides whether something on sale needs another look.
+    const status = form.status === "KEEP" ? undefined : form.status;
 
     // Stock the seller didn’t touch is left out, so that saving doesn’t undo a sale made in the meantime.
     const stockQuantity = Number(form.stockQuantity);
@@ -278,9 +271,10 @@ export function SellerProductManager() {
         await updateSellerProduct(savedProduct.id, toOptionsInput({ ...options, photos }, priceCents, savedProduct), accessToken);
       }
 
+      const { status: now } = await getSellerProduct(savedProduct.id, accessToken);
       await refreshProducts();
       resetForm();
-      setSuccess(savedMessages[status ?? "KEEP"]);
+      setSuccess(savedMessages[now === "APPROVED" ? "KEEP" : now === "PENDING_REVIEW" ? now : "DRAFT"]);
       void refresh();
     } catch (caughtError) {
       setError(
@@ -387,7 +381,7 @@ export function SellerProductManager() {
               type="file"
             />
           </Field>
-          <OptionEditor form={options} onChange={setOptions} photos={[...selectedProduct.images, ...newPhotos]} usualPrice={form.price} />
+          <OptionEditor form={options} onChange={setOptions} photos={[...selectedProduct.images.map(({ id, url }) => ({ key: id, url })), ...newPhotos]} usualPrice={form.price} />
           <Field hint="Separate them with commas. Shoppers can search for these." label="Search words (optional)">
             <input {...field("tags")} placeholder="mug, ceramic, gift" />
           </Field>
@@ -509,6 +503,19 @@ function validateProductForm(form: ProductFormState) {
   }
 
   return "";
+}
+
+/** What to save. Stock the seller didn’t touch is left out, so that saving doesn’t undo a sale made in the meantime. */
+function toOptionsInput(form: OptionsForm, usualPriceCents: number, saved: SellerProductDetail) {
+  const before = new Map(saved.variants.map(({ optionValues, stockQuantity }) => [JSON.stringify(optionValues).toLowerCase(), stockQuantity]));
+
+  return {
+    optionNames: form.options.map(({ name }) => name.trim()),
+    // A new photo has no id until it has been uploaded, and that comes after saving the product.
+    variants: toVariants(form, usualPriceCents, (key) => (key.startsWith(NEW_PHOTO) ? null : key || null)).map(({ stockQuantity, ...variant }) =>
+      before.get(JSON.stringify(variant.optionValues).toLowerCase()) === stockQuantity ? variant : { ...variant, stockQuantity }
+    )
+  };
 }
 
 function mapValues(record: Record<string, string>, change: (value: string) => string) {

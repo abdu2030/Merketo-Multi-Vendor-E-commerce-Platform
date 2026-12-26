@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import Stripe from "stripe";
-const { api, web, database, webhookSecret } = require("./fixture.cjs");
+const { api, database, webhookSecret } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
 const password = randomUUID();
@@ -84,13 +84,6 @@ test("a seller gives each colour its photo, one of them new, and shoppers see it
   const { id: productId, slug } = await findShoe();
   const [front, red] = ["catalog-collection", "seller-studio"].map((name) => "http://127.0.0.1:15130/images/" + name + ".webp");
   await db.productImage.create({ data: { productId, url: front } });
-  // The photo service is outside this test, so answer for it with a picture from the project.
-  await page.route("**/seller/uploads/products/" + productId + "/images", async (route) => {
-    const headers = { "Access-Control-Allow-Origin": web, "Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Headers": "authorization,content-type" };
-    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    const image = await db.productImage.create({ data: { productId, url: red, sortOrder: 1 } });
-    return route.fulfill({ status: 201, headers, json: { success: true, data: { image } } });
-  });
   await signIn(page, seller);
   await page.goto("/dashboard/seller/products");
   await page.getByRole("button", { name: "Edit " + title }).click();
@@ -103,6 +96,8 @@ test("a seller gives each colour its photo, one of them new, and shoppers see it
   await expectToFit(page);
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Sent for review")).toBeVisible();
+  // The test server keeps no photos, so every upload looks the same. Give this one its own picture.
+  await db.productImage.updateMany({ where: { productId, sortOrder: 1 }, data: { url: red } });
   const { status, stockQuantity, variants } = await findShoe();
   const images = await db.productImage.findMany({ where: { productId }, orderBy: { sortOrder: "asc" } });
   expect(variants.map(({ imageId }) => images.findIndex(({ id }) => id === imageId))).toEqual([0, 0, 1, 1]);
