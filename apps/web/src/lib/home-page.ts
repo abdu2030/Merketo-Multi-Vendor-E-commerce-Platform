@@ -1,5 +1,5 @@
 import { apiRequest, orNull } from "./api";
-import type { NamedStall } from "./named-stall";
+import type { NamedStall, StallPause } from "./named-stall";
 import { PublicProduct, getPublicProducts } from "./public-products";
 
 export type SitePhoto = { url: string; width: number; height: number; alt: string };
@@ -7,7 +7,7 @@ export type SitePhoto = { url: string; width: number; height: number; alt: strin
 /** A product in the main photo. It sits this far across and down the photo, from 0 to 100. */
 export type SceneTag = { product: PublicProduct; x: number; y: number };
 
-export type HomeStall = NamedStall & { id: string; description?: string | null; photoUrl?: string | null; products: PublicProduct[] };
+export type HomeStall = NamedStall & { id: string; pause: StallPause | null; description?: string | null; photoUrl?: string | null; products: PublicProduct[] };
 
 export type HomeCollection = {
   slug: string;

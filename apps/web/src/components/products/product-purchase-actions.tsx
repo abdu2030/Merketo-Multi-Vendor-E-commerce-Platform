@@ -12,8 +12,8 @@ import { messageFrom } from "@/lib/format";
 
 const FEW_LEFT = 5;
 
-/** Sits under the price, and stays at the bottom of the screen on phones. In a seller's preview it looks the same, but nothing can be bought. */
-export function ProductPurchaseActions({ isPreview = false }: { isPreview?: boolean }) {
+/** Sits under the price, and stays at the bottom of the screen on phones. In a seller's preview it looks the same, but nothing can be bought. `whyClosed` is for a stall that is on a break. */
+export function ProductPurchaseActions({ isPreview = false, whyClosed }: { isPreview?: boolean; whyClosed?: string }) {
   const { missing, price, product, remind, stockQuantity, variant } = useProductChoice();
   const { accessToken, isLoading, isSessionUnknown, retrySession } = useAuth();
   const [isAdding, setIsAdding] = useState(false);
@@ -56,20 +56,26 @@ export function ProductPurchaseActions({ isPreview = false }: { isPreview?: bool
 
   return (
     <div className="mt-6">
-      <div className="mb-3">
-        <p className="text-sm text-muted">
-          {isNeverSold
-            ? "The stall doesn’t sell this combination."
-            : !canBuy
-              ? `${variant ? `${variant.optionValues.join(", ")} is sold out` : "Sold out"}.`
-              : missing.length
-                ? `Choose your ${listMissing(missing)} to see what’s left.`
-                : stockQuantity <= FEW_LEFT
-                  ? `Only ${stockQuantity} left`
-                  : "In stock"}
-        </p>
-        {canBuy || isNeverSold || isPreview ? null : <StockAlert key={chosenId} name={product.title} productId={product.id} variantId={variant?.id} />}
-      </div>
+      {whyClosed ? (
+        <Notice className="mb-3" tone="note">
+          {whyClosed} You can’t buy this right now, but you can save it for later.
+        </Notice>
+      ) : (
+        <div className="mb-3">
+          <p className="text-sm text-muted">
+            {isNeverSold
+              ? "The stall doesn’t sell this combination."
+              : !canBuy
+                ? `${variant ? `${variant.optionValues.join(", ")} is sold out` : "Sold out"}.`
+                : missing.length
+                  ? `Choose your ${listMissing(missing)} to see what’s left.`
+                  : stockQuantity <= FEW_LEFT
+                    ? `Only ${stockQuantity} left`
+                    : "In stock"}
+          </p>
+          {canBuy || isNeverSold || isPreview ? null : <StockAlert key={chosenId} name={product.title} productId={product.id} variantId={variant?.id} />}
+        </div>
+      )}
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-4 py-3 lg:static lg:border-0 lg:p-0">
         {addedId === chosenId ? (
           <Notice className="mb-3" tone="good">
@@ -88,7 +94,11 @@ export function ProductPurchaseActions({ isPreview = false }: { isPreview?: bool
         {isSessionUnknown ? <Notice className="mb-3">We couldn’t check whether you’re signed in. Wait a minute, then try again.</Notice> : null}
 
         <div className="flex gap-2.5">
-          {isLoading ? (
+          {whyClosed ? (
+            <button className="btn flex-1 lg:h-[58px] lg:text-lg" disabled type="button">
+              On a break
+            </button>
+          ) : isLoading ? (
             <button className="btn flex-1 lg:h-[58px] lg:text-lg" disabled type="button">
               One moment...
             </button>

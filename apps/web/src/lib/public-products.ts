@@ -1,6 +1,6 @@
 import { apiRequest } from "./api";
 import type { DeliveryQuote } from "./delivery";
-import type { NamedStall } from "./named-stall";
+import type { NamedStall, StallPause } from "./named-stall";
 
 export type PublicProductImage = {
   id: string;
@@ -39,7 +39,7 @@ export type PublicProduct = {
     name: string;
     slug: string;
   };
-  store: NamedStall & { id: string; logoUrl: string | null };
+  store: NamedStall & { id: string; logoUrl: string | null; pause: StallPause | null };
   image: PublicProductImage | null;
   counts: {
     variants: number;

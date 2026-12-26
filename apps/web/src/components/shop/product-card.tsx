@@ -1,5 +1,6 @@
 import Link from "@/components/ui/link";
 import { SaveButton } from "@/components/saved/save-button";
+import { PhotoLabel } from "@/components/shop/photo-label";
 import { StallName } from "@/components/ui/awning";
 import { Photo } from "@/components/ui/photo";
 import { formatMoney, plural } from "@/lib/format";
@@ -15,12 +16,10 @@ export function ProductCard({ eager, product }: { eager?: boolean; product: Publ
       <Link className="group block" href={`/products/${slug}`}>
         <span className="relative block">
           <Photo alt={image?.altText ?? title} className="aspect-square" eager={eager} src={image?.url} />
-          {stockQuantity <= FEW_LEFT ? (
-            <span
-              className={`absolute left-0 top-3.5 px-2.5 py-1 text-sm font-semibold ${stockQuantity > 0 ? "bg-marigold text-ink" : "bg-ink text-paper"}`}
-            >
-              {stockQuantity > 0 ? `${stockQuantity} left` : "Sold out"}
-            </span>
+          {store.pause ? (
+            <PhotoLabel>On a break</PhotoLabel>
+          ) : stockQuantity <= FEW_LEFT ? (
+            <PhotoLabel isBright={stockQuantity > 0}>{stockQuantity > 0 ? `${stockQuantity} left` : "Sold out"}</PhotoLabel>
           ) : null}
         </span>
         <StallName className="mt-3.5 text-sm text-muted" store={store} />
