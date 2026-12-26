@@ -146,6 +146,12 @@ enum ReportReason {
   OTHER
 }
 
+/// Who writes in a conversation. A stall has one seller.
+enum ChatSide {
+  BUYER
+  STALL
+}
+
 enum NotificationType {
   INFO
   SUCCESS
@@ -187,6 +193,7 @@ model User {
   emailJobDeliveries  EmailJobDelivery[]
   follows             StoreFollow[]
   savedProducts       SavedProduct[]
+  chats               Chat[]
 
   @@index([role])
   @@index([emailVerificationTokenHash])
@@ -303,6 +310,7 @@ model Store {
   returns         OrderReturn[]
   balanceLines    BalanceLine[]
   payoutAccounts  PayoutAccount[]
+  chats           Chat[]
 
   @@index([status])
   @@map("stores")
@@ -419,6 +427,7 @@ model Product {
   cartItems     CartItem[]
   orderItems    OrderItem[]
   reviews       Review[]
+  chats         Chat[]
   inventoryLogs InventoryLog[]
   savedBy       SavedProduct[]
   stockAlerts   StockAlert[]
@@ -591,6 +600,7 @@ model Order {
   returnPhotos    OrderReturnPhoto[]
   balanceLines    BalanceLine[]
   discountStore   Store?      @relation(fields: [discountStoreId], references: [id], onDelete: Restrict)
+  chats           Chat[]
 
   @@index([buyerId])
   @@index([contactEmail])
@@ -949,6 +959,48 @@ model ReviewReport {
   @@unique([reviewId, userId])
   @@index([userId])
   @@map("review_reports")
+}
+
+/// A conversation between one buyer and one stall, about one product or one order.
+model Chat {
+  id             String        @id @default(cuid())
+  storeId        String
+  /// Null for someone who bought without an account. The link in their emails opens it.
+  buyerId        String?
+  orderId        String?
+  productId      String?
+  /// What the product was called when they asked. The seller can delete it later.
+  productTitle   String?
+  buyerWroteAt   DateTime?
+  stallWroteAt   DateTime?
+  /// Up to where each side has read what the other wrote.
+  buyerReadAt    DateTime?
+  stallReadAt    DateTime?
+  lastMessageAt  DateTime      @default(now())
+  createdAt      DateTime      @default(now())
+  store          Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  buyer          User?         @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+  order          Order?        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product        Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  messages       ChatMessage[]
+
+  @@unique([orderId, storeId])
+  @@unique([productId, buyerId])
+  @@index([storeId, lastMessageAt])
+  @@index([buyerId, lastMessageAt])
+  @@map("chats")
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  chatId    String
+  side      ChatSide
+  text      String
+  createdAt DateTime @default(now())
+  chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@index([chatId, createdAt])
+  @@map("chat_messages")
 }
 
 model WebhookEvent {
