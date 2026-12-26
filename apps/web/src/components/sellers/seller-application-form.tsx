@@ -6,6 +6,7 @@ import { FormEvent, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Field } from "@/components/ui/field";
 import { Notice, PageHead } from "@/components/ui/states";
+import { FEE_PERCENT } from "@/lib/brand";
 import { messageFrom } from "@/lib/format";
 import { createSellerApplication } from "@/lib/seller-applications";
 
@@ -91,6 +92,7 @@ export function SellerApplicationForm() {
             Check your application
           </Link>
         </p>
+        <p className="mt-2">Once you sell something, we keep {FEE_PERCENT}% of its price, and nothing of what buyers pay for delivery.</p>
       </PageHead>
       <form className="mt-8 grid max-w-2xl gap-5" onSubmit={handleSubmit}>
         <Field label="Stall name">
