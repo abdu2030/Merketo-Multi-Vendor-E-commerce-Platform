@@ -1,6 +1,7 @@
 import { apiRequest } from "./api";
 import type { NamedStall, StallColor, StallPause } from "./named-stall";
 import { SellerApplicationStatus } from "./seller-applications";
+import type { StallSetup } from "./stall-setup";
 
 export type StoreStatus = SellerApplicationStatus;
 
@@ -30,6 +31,8 @@ export type SellerProfileSummary = {
 export type SellerDashboardOverview = {
   sellerProfile: SellerProfileSummary;
   store: SellerStore | null;
+  /** Null once shoppers can visit the stall. */
+  setup: StallSetup | null;
   metrics: {
     products: number;
     orderItems: number;
