@@ -25,7 +25,7 @@ export class StallsService {
       this.prisma.store.count({ where }),
       this.prisma.store.findMany({
         where,
-        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        orderBy: [{ openedAt: "desc" }, { id: "asc" }],
         skip: (page - 1) * STALLS_ON_A_PAGE,
         take: STALLS_ON_A_PAGE,
         select: { id: true }
@@ -40,7 +40,7 @@ export class StallsService {
 
   /** With a country, it also says what delivery there costs and when it arrives. */
   async getOne(slug: string, deliverTo?: string) {
-    const { bannerUrl, createdAt, deliveryRates, sellerProfile, ...store } = await this.findOpenStall(slug);
+    const { bannerUrl, deliveryRates, sellerProfile, ...store } = await this.findOpenStall(slug);
     const [reviews, categories] = await Promise.all([
       this.prisma.review.aggregate({ where: reviewsOf(store.id), _avg: { rating: true }, _count: { rating: true } }),
       this.prisma.category.findMany({
@@ -56,7 +56,6 @@ export class StallsService {
       // Every seller starts with the same words in both, taken from their application.
       story: story && story !== store.description.trim() ? story : null,
       photoUrl: bannerUrl,
-      openedAt: createdAt,
       delivery: deliverTo ? quoteDelivery({ deliveryRates, dispatchDays: store.dispatchDays }, findCountry(deliverTo), 0) : null,
       averageRating: Number((reviews._avg.rating ?? 0).toFixed(2)),
       reviewCount: reviews._count.rating,
@@ -97,7 +96,7 @@ export class StallsService {
         deliveryNote: true,
         returnsNote: true,
         ...deliveryTermsSelect,
-        createdAt: true,
+        openedAt: true,
         sellerProfile: { select: { bio: true } }
       }
     });

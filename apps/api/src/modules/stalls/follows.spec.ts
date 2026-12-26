@@ -5,7 +5,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { FollowsController } from "./follows.controller";
 import { FollowsService } from "./follows.service";
 
-const open = { status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } };
+const open = { openedAt: { not: null }, status: SellerStatus.APPROVED, sellerProfile: { status: SellerStatus.APPROVED } };
 const stall = (id: string) => ({ id, name: id, slug: id, description: "Fixture", bannerUrl: null, pausedAt: null, reopensOn: null });
 
 function setUp() {
