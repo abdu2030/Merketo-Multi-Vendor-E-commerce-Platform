@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { MessageForm } from "@/components/chats/message-form";
 import { MessageList } from "@/components/chats/message-list";
+import { ReportChat } from "@/components/chats/report-chat";
 import { useChat } from "@/components/chats/use-chat";
 import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
@@ -65,6 +66,7 @@ export function Conversation({ access, backTo, id }: { access: ChatAccess; backT
               </Notice>
             ) : null}
             <MessageForm label={`Write to ${name}`} onSend={write} />
+            <ReportChat access={access} id={id} name={name} />
           </>
         )}
       </div>
