@@ -14,10 +14,12 @@ const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
+const deleted = [];
 const cloudinary = {
-  uploadImage: async (_file, folder) => ({ publicId: `shop/${folder}/${randomUUID()}`, url: `https://photos.example/${randomUUID()}.jpg` })
+  uploadImage: async (_file, folder) => ({ publicId: `shop/${folder}/${randomUUID()}`, url: `https://photos.example/${randomUUID()}.jpg` }),
+  deleteImage: async (publicId) => void deleted.push(publicId)
 };
-const products = new SellerProductsService(prisma);
+const products = new SellerProductsService(prisma, cloudinary);
 const uploads = new SellerUploadsService(cloudinary, prisma, { log() {} });
 const admin = new AdminProductsService(prisma, new AuditLogsService(prisma, { log() {} }));
 const description = "Thrown by hand, and fired twice in a small kiln.";
@@ -98,12 +100,13 @@ test("new words or photos take a product off sale until they are checked, whoeve
   assert.equal((await read(id)).status, "PENDING_REVIEW");
 });
 
-test("a new price, new stock and fewer words keep a product on sale", async () => {
-  const { id } = await createProduct({ tags: ["mug", "gift"] });
+test("a new price, new stock, fewer words and another order of photos keep a product on sale", async () => {
+  const { id, images } = await createProduct({ tags: ["mug", "gift"], photos: 3 });
 
-  const saved = await products.update(maker, id, { priceCents: 2500, stockQuantity: 9, tags: ["mug"], title: "Fixture mug" });
+  const saved = await products.update(maker, id, { priceCents: 2500, stockQuantity: 9, tags: ["mug"], photoOrder: [images[2].id], removedPhotoIds: [images[0].id], title: "Fixture mug" });
 
   assert.deepEqual([saved.status, saved.priceCents, saved.stockQuantity, saved.tags], ["APPROVED", 2500, 9, ["mug"]]);
+  assert.deepEqual(saved.images.map((image) => image.id), [images[2].id, images[1].id]);
 });
 
 test("a product from before today's rules can still get a new price", async () => {
@@ -111,6 +114,53 @@ test("a product from before today's rules can still get a new price", async () =
 
   assert.equal((await products.update(maker, id, { priceCents: 2500, description: "Short." })).status, "APPROVED");
   await assert.rejects(products.update(maker, id, { description: "Shorter" }), { status: 400 });
+});
+
+test("photos go in the seller's order, and ones from another device stay", async () => {
+  const { id, images: [first, second, third] } = await createProduct({ status: "DRAFT", photos: 3 });
+  const { images: [foreign] } = await createProduct({ status: "DRAFT", photos: 1 });
+  const { image: late } = await uploads.uploadProductImage(maker, id, { file: "photo" });
+
+  const saved = await products.update(maker, id, { photoOrder: [third.id, first.id, foreign.id], removedPhotoIds: [second.id, foreign.id] });
+
+  assert.deepEqual(saved.images.map((image) => [image.id, image.sortOrder]), [[third.id, 0], [first.id, 1], [late.id, 2]]);
+  assert.equal(late.altText, null);
+  assert.ok(await db.productImage.findUnique({ where: { id: foreign.id } }));
+});
+
+test("a removed photo leaves Cloudinary too, but only if it's the stall's own", async () => {
+  const { id, images: [unused, borrowed] } = await createProduct({ status: "DRAFT", photos: 2 });
+  await db.productImage.update({ where: { id: borrowed.id }, data: { publicId: "shop/stores/another/products/another/photo" } });
+  deleted.length = 0;
+
+  await products.update(maker, id, { removedPhotoIds: [unused.id, borrowed.id] });
+
+  assert.deepEqual(deleted, [unused.publicId]);
+  assert.deepEqual((await read(id)).images, []);
+});
+
+test("a photo that shoppers may have seen stays at Cloudinary, because orders and payments show it", async () => {
+  const [onSale, wasOnSale, bought] = [await createProduct({ photos: 2 }), await createProduct({ status: "PENDING_REVIEW", photos: 2 }), await createProduct({ status: "DRAFT", photos: 2 })];
+  await admin.approve(wasOnSale.id, maker);
+  await order(bought.id, bought.images[0].url);
+  deleted.length = 0;
+
+  // Replacing a photo sends the new one first, and that already takes the product off sale.
+  await uploads.uploadProductImage(maker, wasOnSale.id, { file: "photo" });
+  assert.equal((await read(wasOnSale.id)).status, "PENDING_REVIEW");
+  for (const { id, images } of [onSale, wasOnSale, bought]) await products.update(maker, id, { removedPhotoIds: [images[0].id] });
+
+  assert.deepEqual(deleted, []);
+  await assert.rejects(products.update(maker, onSale.id, { removedPhotoIds: [onSale.images[1].id] }), { status: 400, message: "Add at least one photo." });
+});
+
+test("a product can have 12 photos", async () => {
+  const { id } = await createProduct({ status: "DRAFT", photos: 10 });
+
+  const results = await Promise.allSettled([1, 2, 3, 4].map(() => uploads.uploadProductImage(maker, id, { file: "photo" })));
+
+  assert.equal(results.filter(({ status }) => status === "fulfilled").length, 2);
+  assert.deepEqual((await read(id)).images.map(({ sortOrder }) => sortOrder).sort((a, b) => a - b), [...Array(12).keys()]);
 });
 
 test("a new product goes straight to an administrator only with real words and a price", async () => {
@@ -140,4 +190,11 @@ async function createProduct({ photos = 1, ...data } = {}) {
     data: { id, storeId: store.id, categoryId, title: "Fixture mug", slug: randomUUID(), description, priceCents: 2000, stockQuantity: 5, status: "APPROVED", images: { create: images }, ...data },
     include: { images: { orderBy: { sortOrder: "asc" } }, variants: { orderBy: { sortOrder: "asc" } } }
   });
+}
+
+async function order(productId, productImage) {
+  const { storeId } = await db.product.findUniqueOrThrow({ where: { id: productId } });
+
+  return db.order.create({ data: { orderNumber: randomUUID(), status: "PAID", subtotalCents: 1, totalCents: 1, shippingAddress: {}, contactName: "Abel", contactEmail: "abel@example.invalid", linkKey: randomUUID(),
+    items: { create: { productId, storeId, productTitle: "Fixture mug", productImage, unitPriceCents: 1, quantity: 1, totalCents: 1 } } } });
 }

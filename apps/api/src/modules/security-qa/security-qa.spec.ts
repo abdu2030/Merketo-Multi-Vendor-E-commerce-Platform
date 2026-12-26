@@ -73,7 +73,7 @@ describe("Security QA", () => {
           findUnique: jest.fn().mockResolvedValue(buildSellerProduct({ sellerUserId: "seller_other" }))
         }
       };
-      const service = new SellerProductsService(prisma as never);
+      const service = new SellerProductsService(prisma as never, { deleteImage: jest.fn() } as never);
 
       await expect(service.getOne("seller_owner", "product_1")).rejects.toBeInstanceOf(NotFoundException);
       await expect(service.update("seller_owner", "product_1", { title: "Blocked Update" })).rejects.toBeInstanceOf(NotFoundException);
@@ -97,7 +97,7 @@ describe("Security QA", () => {
           findMany: jest.fn().mockResolvedValue([])
         }
       };
-      const service = new SellerProductsService(prisma as never);
+      const service = new SellerProductsService(prisma as never, { deleteImage: jest.fn() } as never);
 
       await service.getAll("seller_owner", { status: ProductStatus.DRAFT, categoryId: "category_1" });
 
