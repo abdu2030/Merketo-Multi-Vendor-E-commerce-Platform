@@ -69,7 +69,7 @@ test("a stall with very many orders gets the most urgent ones, and hears how man
   const { count, orders } = (await see(stall)).toSend;
 
   assert.deepEqual([count, orders.length, orders[0].sendBy, orders.at(-1).sendBy], [53, 50, "2027-01-01", "2027-01-25"]);
-  assert.deepEqual((await dashboard.getDashboard(stall.userId)).waiting, { orders: 53, returns: 0 });
+  assert.deepEqual((await dashboard.getDashboard(stall.userId)).waiting, { messages: 0, orders: 53, returns: 0 });
 });
 
 test("sales are added up for the seller's own days", async () => {
@@ -148,8 +148,8 @@ test("the menu counts orders, and the returns that wait for the seller", async (
   await order(stall, { things: [{ sellerFulfillmentStatus: "SHIPPED" }] });
   await db.orderReturn.createMany({ data: ["ASKED", "ACCEPTED", "SENT", "REFUNDED", "REFUSED", "WITHDRAWN"].map((status) => ({ orderId, storeId: stall.storeId, reason: "FAULTY", status })) });
 
-  assert.deepEqual((await dashboard.getDashboard(stall.userId)).waiting, { orders: 1, returns: 2 });
-  assert.deepEqual((await dashboard.getDashboard(other.userId)).waiting, { orders: 1, returns: 0 });
+  assert.deepEqual((await dashboard.getDashboard(stall.userId)).waiting, { messages: 0, orders: 1, returns: 2 });
+  assert.deepEqual((await dashboard.getDashboard(other.userId)).waiting, { messages: 0, orders: 1, returns: 0 });
 });
 
 test("a stall that isn't open yet, or was closed, has no such page", async () => {

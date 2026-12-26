@@ -22,3 +22,9 @@ export class ReadChatDto {
   @IsCuid()
   before?: string;
 }
+
+export class MarkReadDto {
+  /** The newest message that is on their screen. What came after it stays unread. */
+  @IsCuid()
+  messageId!: string;
+}

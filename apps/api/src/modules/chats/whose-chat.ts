@@ -1,4 +1,5 @@
 import { ChatSide, Prisma } from "@prisma/client";
+import { PrismaService } from "../prisma/prisma.service";
 import { openStallWhere } from "../products/products.service";
 
 /** Who reads or writes: a buyer with an account, whoever has the link of an order, or the seller of a stall. */
@@ -16,6 +17,16 @@ export function chatsOf(party: Party): Prisma.ChatWhereInput {
 /** A seller's stall, while it is open to shoppers. */
 export function stallOfSeller(userId: string) {
   return { ...openStallWhere, sellerProfile: { ...openStallWhere.sellerProfile, userId } } satisfies Prisma.StoreWhereInput;
+}
+
+/** Conversations where the other side wrote something that this side hasn't read yet. */
+export function countUnread(prisma: PrismaService, party: Party) {
+  const { buyerReadAt, stallReadAt } = prisma.chat.fields;
+  const unread: Prisma.ChatWhereInput = party.side === ChatSide.BUYER
+    ? { stallWroteAt: { not: null }, OR: [{ buyerReadAt: null }, { stallWroteAt: { gt: buyerReadAt } }] }
+    : { buyerWroteAt: { not: null }, OR: [{ stallReadAt: null }, { buyerWroteAt: { gt: stallReadAt } }] };
+
+  return prisma.chat.count({ where: { AND: [chatsOf(party), unread] } });
 }
 
 /** Everyone who changes a conversation waits for the others who do the same. */

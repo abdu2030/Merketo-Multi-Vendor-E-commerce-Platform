@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { ChatsService } from "./chats.service";
-import { ReadChatDto, WriteDto, WriteToStallDto } from "./dto/chat.dto";
+import { MarkReadDto, ReadChatDto, WriteDto, WriteToStallDto } from "./dto/chat.dto";
 import { Party } from "./whose-chat";
 
 const visitor = (linkKey: string): Party => ({ side: "BUYER", linkKey });
@@ -24,5 +24,11 @@ export class VisitorChatsController {
   @Post(":chatId/messages")
   write(@Param("linkKey") linkKey: string, @Param("chatId", ParseCuidPipe) id: string, @Body() { text }: WriteDto) {
     return this.chats.write(visitor(linkKey), id, text);
+  }
+
+  @Post(":chatId/read")
+  @HttpCode(204)
+  markRead(@Param("linkKey") linkKey: string, @Param("chatId", ParseCuidPipe) id: string, @Body() { messageId }: MarkReadDto) {
+    return this.chats.markRead(visitor(linkKey), id, messageId);
   }
 }

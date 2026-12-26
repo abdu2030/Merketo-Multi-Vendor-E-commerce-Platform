@@ -5,7 +5,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { buildPublicVisibilityWhere, openStallWhere } from "../products/products.service";
 import { stallOf } from "../reviews/what-to-review";
 import { chatSelect, describeChat, describeMessage, readMessages } from "./describe-chat";
-import { chatsOf, lockChat, Party, stallOfSeller } from "./whose-chat";
+import { chatsOf, countUnread, lockChat, Party, stallOfSeller } from "./whose-chat";
 
 const CHATS_ON_A_PAGE = 20;
 const NOT_THERE = "This conversation wasn’t found.";
@@ -26,7 +26,11 @@ export class ChatsService {
       select: chatSelect
     });
 
-    return { items: chats.slice(0, CHATS_ON_A_PAGE).map(describeChat), hasMore: chats.length > CHATS_ON_A_PAGE };
+    return { items: chats.slice(0, CHATS_ON_A_PAGE).map((chat) => describeChat(chat, party.side)), hasMore: chats.length > CHATS_ON_A_PAGE };
+  }
+
+  countUnread(party: Party) {
+    return countUnread(this.prisma, party);
   }
 
   async getOne(party: Party, id: string, before?: string) {
@@ -36,7 +40,7 @@ export class ChatsService {
       throw new NotFoundException(NOT_THERE);
     }
 
-    return { ...describeChat(chat), ...(await readMessages(this.prisma, id, before)) };
+    return { ...describeChat(chat, party.side), ...(await readMessages(this.prisma, id, before)) };
   }
 
   /** The same person asks about the same product in the same conversation. */
@@ -132,9 +136,21 @@ export class ChatsService {
     // The clocks of two servers can differ a little.
     const createdAt = new Date(Math.max(Date.now(), lastMessageAt.getTime() + 1));
     const message = await tx.chatMessage.create({ data: { chatId, side, text, createdAt } });
-    await tx.chat.update({ where: { id: chatId }, data: { lastMessageAt: createdAt } });
+    await tx.chat.update({ where: { id: chatId }, data: { lastMessageAt: createdAt, ...(side === ChatSide.BUYER ? { buyerWroteAt: createdAt } : { stallWroteAt: createdAt }) } });
 
     return { chatId, message: describeMessage(message) };
+  }
+
+  /** Up to a message, and never back again. */
+  async markRead(party: Party, id: string, messageId: string) {
+    const message = await this.prisma.chatMessage.findFirst({ where: { id: messageId, chatId: id, chat: chatsOf(party) }, select: { createdAt: true } });
+
+    if (!message) {
+      throw new NotFoundException(NOT_THERE);
+    }
+
+    const field = party.side === ChatSide.BUYER ? "buyerReadAt" : "stallReadAt";
+    await this.prisma.chat.updateMany({ where: { id, OR: [{ [field]: null }, { [field]: { lt: message.createdAt } }] }, data: { [field]: message.createdAt } });
   }
 }
 

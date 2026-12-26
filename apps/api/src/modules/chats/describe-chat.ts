@@ -9,6 +9,10 @@ export const chatSelect = {
   id: true,
   storeId: true,
   productTitle: true,
+  buyerWroteAt: true,
+  stallWroteAt: true,
+  buyerReadAt: true,
+  stallReadAt: true,
   store: { select: { ...stallNameSelect, ...pauseSelect, status: true, sellerProfile: { select: { status: true } } } },
   buyer: { select: { fullName: true } },
   product: { select: { slug: true, status: true, category: { select: { isActive: true } }, images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } } } },
@@ -39,11 +43,17 @@ export function describeTopic(chat: ChatRecord) {
   };
 }
 
-/** The way both sides see it in a list. */
-export function describeChat(chat: ChatRecord) {
+/** The way one side sees it in a list. */
+export function describeChat(chat: ChatRecord, side: ChatSide) {
+  const { buyerReadAt, buyerWroteAt, stallReadAt, stallWroteAt } = chat;
+  const [wroteAt, readAt] = side === ChatSide.BUYER ? [stallWroteAt, buyerReadAt] : [buyerWroteAt, stallReadAt];
   const [last] = chat.messages;
 
-  return { ...describeTopic(chat), last: { side: last.side, text: last.text, writtenAt: last.createdAt } };
+  return {
+    ...describeTopic(chat),
+    isUnread: Boolean(wroteAt && (!readAt || wroteAt > readAt)),
+    last: { side: last.side, text: last.text, writtenAt: last.createdAt }
+  };
 }
 
 function aboutWhat({ order, product, productTitle, store, storeId }: ChatRecord) {

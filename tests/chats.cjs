@@ -6,12 +6,14 @@ const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
 
 const { ChatsService } = require("../apps/api/dist/modules/chats/chats.service");
+const { SellerDashboardService } = require("../apps/api/dist/modules/seller-dashboard/seller-dashboard.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
 const chats = new ChatsService(prisma);
+const dashboard = new SellerDashboardService(prisma);
 
 let categoryId;
 
@@ -26,15 +28,18 @@ test("a buyer asks about a product, and the stall answers in the same conversati
 
   const { chatId, message } = await chats.askAboutProduct(buyer.userId, mug.id, "Can it go in the oven?");
   assert.deepEqual([message.text, message.side], ["Can it go in the oven?", "BUYER"]);
+  assert.deepEqual([await chats.countUnread(buyer), await chats.countUnread(seller)], [0, 1]);
 
   const seen = await chats.getOne(seller, chatId);
   assert.deepEqual(seen.about, { orderId: null, orderItemId: null, name: mug.title, photo: null, productSlug: mug.slug });
-  assert.deepEqual([seen.buyerName, seen.last.side, seen.messages.length, seen.hasEarlier], ["Hana B.", "BUYER", 1, false]);
+  assert.deepEqual([seen.buyerName, seen.isUnread, seen.last.side, seen.messages.length, seen.hasEarlier], ["Hana B.", true, "BUYER", 1, false]);
+  await chats.markRead(seller, chatId, message.id);
+  assert.equal(await chats.countUnread(seller), 0);
 
   await chats.write(seller, chatId, "Yes, up to 200 degrees.");
   assert.equal((await chats.askAboutProduct(buyer.userId, mug.id, "Thank you!")).chatId, chatId);
   const { items, hasMore } = await chats.list(buyer);
-  assert.deepEqual([items.length, hasMore, items[0].stall.name, items[0].last.text, items[0].last.side], [1, false, stall.name, "Thank you!", "BUYER"]);
+  assert.deepEqual([items.length, hasMore, items[0].stall.name, items[0].isUnread, items[0].last.text, items[0].last.side], [1, false, stall.name, true, "Thank you!", "BUYER"]);
   assert.deepEqual((await chats.getOne(buyer, chatId)).messages.map(({ side, text }) => [side, text]), [
     ["BUYER", "Can it go in the oven?"], ["STALL", "Yes, up to 200 degrees."], ["BUYER", "Thank you!"]
   ]);
@@ -63,11 +68,13 @@ test("nobody else can read a conversation or write in it", async () => {
   for (const stranger of strangers) {
     await assert.rejects(chats.getOne(stranger, chatId), { status: 404 });
     await assert.rejects(chats.write(stranger, chatId, "Hello"), { status: 404 });
-    assert.deepEqual((await chats.list(stranger)).items, []);
+    await assert.rejects(chats.markRead(stranger, chatId, message.id), { status: 404 });
+    assert.deepEqual([(await chats.list(stranger)).items, await chats.countUnread(stranger)], [[], 0]);
   }
 
   // A message of another conversation doesn't open this one.
   const elsewhere = await chats.askAboutProduct(other.buyer.userId, other.mug.id, "Hello");
+  await assert.rejects(chats.markRead(buyer, chatId, elsewhere.message.id), { status: 404 });
   assert.deepEqual((await chats.getOne(buyer, chatId, elsewhere.message.id)).messages.filter(({ id }) => id !== message.id), []);
 });
 
@@ -96,7 +103,7 @@ test("each stall in an order has its own conversation, also for someone without 
   const asked = await chats.askAboutOrder({ linkKey }, stall.id, "Can you wrap it?");
   assert.deepEqual([(await chats.getOne(seller, asked.chatId)).buyerName, (await chats.getOne(seller, asked.chatId)).about.orderId], ["Noor H.", visit.id]);
   await chats.write(seller, asked.chatId, "Of course.");
-  assert.equal((await chats.getOne(visitor, asked.chatId)).messages.length, 2);
+  assert.deepEqual([(await chats.getOne(visitor, asked.chatId)).messages.length, await chats.countUnread(visitor)], [2, 1]);
   await assert.rejects(chats.getOne(visitor, first.chatId), { status: 404 });
 });
 
@@ -110,6 +117,7 @@ test("a seller writes first about an order in their stall, and only about that",
     chats.askAboutOrder({ id: orderId, buyerId: buyer.userId }, stall.id, "When will you send it?")
   ]);
   assert.equal(mine.chatId, theirs.chatId);
+  assert.deepEqual([await chats.countUnread(buyer), (await dashboard.getDashboard(seller.userId)).waiting.messages], [1, 1]);
   await assert.rejects(chats.writeToBuyer(other.seller.userId, orderId, "Hello"), { status: 404 });
   await assert.rejects(chats.writeToBuyer(buyer.userId, orderId, "Hello"), { status: 404 });
   const own = await createOrder([mug], { buyerId: seller.userId });
@@ -122,6 +130,20 @@ test("a seller writes first about an order in their stall, and only about that",
   await db.store.update({ where: { id: stall.id }, data: { status: "SUSPENDED" } });
   await assert.rejects(chats.writeToBuyer(seller.userId, orderId, "Hello"), { status: 404 });
   await assert.rejects(chats.write(seller, mine.chatId, "Hello"), { status: 404 });
+});
+
+test("reading goes up to what was on the screen, and never back", async () => {
+  const { buyer, mug, seller } = await createShop();
+  const { chatId, message: first } = await chats.askAboutProduct(buyer.userId, mug.id, "One");
+  const { message: second } = await chats.write(buyer, chatId, "Two");
+  assert.ok(second.writtenAt > first.writtenAt);
+
+  await chats.markRead(seller, chatId, first.id);
+  assert.equal(await chats.countUnread(seller), 1);
+  await Promise.all([chats.markRead(seller, chatId, second.id), chats.markRead(seller, chatId, first.id)]);
+  assert.equal(await chats.countUnread(seller), 0);
+  await chats.markRead(seller, chatId, first.id);
+  assert.equal(await chats.countUnread(seller), 0);
 });
 
 test("long conversations and long lists come in pages", async () => {
