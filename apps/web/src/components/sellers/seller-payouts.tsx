@@ -2,18 +2,20 @@
 
 import { useOwnData } from "@/components/auth/use-own-data";
 import { PayoutStatus } from "@/components/payouts/payout-status";
+import { FeeWords } from "@/components/sellers/fee-words";
 import { PayoutDetails } from "@/components/sellers/payout-details";
 import { useSeller } from "@/components/sellers/seller-shell";
 import Link from "@/components/ui/link";
 import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
 import { useOnReturn } from "@/components/ui/use-on-return";
+import { getFees } from "@/lib/fees";
 import { formatDate, formatDay, formatDays, formatMoney, plural } from "@/lib/format";
 import { DAYS_AFTER_ARRIVAL, getPayoutAccount, getSellerPayouts, WaitingOrder, WaitingOrders } from "@/lib/payouts";
 
 async function getPage(accessToken: string) {
-  const [payouts, account] = await Promise.all([getSellerPayouts(accessToken), getPayoutAccount(accessToken)]);
+  const [payouts, account, fees] = await Promise.all([getSellerPayouts(accessToken), getPayoutAccount(accessToken), getFees().catch(() => null)]);
 
-  return { ...payouts, account };
+  return { ...payouts, account, fees };
 }
 
 /** What a stall gets next, what comes later, and what it got before. */
@@ -40,7 +42,7 @@ export function SellerPayouts() {
     );
   }
 
-  const { account, feeBasisPoints, later, next, paidCents, payouts } = data;
+  const { account, fees, later, next, paidCents, payouts } = data;
   const friday = `Friday ${formatDays(next.day, next.day)}`;
   const failed = payouts.filter(({ status }) => status === "FAILED");
 
@@ -48,8 +50,8 @@ export function SellerPayouts() {
     <>
       <PageHead title="Payouts">
         <p>
-          We pay you every Friday, for orders that arrived at least {DAYS_AFTER_ARRIVAL} days before. We keep {feeBasisPoints / 100}% of what your things sell
-          for, and nothing of what buyers pay for delivery.
+          We pay you every Friday, for orders that arrived at least {DAYS_AFTER_ARRIVAL} days before. {fees ? <FeeWords fees={fees} /> : null} When a fee changes, what you sold
+          before keeps the old one.
         </p>
       </PageHead>
       {notice}

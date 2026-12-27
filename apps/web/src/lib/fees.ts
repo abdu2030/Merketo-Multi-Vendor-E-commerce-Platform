@@ -7,7 +7,14 @@ export type AdminFees = {
   categories: { basisPoints: number; categoryId: string; /** The category that it is in. */ inside: string | null; name: string }[];
 };
 
+/** For sellers. In `byCategory` is every category without the usual fee, also when that comes from the category it is in. */
+export type Fees = AdminFees & { byCategory: Record<string, number> };
+
 export type NewFees = { basisPoints: number; categories: { basisPoints: number; categoryId: string }[] };
+
+export function getFees() {
+  return apiRequest<Fees>("/fees");
+}
 
 export function getAdminFees(accessToken: string) {
   return apiRequest<AdminFees>("/admin/fees", { token: accessToken });

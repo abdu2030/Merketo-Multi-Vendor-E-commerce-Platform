@@ -173,7 +173,7 @@ test("a new stall reads how it works, and a page that can't load tries again", a
   await page.unroute(api + "/seller/payouts");
   await page.getByRole("button", { name: "Try again" }).click();
 
-  await expect(main(page).getByText(/We keep 10% of what your things sell for/)).toBeVisible();
+  await expect(main(page).getByText(/We keep 10% of the price when something sells/)).toBeVisible();
   await expect(figure(page, "Next payout")).toContainText("$0.00Nothing is ready yet");
   await expect(main(page).getByText("Your first payout shows up here.")).toBeVisible();
   // Another stall's statement is not there for this one.
