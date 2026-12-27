@@ -106,6 +106,7 @@ export function ProductPhotos({ photos, title }: { photos: PublicProductImage[];
             className={`w-full flex-none snap-center ${index === 0 || (index === ordered.length - 1 && ordered.length % 2 === 0) ? "aspect-square sm:col-span-2 sm:aspect-[5/4]" : "aspect-square"}`}
             eager={index === 0}
             key={photo.id}
+            sizes="(min-width: 1024px) 50vw, 100vw"
             src={photo.url}
           />
         ))

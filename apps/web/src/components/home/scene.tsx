@@ -5,6 +5,7 @@ import { CSSProperties, useEffect, useRef, useState } from "react";
 import { Photo } from "@/components/ui/photo";
 import { formatMoney } from "@/lib/format";
 import { SceneTag, SitePhoto, usualScene } from "@/lib/home-page";
+import { listSizes } from "@/lib/photo-sizes";
 import type { PublicProduct } from "@/lib/public-products";
 
 type Size = { width: number; height: number };
@@ -18,6 +19,8 @@ export function Scene({ photo, tags }: { photo: SitePhoto | null; tags: SceneTag
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size | null>(null);
   const { alt, height, url, width } = photo ?? usualScene.photo;
+  // The photo fills its frame, so it is often wider than that. These are the heights of the frame below.
+  const widthAt = (frameHeight: number) => `${Math.round((frameHeight * width) / height)}px`;
   const focus = photo ? middleOf(tags) : { x: 40, y: 50 };
 
   useEffect(() => {
@@ -38,7 +41,9 @@ export function Scene({ photo, tags }: { photo: SitePhoto | null; tags: SceneTag
       <img
         alt={alt}
         className={`absolute inset-0 h-full w-full object-cover ${photo ? "" : "object-[74%_50%] lg:object-[40%_50%]"}`}
+        sizes={`(min-width: 1024px) max(100vw - 440px, ${widthAt(600)}), (min-width: 640px) max(100vw, ${widthAt(420)}), max(100vw, ${widthAt(300)})`}
         src={url}
+        srcSet={listSizes(url, "width")}
         style={photo ? { objectPosition: `${focus.x}% ${focus.y}%` } : undefined}
       />
       {size

@@ -17,6 +17,7 @@ export function StallCard({ heading: Heading = "h3", stall }: { heading?: "h2" |
         <Photo
           alt={photoUrl ? `A photo from ${name}` : (first?.image?.altText ?? first?.title ?? "")}
           className="aspect-[4/3]"
+          sizes="(min-width: 640px) 50vw, 100vw"
           src={photoUrl ?? first?.image?.url}
         />
         {pause ? (

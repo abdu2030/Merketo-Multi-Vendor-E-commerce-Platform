@@ -5,6 +5,7 @@ const { database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
 const storage = "https://res.cloudinary.com/fixture/image/upload/";
+const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 };
 
 test.beforeAll(async () => {
   const user = await db.user.create({ data: { email: `fast-${run}@example.invalid`, fullName: "Farah Fast", passwordHash: "none", role: "SELLER" } });
@@ -22,6 +23,7 @@ test.afterAll(async () => {
 });
 
 const product = `/products/fast-jug-0-${run}`;
+const stall = "/stalls/fast-" + run;
 
 /** Stands in for Cloudinary, and says what was asked for. */
 async function keepPhotos(page: Page) {
@@ -32,6 +34,33 @@ async function keepPhotos(page: Page) {
   });
   return asked;
 }
+
+test("a phone gets photos made for its screen", async ({ browser, request }) => {
+  const page = await browser.newPage(phone);
+  const asked = await keepPhotos(page);
+
+  await page.goto(product);
+  const first = page.locator('main img[src$="jug-0-0.jpg"]').first();
+  // The photo fills a screen of 390 points, with two dots each.
+  await expect.poll(() => first.evaluate((photo: HTMLImageElement) => photo.currentSrc)).toBe(storage + "pg_1/if_ar_gt_1:1/c_limit,h_800/if_else/c_limit,w_800/if_end/f_auto/q_auto/v1/jug-0-0.jpg");
+  expect(asked.filter((address) => address.startsWith("v1/"))).toEqual([]);
+
+  await page.goto(stall);
+  const cards = page.getByRole("region", { name: "Products", exact: true }).locator("img");
+  await expect(cards).toHaveCount(6);
+  await expect.poll(() => cards.last().evaluate((photo: HTMLImageElement) => { photo.scrollIntoView(); return photo.currentSrc; })).toContain("h_480/");
+
+  // Our own photos have their smaller files beside them.
+  await page.goto("/");
+  const own = page.locator('main img[src^="/images/"]');
+  expect(await own.count()).toBeGreaterThan(0);
+  for (const sizes of await own.evaluateAll((photos: HTMLImageElement[]) => photos.map(({ srcset }) => srcset))) {
+    const files = sizes.split(", ").map((size) => size.split(" ")[0]);
+    expect(files).toHaveLength(3);
+    for (const file of files) expect((await request.get(file)).status(), file).toBe(200);
+  }
+  await page.close();
+});
 
 test("the list of countries comes after the page, and keeps the choice", async ({ page, request }) => {
   const html = await (await request.get(product, { headers: { Cookie: "deliver-to=CD" } })).text();

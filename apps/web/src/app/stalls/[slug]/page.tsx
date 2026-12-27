@@ -171,7 +171,15 @@ function StallHeader({ stall: { averageRating, description, dispatchDays, id, na
           <Fact label="to return" value={`${RETURN_DAYS} days`} />
         </dl>
       </div>
-      {photoUrl ? <Photo alt={`A photo from ${name}`} className="order-first aspect-[3/2] lg:order-none lg:aspect-[7/5]" eager src={photoUrl} /> : null}
+      {photoUrl ? (
+        <Photo
+          alt={`A photo from ${name}`}
+          className="order-first aspect-[3/2] lg:order-none lg:aspect-[7/5]"
+          eager
+          sizes="(min-width: 1024px) 50vw, 100vw"
+          src={photoUrl}
+        />
+      ) : null}
     </header>
   );
 }
