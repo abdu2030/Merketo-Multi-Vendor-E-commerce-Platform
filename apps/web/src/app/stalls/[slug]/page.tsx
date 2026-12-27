@@ -215,7 +215,7 @@ function About({ country, stall: { delivery, deliveryNote, description, name, op
               {[describeDelivery(delivery, country, !pause), deliveryNote].filter(Boolean).join(" ")}
             </p>
             <p className="mt-1 text-sm">
-              Deliver to <DeliverTo className="py-1.5" country={country} />
+              Deliver to <DeliverTo className="py-1.5" country={country} name={placeName(country)} />
             </p>
           </div>
           <div>

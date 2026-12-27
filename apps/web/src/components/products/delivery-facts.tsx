@@ -29,7 +29,7 @@ export function DeliveryFacts({ country, currency, delivery, stall }: { country:
               : `${stall} packs and sends your parcel.`}
         </p>
         <p className="text-sm">
-          Deliver to <DeliverTo className="py-1.5" country={country} />
+          Deliver to <DeliverTo className="py-1.5" country={country} name={placeName(country)} />
         </p>
       </div>
     </div>

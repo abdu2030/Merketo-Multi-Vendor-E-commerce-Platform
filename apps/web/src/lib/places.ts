@@ -1,4 +1,5 @@
 import { continents, countries } from "./countries";
+import { USUAL_COUNTRY } from "./deliver-to";
 
 /** What a stall charges in every country it hasn't priced in another way. */
 export const EVERYWHERE_ELSE = "everywhere-else";
@@ -21,6 +22,7 @@ export function countryCodeOf(country: string) {
   return countryCodes.find((code) => code === country || names[code] === country) ?? "";
 }
 
-export function isCountry(code: string | undefined): code is string {
-  return Boolean(code && countryCodes.includes(code));
+/** The first of these that is a country we know. */
+export function pickCountry(...codes: (string | null | undefined)[]) {
+  return codes.find((code) => code && countryCodes.includes(code)) ?? USUAL_COUNTRY;
 }
