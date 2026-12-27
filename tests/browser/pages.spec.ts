@@ -173,6 +173,8 @@ test("every page an administrator can open follows the design, and approving a p
   const otp = new TOTP({ secret: process.env.MARKETO_E2E_ADMIN_KEY! }).generate({ timestamp: Date.now() + 30000 });
   await signIn(page, adminId + "@example.invalid", otp);
   await look(page, "/dashboard/admin", /decisions? waiting/);
+  await look(page, "/dashboard/admin?show=products", /decisions? waiting/);
+  await look(page, "/dashboard/admin/stuck-payments", "Stuck payments");
   await look(page, "/dashboard/admin/seller-applications", /stall applications?$/);
   await look(page, "/dashboard/admin/products", /products? to review$/);
   await look(page, "/dashboard/admin/payouts", "Payouts");
