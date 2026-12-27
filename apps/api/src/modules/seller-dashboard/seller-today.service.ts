@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from "@nestjs/common";
 import { OrderStatus, Prisma, SellerStatus } from "@prisma/client";
-import { isTimeZone } from "class-validator";
+import { calendarIn, knownTimeZone } from "../../common/calendar";
 import { toDay } from "../delivery/delivery";
 import { keepableSelect } from "../payouts/balance";
 import { PayoutsService } from "../payouts/payouts.service";
@@ -29,8 +29,7 @@ export class SellerTodayService {
   /** What a seller has to do first, and how the stall is doing. */
   async getToday(userId: string, theirTimeZone = "", now = new Date()) {
     const storeId = await this.findStore(userId);
-    // A new browser can know a time zone that this server has never heard of. That is no reason to show nothing.
-    const timeZone = isTimeZone(theirTimeZone) ? theirTimeZone : "UTC";
+    const timeZone = knownTimeZone(theirTimeZone);
     const [toSend, sales, nextPayout, rating, runningLow] = await Promise.all([
       this.findToSend(storeId),
       this.addUpSales(storeId, timeZone, now),
@@ -153,15 +152,4 @@ export class SellerTodayService {
 
     return store.id;
   }
-}
-
-/** Tells which day a moment is on in this time zone, such as "2026-12-28". Making a calendar is slow, so use one for many moments. */
-function calendarIn(timeZone: string) {
-  const calendar = new Intl.DateTimeFormat("en-GB", { timeZone, day: "2-digit", month: "2-digit", year: "numeric" });
-
-  return (moment: Date) => {
-    const parts = calendar.formatToParts(moment);
-
-    return ["year", "month", "day"].map((name) => parts.find(({ type }) => type === name)!.value).join("-");
-  };
 }
