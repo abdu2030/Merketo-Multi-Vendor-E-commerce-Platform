@@ -207,6 +207,8 @@ function createCheckoutTx(state: {
       update: jest.fn()
     },
     address: { findFirst: jest.fn().mockResolvedValue({ id: "address_1", label: "Home", line1: "1 Main", line2: null, city: "City", state: null, country: "US", postalCode: "10001" }) },
+    category: { findMany: jest.fn().mockResolvedValue([]) },
+    feeRate: { findMany: jest.fn().mockResolvedValue([]) },
     product: {
       findMany: jest.fn().mockResolvedValue([{
         id: "product_final_item",

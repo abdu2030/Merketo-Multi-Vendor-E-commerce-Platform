@@ -1053,6 +1053,30 @@ test("a sale price is what the buyer pays and the stall gets, also when the sale
   assert.deepEqual([mug, shoe].map((product) => orderItem(order, product)).map(({ feeCents, soldCents, unitPriceCents }) => [unitPriceCents, soldCents, feeCents]), [[1700, 3400, 340], [1300, 1300, 130]]);
 });
 
+test("each thing is sold with the fee of its category, as it is when the order is placed", async () => {
+  const [mug, ring] = [await createProduct({ priceCents: 2000, stock: 9 }), await createProduct({ priceCents: 4000, stock: 9 })];
+  const [{ id: jewellery }, { id: rings }] = [await db.category.create({ data: { name: "Jewellery", slug: randomUUID() } }), await db.category.create({ data: { name: "Rings", slug: randomUUID() } })];
+  await db.category.update({ where: { id: rings }, data: { parentId: jewellery } });
+  await db.product.update({ where: { id: ring.id }, data: { categoryId: rings } });
+  const buyer = await createBuyer([[mug, 1], [ring, 1]]);
+
+  try {
+    await db.feeRate.createMany({ data: [{ basisPoints: 500 }, { categoryId: jewellery, basisPoints: 1225 }] });
+    await payAndNotify(await startCheckout(buyer));
+    const [order] = await ordersOf(buyer);
+    const { feeCents, id: itemId } = orderItem(order, ring);
+    assert.deepEqual([orderItem(order, mug).feeCents, feeCents], [100, 490]);
+    assert.deepEqual([await owed(order.id, mug), await owed(order.id, ring)], [[[2000, 0, 100]], [[4000, 0, 490]]]);
+
+    // What is sold already keeps its fee, also when some of the money goes back.
+    await db.feeRate.updateMany({ data: { basisPoints: 3000 } });
+    await giveBack(ring, order.id, { items: [{ itemId, amountCents: 2000, status: "PAID" }], leftCents: 4000 });
+    assert.deepEqual((await owed(order.id, ring)).at(-1), [-2000, 0, -245]);
+  } finally {
+    await db.feeRate.deleteMany();
+  }
+});
+
 test("a payment that takes days moves the delivery dates along, and not the price", async () => {
   const mug = await createProduct({ stock: 3 });
   await setDelivery(mug, [toUnitedStates]);

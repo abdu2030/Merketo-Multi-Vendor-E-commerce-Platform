@@ -1,5 +1,4 @@
 import { DiscountKind } from "@prisma/client";
-import { feeOn } from "../payouts/fee";
 import { CheckoutSnapshot, paidForEach, priceOf, shareOut, soldForEach } from "./checkout-purchase";
 
 const item = (storeId: string, unitPriceCents: number, quantity = 1) => ({ productId: "p", storeId, title: "Thing", image: null, unitPriceCents, quantity });
@@ -62,10 +61,6 @@ describe("what a stall gets for each thing", () => {
   it("isn't less when the marketplace pays for the discount, and isn't more with tax", () => {
     expect(soldForEach({ ...order, discount: code("AMOUNT", 1000), tax: { basisPoints: 1000, cents: 1255, onDelivery: true } })).toEqual(prices);
     expect(soldForEach({ ...order, discount: code("FREE_DELIVERY", 1450) })).toEqual(prices);
-  });
-
-  it("has a fee of ten percent, to the nearest cent", () => {
-    expect([5040, 1799, 4, 5, 0].map(feeOn)).toEqual([504, 180, 0, 1, 0]);
   });
 });
 

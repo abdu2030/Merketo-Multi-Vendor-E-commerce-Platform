@@ -4,7 +4,7 @@ What each stall gets for its sales, and when. The code is in `apps/api/src/modul
 
 ## The fee
 
-The marketplace keeps 10% of what a thing sold for (`fee.ts`), and nothing of what a buyer pays for delivery. The fee is saved with each thing in an order, in `feeCents`, so changing it later never changes an older sale. The page where people apply for a stall says the same number (`lib/brand.ts` in the web app).
+The marketplace keeps 10% of what a thing sold for (`fees/fee.ts`), and nothing of what a buyer pays for delivery. The fee is saved with each thing in an order, in `feeCents`, so changing it later never changes an older sale. The page where people apply for a stall says the same number (`lib/brand.ts` in the web app).
 
 - The stall pays for its own discount codes: it gets what the buyer paid, less the fee.
 - The marketplace pays for its own discount codes: the stall gets the same as without a code.
