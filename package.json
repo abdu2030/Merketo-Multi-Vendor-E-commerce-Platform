@@ -18,6 +18,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "@eslint/js": "^9.39.4",
+    "axe-core": "^4.12.1",
     "globals": "^16.5.0",
     "prettier": "^3.6.2",
     "typescript-eslint": "^8.73.0"
