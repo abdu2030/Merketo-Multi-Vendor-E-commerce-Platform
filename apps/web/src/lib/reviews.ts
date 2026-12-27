@@ -101,8 +101,9 @@ export const removeReply = (token: string, reviewId: string) => apiRequest<void>
 export const reportReview = (token: string | null, reviewId: string, report: { reason: ReportReason; note?: string }) =>
   apiRequest<void>(`/reviews/${reviewId}/reports`, { method: "POST", token, body: JSON.stringify(report) });
 
-export function getAdminReviews(token: string | null, page: number, takenDown: boolean) {
-  return apiRequest<ReviewPage<AdminReview>>(`/admin/reviews?page=${page}${takenDown ? "&show=taken-down" : ""}`, { token });
+/** With `only`, the one review with that id. */
+export function getAdminReviews(token: string | null, page: number, takenDown: boolean, only?: string) {
+  return apiRequest<ReviewPage<AdminReview>>(`/admin/reviews?page=${page}${takenDown ? "&show=taken-down" : ""}${only ? `&id=${encodeURIComponent(only)}` : ""}`, { token });
 }
 
 export const decideReview = (token: string, reviewId: string, decision: ReviewDecision, reason?: string) =>

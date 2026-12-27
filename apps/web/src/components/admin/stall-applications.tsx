@@ -36,7 +36,8 @@ const decisions: Record<SellerDecision, { action: string; done: string; text: st
   }
 };
 
-export function StallApplications() {
+/** With `openId`, that application is open at once. */
+export function StallApplications({ openId }: { openId?: string }) {
   const { accessToken } = useAuth();
   const { refresh } = useAdmin();
   const [applications, setApplications] = useState<AdminSellerApplication[] | null>(null);
@@ -44,6 +45,7 @@ export function StallApplications() {
   const [deciding, setDeciding] = useState<{ application: AdminSellerApplication; decision: SellerDecision } | null>(null);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [isGone, setIsGone] = useState(false);
 
   const load = useCallback(async () => {
     if (!accessToken) {
@@ -53,11 +55,15 @@ export function StallApplications() {
     setError("");
 
     try {
-      setApplications(await getPendingSellerApplications(accessToken));
+      const pending = await getPendingSellerApplications(accessToken);
+      const wanted = pending.find(({ id }) => id === openId);
+      setApplications(pending);
+      setOpened(wanted ?? null);
+      setIsGone(Boolean(openId && !wanted));
     } catch (caught) {
       setError(messageFrom(caught, "We couldn’t load the applications. Please try again."));
     }
-  }, [accessToken]);
+  }, [accessToken, openId]);
 
   useEffect(() => {
     void load();
@@ -65,6 +71,7 @@ export function StallApplications() {
 
   function startDecision(application: AdminSellerApplication, decision: SellerDecision) {
     setOpened(null);
+    setIsGone(false);
     setDone("");
     setDeciding({ application, decision });
   }
@@ -91,6 +98,11 @@ export function StallApplications() {
           <button className="link" onClick={() => void load()} type="button">
             Try again
           </button>
+        </Notice>
+      ) : null}
+      {isGone ? (
+        <Notice className="mt-6" tone="note">
+          Someone has already decided about that application.
         </Notice>
       ) : null}
       {done ? (

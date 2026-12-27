@@ -47,13 +47,13 @@ const decisions: Record<ReviewDecision, { action: string; done: string; label: s
   }
 };
 
-/** Reviews that someone reported, and the ones that are gone. */
-export function AdminReviews() {
+/** Reviews that someone reported, and the ones that are gone. With `only`, the one review with that id. */
+export function AdminReviews({ only }: { only?: string }) {
   const { accessToken } = useAuth();
   const { refresh, stats } = useAdmin();
   const [showsGone, setShowsGone] = useState(false);
   const { change, error, isLoading, news, reload, showMore, shown } = usePages(
-    useCallback((page: number) => getAdminReviews(accessToken, page, showsGone), [accessToken, showsGone]),
+    useCallback((page: number) => getAdminReviews(accessToken, page, showsGone, only), [accessToken, only, showsGone]),
     "We couldn’t load the reviews. Please try again."
   );
   const [open, setOpen] = useState<{ decision: ReviewDecision; review: AdminReview } | null>(null);
@@ -76,13 +76,21 @@ export function AdminReviews() {
           {news.text}
         </Notice>
       ) : null}
-      <div className="mt-6 flex flex-wrap gap-2">
-        {[false, true].map((gone) => (
-          <button aria-pressed={showsGone === gone} className="chip" key={String(gone)} onClick={() => setShowsGone(gone)} type="button">
-            {gone ? "Taken down" : `Reported${stats ? ` (${stats.reportedReviews})` : ""}`}
-          </button>
-        ))}
-      </div>
+      {only ? (
+        <p className="mt-6">
+          <Link className="link" href="/dashboard/admin/reviews">
+            See every reported review
+          </Link>
+        </p>
+      ) : (
+        <div className="mt-6 flex flex-wrap gap-2">
+          {[false, true].map((gone) => (
+            <button aria-pressed={showsGone === gone} className="chip" key={String(gone)} onClick={() => setShowsGone(gone)} type="button">
+              {gone ? "Taken down" : `Reported${stats ? ` (${stats.reportedReviews})` : ""}`}
+            </button>
+          ))}
+        </div>
+      )}
       {error ? (
         <Notice className="mt-6">
           {error}{" "}
@@ -117,8 +125,12 @@ export function AdminReviews() {
         </ul>
       ) : shown ? (
         <div className="mt-6">
-          <Empty title={showsGone ? "Nothing was taken down" : "No reviews to check"}>
-            {showsGone ? "What you take down shows up here, and you can put it back." : "When someone reports a review, you decide about it here."}
+          <Empty title={only ? "Nobody has to look at this review" : showsGone ? "Nothing was taken down" : "No reviews to check"}>
+            {only
+              ? "Someone has already decided about it, or it is gone."
+              : showsGone
+                ? "What you take down shows up here, and you can put it back."
+                : "When someone reports a review, you decide about it here."}
           </Empty>
         </div>
       ) : null}
