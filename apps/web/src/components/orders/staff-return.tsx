@@ -78,7 +78,7 @@ export function StaffReturn({
             ) : null}
           </p>
         ) : null}
-        {status === "SENT" && one.needsUs ? <p className="font-semibold">The buyer still waits for the money. Find out whether {stall} has it.</p> : null}
+        {status === "SENT" && one.needsUs ? <p className="font-semibold">The buyer still waits for the money. We have to find out whether {stall} has it.</p> : null}
         {answer && (status === "REFUSED" || (status === "REFUNDED" && isDecided)) ? (
           <p className="whitespace-pre-line break-words [overflow-wrap:anywhere]">
             {isDecided ? "Velabro" : (stall ?? "You")}: {answer}

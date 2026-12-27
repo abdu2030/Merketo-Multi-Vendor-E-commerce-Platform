@@ -99,6 +99,10 @@ function nextStepFor(role?: AuthUser["role"]) {
     return { action: "Open admin", href: "/dashboard/admin", text: "Applications and new products are waiting there.", title: "Run the marketplace" };
   }
 
+  if (role === "SUPPORT") {
+    return { action: "See the orders", href: "/dashboard/admin/orders", text: "Look up an order, or read what someone reported.", title: "Help buyers" };
+  }
+
   if (role === "PENDING_SELLER") {
     return {
       action: "Check your application",

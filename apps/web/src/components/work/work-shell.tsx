@@ -13,7 +13,7 @@ const MENU_ID = "work-menu";
 
 export type WorkLink = { count?: number; href: string; label: string };
 
-/** The side menu for running a stall or the marketplace. The first link is its front page. */
+/** The side menu for running a stall or the marketplace. */
 export function WorkShell({
   awning,
   children,
@@ -60,9 +60,9 @@ export function WorkShell({
         </div>
         <div className={`flex-1 flex-col border-b border-line lg:flex lg:border-b-0 ${isOpen ? "flex" : "hidden"}`} id={MENU_ID}>
           <nav aria-label={label}>
-            {links.map(({ count, href, label: name }, index) => (
+            {links.map(({ count, href, label: name }) => (
               <Link
-                aria-current={pathname === href || (index > 0 && pathname.startsWith(`${href}/`)) ? "page" : undefined}
+                aria-current={pathname === href || (pathname.startsWith(`${href}/`) && !links.some((link) => link.href.startsWith(`${href}/`))) ? "page" : undefined}
                 className="flex h-11 items-center justify-between border-l-[3px] border-transparent pl-[13px] pr-4 aria-[current=page]:border-green aria-[current=page]:bg-linen aria-[current=page]:font-semibold hover:bg-linen focus-visible:-outline-offset-2 lg:pl-[19px] lg:pr-[22px]"
                 href={href}
                 key={href}

@@ -58,7 +58,7 @@ export function AdminChats() {
       ) : shown ? (
         <div className="mt-6">
           <Empty title={showsClosed ? "Nothing is closed" : "No conversations to check"}>
-            {showsClosed ? "What you close shows up here, and you can open it again." : "When a buyer or a stall reports a conversation, you read it here and decide."}
+            {showsClosed ? "A conversation shows up here when an administrator closes it." : "One shows up here when a buyer or a stall reports it."}
           </Empty>
         </div>
       ) : null}

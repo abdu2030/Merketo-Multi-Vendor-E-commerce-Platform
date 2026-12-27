@@ -68,7 +68,7 @@ function linksFor(role: AuthUser["role"] | undefined, unreadChats: number, unrea
     { count: unreadChats, href: "/dashboard/messages", label: "Messages" }
   ];
 
-  if (role && ["BUYER", "PENDING_SELLER", "SELLER"].includes(role)) {
+  if (role && role !== "ADMIN") {
     links.push({ count: unreadNotifications, href: "/dashboard/notifications", label: "Notifications" });
   }
 
@@ -80,6 +80,8 @@ function linksFor(role: AuthUser["role"] | undefined, unreadChats: number, unrea
     links.push({ href: "/dashboard/seller/status", label: "Your application" });
   } else if (role === "ADMIN") {
     links.push({ href: "/dashboard/admin", label: "Run the marketplace" });
+  } else if (role === "SUPPORT") {
+    links.push({ href: "/dashboard/admin/orders", label: "Help buyers" });
   } else {
     links.push({ href: "/dashboard/seller/apply", label: "Open a stall" });
   }

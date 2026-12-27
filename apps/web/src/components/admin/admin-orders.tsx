@@ -136,7 +136,7 @@ export function AdminOrders({ page, refunds, returns, search, status }: AdminOrd
         </>
       ) : result && !isLoading ? (
         <div className="mt-6">
-          <Empty title={refunds ? "Every refund got through" : returns ? "No return needs you" : "No orders like that"}>
+          <Empty title={refunds ? "Every refund got through" : returns ? "No return needs us" : "No orders like that"}>
             {refunds
               ? "One shows up here when a bank refuses it, or when Stripe keeps saying no."
               : returns

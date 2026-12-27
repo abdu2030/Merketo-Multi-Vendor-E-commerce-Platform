@@ -23,7 +23,7 @@ const ways = {
 };
 
 export function AdminOrder({ orderId }: { orderId: string }) {
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const { refresh } = useAdmin();
   const [order, setOrder] = useState<Order | null>(null);
   const [problem, setProblem] = useState<"" | "unknown" | "unreachable">("");
@@ -140,7 +140,7 @@ export function AdminOrder({ orderId }: { orderId: string }) {
         heading={`${statusLabel(order.status)}, for ${order.buyer.fullName}`}
         order={order}
         renderParcelAction={([{ store }]) =>
-          order.parts.some(({ left, store: { id } }) => id === store.id && (left.totalCents || order.cancellable.some(({ storeId }) => storeId === id))) ? (
+          user?.role === "ADMIN" && order.parts.some(({ left, store: { id } }) => id === store.id && (left.totalCents || order.cancellable.some(({ storeId }) => storeId === id))) ? (
             <button className="link py-1 text-sm" onClick={() => setGivingBackTo(store.id)} type="button">
               Give money back<span className="sr-only"> for {store.name}</span>
             </button>

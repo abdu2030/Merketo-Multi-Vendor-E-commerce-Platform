@@ -11,7 +11,7 @@ const countChats = async (accessToken: string) => (await countUnreadChats(access
 export function useUnreadNotifications() {
   const { user } = useAuth();
 
-  return useUnread(countNotifications, NOTIFICATIONS_UPDATED_EVENT, Boolean(user && ["BUYER", "PENDING_SELLER", "SELLER"].includes(user.role)));
+  return useUnread(countNotifications, NOTIFICATIONS_UPDATED_EVENT, Boolean(user && user.role !== "ADMIN"));
 }
 
 export function useUnreadChats() {
