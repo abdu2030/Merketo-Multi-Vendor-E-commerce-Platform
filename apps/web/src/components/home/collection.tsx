@@ -28,7 +28,7 @@ export function CollectionPanel({
           {children}
         </div>
       </div>
-      <Photo alt={photo.alt} className="h-[280px] sm:h-[400px] lg:h-[500px]" src={photo.url} />
+      <Photo alt={photo.alt} className="h-[280px] sm:h-[400px] lg:h-[500px]" sizes="(min-width: 1024px) 50vw, 100vw" src={photo.url} />
     </section>
   );
 }
