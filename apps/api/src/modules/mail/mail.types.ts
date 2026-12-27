@@ -57,6 +57,15 @@ export type QueuedEmailJob = EmailRecipient & (
       expiresInMinutes: number;
     }
   | {
+      kind: "sign-in-code";
+      code: string;
+      expiresInMinutes: number;
+    }
+  | {
+      /** An administrator made them one of the support staff. */
+      kind: "joined-team";
+    }
+  | {
       kind: "email-verification";
       actionUrl: string;
       expiresInHours: number;

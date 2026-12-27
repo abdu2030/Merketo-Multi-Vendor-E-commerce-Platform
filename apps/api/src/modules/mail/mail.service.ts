@@ -5,6 +5,7 @@ import {
   renderBackInStockEmail,
   renderChatEmail,
   renderEmailVerificationEmail,
+  renderJoinedTeamEmail,
   renderNotificationEmail,
   renderOrderConfirmationEmail,
   renderOrderLinksEmail,
@@ -19,6 +20,7 @@ import {
   renderSellerOrderRefundEmail,
   renderSellerOrderReturnEmail,
   renderShippingUpdateEmail,
+  renderSignInCodeEmail,
   renderStallOpenEmail,
   renderWelcomeEmail
 } from "./email-templates";
@@ -99,6 +101,10 @@ export class MailService implements OnModuleDestroy {
           resetUrl: job.actionUrl,
           expiresInMinutes: job.expiresInMinutes
         });
+      case "sign-in-code":
+        return renderSignInCodeEmail({ ...job, resetUrl: `${this.frontendUrl}/password-reset` });
+      case "joined-team":
+        return renderJoinedTeamEmail({ ...job, signInUrl: `${this.frontendUrl}/login` });
       case "email-verification":
         return renderEmailVerificationEmail({
           recipientName: job.recipientName,
