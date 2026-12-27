@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { WorkShell } from "@/components/work/work-shell";
@@ -10,9 +11,10 @@ type AdminState = { error: string; isLoading: boolean; refresh: () => Promise<vo
 
 const AdminContext = createContext<AdminState | null>(null);
 
-/** Loads the marketplace's numbers once, for the menu and the front page. */
+/** Loads the marketplace's numbers, for the menu and the front page. */
 export function AdminShell({ children }: { children: ReactNode }) {
   const { accessToken } = useAuth();
+  const pathname = usePathname();
   const [stats, setStats] = useState<AdminDashboardStats | null>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -35,8 +37,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }, [accessToken]);
 
   useEffect(() => {
+    // The menu stays while the pages change, and each page shows what is new. The counts beside it can't stay behind.
     void refresh();
-  }, [refresh]);
+  }, [pathname, refresh]);
 
   return (
     <AdminContext.Provider value={{ error, isLoading, refresh, stats }}>

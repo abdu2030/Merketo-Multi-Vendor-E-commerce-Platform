@@ -324,12 +324,12 @@ test("an administrator finds a return where the two don't agree, and decides", a
   await signIn(page, adminId + "@example.invalid");
   await page.goto("/dashboard/admin/orders?returns=waiting&search=HELP-" + run);
   await expect(page.getByRole("heading", { name: "No return needs you" })).toBeVisible();
-  await answer("HELP", { status: "REFUSED", answeredBy: "SELLER", answeredAt: new Date(), answer: "They were green on the page too.", helpAskedAt: new Date(), helpNote: "The page says blue." });
+  await answer("HELP", { status: "REFUSED", answeredBy: "SELLER", answeredAt: new Date(), answer: "They were green on the page too.", helpAskedAt: daysAgo(400), helpNote: "The page says blue." });
 
+  await page.reload();
+  await expect(main(page).getByRole("link", { name: "HELP-" + run })).toBeVisible();
   await page.goto("/dashboard/admin");
-  await page.getByRole("link", { name: "Review returns to check" }).click();
-  await expect(page.getByRole("link", { name: "Returns to check", exact: true })).toHaveAttribute("aria-current", "page");
-  await main(page).getByRole("link", { name: "HELP-" + run }).click();
+  await main(page).getByRole("listitem").filter({ hasText: "the buyer asked you to decide. Order HELP-" + run }).getByRole("link", { name: /^Review/ }).click();
   const card = returned(page);
   await expect(card.getByRole("heading", { level: 3 })).toHaveText("Return Pots said no");
   await expect(card.getByText("Return Pots: They were green on the page too.")).toBeVisible();

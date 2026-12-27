@@ -1,103 +1,88 @@
 "use client";
 
-import Link from "@/components/ui/link";
+import { useCallback } from "react";
 import { useAdmin } from "@/components/admin/admin-shell";
-import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
+import { countWaiting, WorkGroups, WorkList } from "@/components/admin/work-list";
+import { useAuth } from "@/components/auth/auth-provider";
+import { Empty, Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
+import { useOnReturn } from "@/components/ui/use-on-return";
+import { usePages } from "@/components/ui/use-pages";
 import { AdminDashboardStats } from "@/lib/admin-dashboard";
+import { getAdminWork, WorkGroup } from "@/lib/admin-work";
 import { formatCount, formatDateTime, formatMoney, plural } from "@/lib/format";
 
 type Row = { label: string; value: number };
 
-export function AdminToday() {
-  const { error, isLoading, refresh, stats } = useAdmin();
+/** What waits for an administrator, and how the marketplace is doing. With `show`, the list only has that kind. */
+export function AdminToday({ show }: { show?: WorkGroup }) {
+  const { accessToken } = useAuth();
+  const { error: statsError, isLoading: isCounting, refresh, stats } = useAdmin();
+  const work = usePages(
+    useCallback((page: number) => getAdminWork(accessToken, page, show), [accessToken, show]),
+    "We couldn’t load what is waiting. Please try again.",
+    show
+  );
+  const isLoading = isCounting || work.isLoading;
+  const error = statsError || work.error;
+  const showNewest = () => Promise.all([work.reload(), refresh()]);
+
+  const notice = error ? (
+    <Notice className="mt-6">
+      {error}{" "}
+      <button className="link" onClick={() => void showNewest()} type="button">
+        Try again
+      </button>
+    </Notice>
+  ) : null;
+
+  // Administrators leave this page open all day.
+  useOnReturn(showNewest);
 
   if (!stats) {
     return (
       <>
         <PageHead title="Today" />
-        {isLoading ? (
-          <Loading>Loading the marketplace...</Loading>
-        ) : (
-          <Notice className="mt-6">
-            {error}{" "}
-            <button className="link" onClick={() => void refresh()} type="button">
-              Try again
-            </button>
-          </Notice>
-        )}
+        {isLoading ? <Loading>Loading the marketplace...</Loading> : notice}
       </>
     );
   }
 
-  const { orders, pendingApprovals, products, reportedChats, reportedReviews, revenue, sellers, stuckRefunds, unsentPayouts, users, waitingReturns } = stats;
-  const waiting = pendingApprovals.total + stuckRefunds + waitingReturns + reportedReviews + reportedChats + unsentPayouts;
+  const { orders, products, revenue, sellers, users } = stats;
+  const waiting = countWaiting(stats);
   const otherCurrencies = revenue.byCurrency.filter(({ currency }) => currency !== revenue.currency);
 
   return (
     <>
       <PageHead
         actions={
-          <button className="btn btn-outline btn-small" disabled={isLoading} onClick={() => void refresh()} type="button">
+          <button className="btn btn-outline btn-small" disabled={isLoading} onClick={() => void showNewest()} type="button">
             {isLoading ? "Updating..." : "Update"}
           </button>
         }
         title={waiting ? `${plural(waiting, "decision")} waiting` : "Nothing is waiting for you"}
       >
-        <p>Numbers from {formatDateTime(stats.generatedAt)}.</p>
+        <p>
+          {waiting ? "Whoever has waited longest is at the top. " : ""}Updated {formatDateTime(stats.generatedAt)}.
+        </p>
       </PageHead>
-      {error ? <Notice className="mt-6">{error}</Notice> : null}
+      {notice}
 
-      <ul className="mt-6 border-b border-line">
-        <Task
-          count={pendingApprovals.sellerApplications}
-          href="/dashboard/admin/seller-applications"
-          nothing="Every application has an answer."
-          title="Stall applications"
-          waiting="People waiting to hear if they can open a stall."
-        />
-        <Task
-          count={pendingApprovals.products}
-          href="/dashboard/admin/products"
-          nothing="Every product has been checked."
-          title="Products to review"
-          waiting="Shoppers can’t see these until you approve them."
-        />
-        <Task
-          count={stuckRefunds}
-          href="/dashboard/admin/orders?refunds=stuck"
-          nothing="Every refund got through."
-          title="Refunds to check"
-          waiting="Buyers who still wait for their money, because their bank or Stripe said no."
-        />
-        <Task
-          count={waitingReturns}
-          href="/dashboard/admin/orders?returns=waiting"
-          nothing="No return needs you."
-          title="Returns to check"
-          waiting="The buyer asked for help, or their stall keeps them waiting."
-        />
-        <Task
-          count={reportedReviews}
-          href="/dashboard/admin/reviews"
-          nothing="No review needs you."
-          title="Reviews to check"
-          waiting="Someone reported these. Everyone can still read them."
-        />
-        <Task
-          count={reportedChats}
-          href="/dashboard/admin/messages"
-          nothing="No conversation needs you."
-          title="Conversations to check"
-          waiting="A buyer or a stall reported these."
-        />
-        <Task
-          count={unsentPayouts}
-          href="/dashboard/admin/payouts"
-          nothing="No stall is waiting for its money."
-          title="Payouts to send"
-          waiting="Stalls that wait for their money."
-        />
-      </ul>
+      <WorkGroups show={show} stats={stats} />
+      {!work.shown && work.isLoading ? <Loading>Loading what is waiting...</Loading> : null}
+      {work.shown?.items.length ? (
+        <WorkList isLoading={work.isLoading} things={work.shown.items} />
+      ) : work.shown ? (
+        <div className="mt-6">
+          <Empty title={waiting ? "Nothing like this is waiting" : "You’re all caught up"}>
+            {waiting ? "Choose another group above." : "New applications, products, reports and refunds that don’t get through show up here."}
+          </Empty>
+        </div>
+      ) : null}
+      {work.shown?.hasMore ? (
+        <button className="btn btn-outline btn-small mt-5" disabled={isLoading} onClick={() => void work.showMore()} type="button">
+          {work.isLoading ? "Loading..." : "Show more"}
+        </button>
+      ) : null}
 
       <div className="my-10">
         <Figures>
@@ -125,25 +110,6 @@ export function AdminToday() {
         <Breakdown rows={peopleRows(users.byRole)} title="People" />
       </div>
     </>
-  );
-}
-
-function Task({ count, href, nothing, title, waiting }: { count: number; href: string; nothing: string; title: string; waiting: string }) {
-  return (
-    <li className="flex items-center justify-between gap-4 border-t border-line py-4">
-      <div className="flex min-w-0 items-center gap-3 sm:gap-5">
-        <span className="figure min-w-8 flex-none text-4xl sm:min-w-12">{formatCount(count)}</span>
-        <div className="min-w-0">
-          <h2 className="font-sans text-base font-medium tracking-normal">{title}</h2>
-          <p className="text-sm text-muted">{count ? waiting : nothing}</p>
-        </div>
-      </div>
-      {count ? (
-        <Link className="btn btn-outline btn-small flex-none" href={href}>
-          Review<span className="sr-only"> {title.toLowerCase()}</span>
-        </Link>
-      ) : null}
-    </li>
   );
 }
 

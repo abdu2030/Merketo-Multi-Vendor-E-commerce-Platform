@@ -214,9 +214,10 @@ test("an administrator finds an order, refunds it, and settles what the bank ref
   await expect(page.getByRole("button", { name: /^Give money back/ })).toHaveCount(0);
   await expectToFit(page);
 
+  // The front page has whoever waits longest first, and this one is from just now.
+  await db.refund.updateMany({ where: { orderId: ids.BANK }, data: { createdAt: day(-400) } });
   await page.goto("/dashboard/admin");
-  await page.getByRole("link", { name: "Review refunds to check" }).click();
-  await main(page).getByRole("link", { name: "BANK-" + run }).click();
+  await main(page).getByRole("listitem").filter({ hasText: "Their bank refused it. Order BANK-" + run }).getByRole("link", { name: "Review $24.00 for Bethel Buyer" }).click();
   await page.getByRole("button", { name: "Send it again" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Send it again" }).click();
   await expect(main(page).getByText("We asked Stripe to send it again.")).toBeVisible();

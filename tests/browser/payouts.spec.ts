@@ -121,7 +121,7 @@ test("the money is sent, comes back and is sent again, and the seller can follow
   const news = main(admin).getByRole("status");
   await expect(payout).toContainText(/We’re sending it.*\$59\.00/);
 
-  await main(admin).getByRole("link", { name: "Review payouts to send" }).click();
+  await main(admin).getByRole("link", { name: /^Review \d+ payouts? to send$/ }).first().click();
   await expect(row).toContainText("+251 91 234 5678");
   await expectToFit(admin);
   await row.getByRole("button", { name: /^I sent it/ }).click();
