@@ -1,0 +1,54 @@
+import { test, expect, Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { PrismaClient } from "@prisma/client";
+const { database } = require("./fixture.cjs");
+const db = new PrismaClient({ datasourceUrl: database });
+const run = randomUUID();
+const storage = "https://res.cloudinary.com/fixture/image/upload/";
+
+test.beforeAll(async () => {
+  const user = await db.user.create({ data: { email: `fast-${run}@example.invalid`, fullName: "Farah Fast", passwordHash: "none", role: "SELLER" } });
+  const profile = await db.sellerProfile.create({ data: { userId: user.id, status: "APPROVED" } });
+  const store = await db.store.create({ data: { sellerProfileId: profile.id, name: "Fast Pots " + run.slice(0, 8), slug: "fast-" + run, description: "Fixture stall for tests.", dispatchDays: 1,
+    deliveryRates: { create: { place: "ET", priceCents: 400, minDays: 2, maxDays: 4 } } } });
+  const category = await db.category.create({ data: { name: "Fast", slug: "fast-" + run } });
+  for (let n = 0; n < 6; n++) await db.product.create({ data: { storeId: store.id, categoryId: category.id, title: "Fast jug " + n, slug: `fast-jug-${n}-${run}`, description: "Fixture", priceCents: 1000,
+    stockQuantity: 3, status: "APPROVED", images: { create: [0, 1, 2].map((sortOrder) => ({ url: `${storage}v1/jug-${n}-${sortOrder}.jpg`, sortOrder })) } } });
+});
+test.afterAll(async () => {
+  // Other tests open lists of the newest products, and nobody stands in for Cloudinary there.
+  await db.product.updateMany({ where: { slug: { endsWith: run } }, data: { currency: "USD", status: "ARCHIVED" } });
+  await db.$disconnect();
+});
+
+
+/** Stands in for Cloudinary, and says what was asked for. */
+async function keepPhotos(page: Page) {
+  const asked: string[] = [];
+  await page.route(storage + "**", (route) => {
+    asked.push(route.request().url().slice(storage.length));
+    return route.fulfill({ path: "apps/web/public/images/share.jpg" });
+  });
+  return asked;
+}
+
+test("when a page breaks, it says so, and trying again works", async ({ page }) => {
+  await keepPhotos(page);
+  const slug = `fast-jug-5-${run}`;
+  // No currency is called this, so the page can't write the price.
+  await db.product.update({ where: { slug }, data: { currency: "x" } });
+  try {
+    await page.goto("/products/" + slug);
+    await expect(page.getByRole("heading", { level: 1, name: "We couldn’t load this page" })).toBeVisible();
+  } finally {
+    await db.product.update({ where: { slug }, data: { currency: "USD" } });
+  }
+  // It says that it is busy, because an answer can take a while.
+  await page.route(`**/products/${slug}*`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("button", { name: "Trying again..." })).toBeDisabled();
+  await expect(page.getByRole("heading", { level: 1, name: "Fast jug 5" })).toBeVisible();
+});
