@@ -74,6 +74,8 @@ test("a visitor finds a stall's words, pieces and reviews on its own page", asyn
   await expect(page.getByText(/^Review number/)).toHaveCount(6);
   await page.getByRole("button", { name: "Show more reviews" }).click();
   await expect(page.getByText(/^Review number/)).toHaveCount(7);
+  // The button is gone, so the keyboard goes on with the first new review.
+  await expect(page.locator(":focus").getByText(/^Review number/)).toHaveText((await page.getByText(/^Review number/).allTextContents())[6]);
   await expect(page.getByRole("button", { name: "Show more reviews" })).toHaveCount(0);
   await expect(page.getByText("bought something that’s no longer on sale")).toHaveCount(2);
   await expect(page.locator("body")).not.toContainText("Retired Mug");

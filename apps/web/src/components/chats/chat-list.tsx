@@ -5,6 +5,7 @@ import { StallName } from "@/components/ui/awning";
 import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
+import { useFirstNew } from "@/components/ui/use-first-new";
 import { useOnReturn } from "@/components/ui/use-on-return";
 import { usePages } from "@/components/ui/use-pages";
 import { ChatAccess, ChatSummary, getChats } from "@/lib/chats";
@@ -16,6 +17,8 @@ export function ChatList({ access, action, children }: { access: ChatAccess; act
     useCallback((page: number) => getChats(access, page), [access]),
     "We couldn’t load your messages. Please try again."
   );
+
+  const { expectMore, list } = useFirstNew<HTMLUListElement>(shown?.items.length ?? 0);
 
   useOnReturn(reload);
 
@@ -32,7 +35,7 @@ export function ChatList({ access, action, children }: { access: ChatAccess; act
       ) : null}
       {!shown && isLoading ? <Loading>Loading your messages...</Loading> : null}
       {shown?.items.length ? (
-        <ul aria-busy={isLoading} className="mt-6 border-b border-line">
+        <ul aria-busy={isLoading} className="mt-6 border-b border-line" ref={list}>
           {shown.items.map((chat) => (
             <ChatRow access={access} chat={chat} key={chat.id} />
           ))}
@@ -45,7 +48,15 @@ export function ChatList({ access, action, children }: { access: ChatAccess; act
         </div>
       ) : null}
       {shown?.hasMore ? (
-        <button className="btn btn-outline btn-small mt-8" disabled={isLoading} onClick={() => void showMore()} type="button">
+        <button
+          className="btn btn-outline btn-small mt-8"
+          disabled={isLoading}
+          onClick={() => {
+            expectMore();
+            void showMore();
+          }}
+          type="button"
+        >
           {isLoading ? "Loading..." : "Show more messages"}
         </button>
       ) : null}
