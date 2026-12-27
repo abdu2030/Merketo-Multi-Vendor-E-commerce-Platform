@@ -187,7 +187,7 @@ test("the seller sees when to send it, and what delivery was paid", async ({ pag
 });
 
 test("a shopper keeps only what arrives in time", async ({ page, request }) => {
-  const titles = page.getByRole("region", { name: "Products", exact: true }).getByRole("heading", { level: 3 });
+  const titles = page.getByRole("region", { name: "Products", exact: true }).getByRole("heading", { level: 2 });
   await page.goto("/products?categorySlug=delivered-" + run);
   await expect(titles).toHaveCount(2);
   const times = page.getByRole("group", { name: "Arrives in United States" });

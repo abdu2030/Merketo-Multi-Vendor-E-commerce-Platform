@@ -28,15 +28,15 @@ export function StallCard({ heading: Heading = "h3", stall }: { heading?: "h2" |
       <Awning color={stallColor(stall)} />
       <div className="mt-3.5 flex items-baseline justify-between gap-4">
         <Heading className="min-w-0 truncate text-2xl">{name}</Heading>
-        <Link aria-label={`Visit ${name}`} className="link whitespace-nowrap" href={`/stalls/${slug}`}>
-          Visit stall
+        <Link className="link whitespace-nowrap" href={`/stalls/${slug}`}>
+          Visit stall<span className="sr-only">, {name}</span>
         </Link>
       </div>
       {description ? <p className="mt-1 line-clamp-2 text-muted">{description}</p> : null}
       <div className={`mt-4 grid gap-3 ${more.length > 1 ? "grid-cols-2" : ""}`}>
         {more.map((product) => (
-          <Link href={`/products/${product.slug}`} key={product.id}>
-            <Photo alt={product.image?.altText ?? product.title} className={more.length > 1 ? "aspect-square" : "aspect-[2/1]"} src={product.image?.url} />
+          <Link aria-label={product.title} href={`/products/${product.slug}`} key={product.id}>
+            <Photo alt="" className={more.length > 1 ? "aspect-square" : "aspect-[2/1]"} src={product.image?.url} />
           </Link>
         ))}
       </div>

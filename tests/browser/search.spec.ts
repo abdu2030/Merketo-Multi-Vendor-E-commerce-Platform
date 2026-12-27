@@ -30,7 +30,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => db.$disconnect());
 
-const titles = (page: Page) => page.getByRole("region", { name: "Products", exact: true }).getByRole("heading", { level: 3 });
+const titles = (page: Page) => page.getByRole("region", { name: "Products", exact: true }).getByRole("heading", { level: 2 });
 const show = (page: Page) => page.getByRole("button", { name: "Show products" }).click();
 
 test("the shop answers searches with spelling mistakes, best matches first", async ({ request }) => {

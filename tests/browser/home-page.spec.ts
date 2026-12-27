@@ -118,13 +118,13 @@ test("an admin builds the home page, sees it first, and then publishes it", asyn
   await shopper.goto("/");
   await expect(shopper.getByRole("heading", { level: 1, name: "Woven for the weekend." })).toBeVisible();
   await expect(shopper.getByRole("heading", { name: "This week’s stalls" })).toBeVisible();
-  await expect(shopper.getByRole("link", { name: "Visit " + stall })).toBeVisible();
+  await expect(shopper.getByRole("link", { name: new RegExp("^Visit stall ?, " + stall) })).toBeVisible();
   await expect(shopper.getByRole("heading", { name: "Good gifts under $50" })).toBeHidden();
   await expect(shopper.getByRole("img", { name: "Cups on a table" })).toBeVisible();
   await shopper.getByRole("link", { name: "Shop the list" }).click();
   await expect(shopper).toHaveURL(/\/collections\/table-things-/);
   // In the order the admin chose.
-  await expect(shopper.locator("#content h3")).toHaveText([bowl, cup]);
+  await expect(shopper.locator("#content li h2")).toHaveText([bowl, cup]);
   expect(await db.auditLog.count({ where: { action: "HOME_PAGE_PUBLISHED", actorUserId: adminId } })).toBeGreaterThan(0);
   await shopper.context().close();
 });

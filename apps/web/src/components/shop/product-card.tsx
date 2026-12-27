@@ -10,7 +10,9 @@ import { describeSaving } from "@/lib/sale-prices";
 
 const FEW_LEFT = 3;
 
-export function ProductCard({ eager, product }: { eager?: boolean; product: PublicProduct }) {
+type Heading = "h2" | "h3";
+
+export function ProductCard({ eager, heading: Title = "h3", product }: { eager?: boolean; heading?: Heading; product: PublicProduct }) {
   const { counts, hasSeveralPrices, id, image, oldPriceCents, priceCents, currency, slug, stockQuantity, store, title } = product;
   const saving = describeSaving(product, hasSeveralPrices);
 
@@ -18,7 +20,8 @@ export function ProductCard({ eager, product }: { eager?: boolean; product: Publ
     <div className="relative min-w-0">
       <Link className="group block" href={`/products/${slug}`}>
         <span className="relative block">
-          <Photo alt={image?.altText ?? title} className="aspect-square" eager={eager} src={image?.url} />
+          {/* The name is right below, so a photo only speaks when the stall wrote something else about it. */}
+          <Photo alt={image?.altText && image.altText !== title ? image.altText : ""} className="aspect-square" eager={eager} src={image?.url} />
           <PhotoLabels>
             {store.pause ? (
               <PhotoLabel>On a break</PhotoLabel>
@@ -33,7 +36,7 @@ export function ProductCard({ eager, product }: { eager?: boolean; product: Publ
           </PhotoLabels>
         </span>
         <StallName className="mt-3.5 text-sm text-muted" store={store} />
-        <h3 className="mt-1 font-sans text-base font-medium tracking-normal underline-offset-4 group-hover:underline lg:text-lg">{title}</h3>
+        <Title className="mt-1 font-sans text-base font-medium tracking-normal underline-offset-4 group-hover:underline lg:text-lg">{title}</Title>
         <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5">
           <Price currency={currency} isFrom={hasSeveralPrices} oldPriceCents={oldPriceCents} priceCents={priceCents} />
           {counts.variants ? <span className="text-sm text-muted">{plural(counts.variants, "option")}</span> : null}
@@ -44,12 +47,14 @@ export function ProductCard({ eager, product }: { eager?: boolean; product: Publ
   );
 }
 
-export function ProductGrid({ className = "lg:grid-cols-4", products }: { className?: string; products: PublicProduct[] }) {
+export function ProductGrid({ className = "lg:grid-cols-4", heading, products }: { className?: string; heading?: Heading; products: PublicProduct[] }) {
   return (
-    <div className={`grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 lg:gap-y-10 ${className}`}>
+    <ul className={`grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 lg:gap-y-10 ${className}`}>
       {products.map((product) => (
-        <ProductCard key={product.id} product={product} />
+        <li key={product.id}>
+          <ProductCard heading={heading} product={product} />
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }

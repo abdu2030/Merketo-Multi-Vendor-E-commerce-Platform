@@ -63,7 +63,7 @@ function SavedList({ ids }: { ids: string[] }) {
   const seen = Math.min(listed.length, pages.length * PIECES_AT_A_TIME);
   const products = pages.flat();
   const gone = seen - products.length;
-  const { expectMore, list } = useFirstNew<HTMLDivElement>(products.length);
+  const { expectMore, list } = useFirstNew<HTMLUListElement>(products.length);
 
   const loadPage = useCallback(
     async (page: number) => {
@@ -104,14 +104,14 @@ function SavedList({ ids }: { ids: string[] }) {
   return (
     <>
       {products.length ? (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 lg:gap-y-10" ref={list}>
+        <ul className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 lg:gap-y-10" ref={list}>
           {products.map((product) => (
-            <div key={product.id}>
-              <ProductCard product={product} />
+            <li key={product.id}>
+              <ProductCard heading="h2" product={product} />
               {product.stockQuantity > 0 || product.store.pause ? null : <StockAlert name={product.title} productId={product.id} />}
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : null}
       {isLoading ? <Loading>Loading what you saved...</Loading> : null}
       {error ? (
