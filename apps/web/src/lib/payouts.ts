@@ -32,7 +32,6 @@ export type Payout = {
 };
 
 export type SellerPayouts = {
-  feeBasisPoints: number;
   next: WaitingOrders & { day: string };
   later: WaitingOrders;
   paidCents: number;

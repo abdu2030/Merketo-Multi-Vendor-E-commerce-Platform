@@ -186,7 +186,7 @@ test("nobody is paid before we know where to, and a closed stall waits until it 
 test("a seller sees what comes next, what comes later and why, and what came before", async () => {
   const stall = await createStall({ account: true });
   assert.deepEqual(await payouts.getAll(stall.userId, FRIDAY), {
-    feeBasisPoints: 1000, next: { day: "2027-01-08", amountCents: 0, count: 0, orders: [] }, later: { amountCents: 0, count: 0, orders: [] }, paidCents: 0, payouts: []
+    next: { day: "2027-01-08", amountCents: 0, count: 0, orders: [] }, later: { amountCents: 0, count: 0, orders: [] }, paidCents: 0, payouts: []
   });
 
   await sell(stall, { arrived: -8, things: [1000] });
@@ -212,7 +212,7 @@ test("the stall's front page knows about the next payout, and whether we can sen
   await sell(stall, { arrived: -8, things: [2000], delivery: 500 });
   await sell(stall, { arrived: 2, things: [9000] });
 
-  assert.deepEqual(await payouts.getNext(stall.storeId, FRIDAY), { day: "2027-01-08", amountCents: 2300, feeBasisPoints: 1000, hasAccount: false });
+  assert.deepEqual(await payouts.getNext(stall.storeId, FRIDAY), { day: "2027-01-08", amountCents: 2300, hasAccount: false });
   await accounts.change(stall.userId, { ...telebirr, password: "right" });
   assert.equal((await payouts.getNext(stall.storeId, FRIDAY)).hasAccount, true);
 });
