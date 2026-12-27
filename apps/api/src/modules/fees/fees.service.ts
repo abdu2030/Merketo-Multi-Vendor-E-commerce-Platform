@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { UpdateFeesDto } from "./dto/update-fees.dto";
-import { USUAL_FEE } from "./fee";
+import { feesByCategory, upFrom, USUAL_FEE } from "./fee";
 
 type Fees = { basisPoints: number; categories: { basisPoints: number; categoryId: string }[] };
 
@@ -23,6 +23,31 @@ export class FeesService {
       categories: rates.flatMap(({ basisPoints, category }) =>
         category ? [{ categoryId: category.id, name: category.name, inside: category.parent?.name ?? null, basisPoints }] : []
       )
+    };
+  }
+
+  /** For sellers. They don't read the names of categories that are hidden from the shop, but still what those mean for the ones inside them. */
+  async getForSellers() {
+    const [rates, all] = await Promise.all([
+      this.prisma.feeRate.findMany({ select: { basisPoints: true, categoryId: true } }),
+      this.prisma.category.findMany({ orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, isActive: true, name: true, parentId: true } })
+    ]);
+    const { basisPoints } = toFees(rates);
+    const feeOf = feesByCategory(rates, all);
+    const parents = new Map(all.map(({ id, parentId }) => [id, parentId]));
+    const active = new Map(all.flatMap((category) => (category.isActive ? [[category.id, category] as const] : [])));
+
+    return {
+      basisPoints,
+      /** Only where the fee isn't the one of the category that sellers see it in. */
+      categories: [...active.values()].flatMap(({ id, name }) => {
+        const inside = [...upFrom(id, parents)].slice(1).flatMap((above) => active.get(above) ?? [])[0];
+        const fee = feeOf(id);
+
+        return fee === (inside ? feeOf(inside.id) : basisPoints) ? [] : [{ categoryId: id, name, inside: inside?.name ?? null, basisPoints: fee }];
+      }),
+      /** Every category where it isn't the usual fee. */
+      byCategory: Object.fromEntries(all.map(({ id }) => [id, feeOf(id)] as const).filter(([, fee]) => fee !== basisPoints))
     };
   }
 

@@ -195,6 +195,7 @@ The answer is 409 when `seen` is not what is in stock now, unless the number is 
 | --- | --- | --- | --- |
 | GET | `/categories` | No | Public categories. `hasSale` says whether something in it costs less than usual now |
 | GET | `/categories/tree` | No | Public category tree |
+| GET | `/fees` | No | What the marketplace keeps of a sale, in hundredths of a percent: the usual fee, the categories with another one, and `byCategory` for every category where it differs |
 | GET | `/products` | No | Public product list. `?deliverTo=ET&arrivesWithin=7` keeps what gets to that country in 7 days (3, 7, 14 or 30) |
 | GET | `/products/:slug` | No | Public product detail. `?deliverTo=ET` adds the cost and dates of delivery to that country |
 | GET | `/products?colours=Blue&sizes=42&stalls=fern-clay` | No | Repeat a filter for more than one. `withChoices=true` also lists what there is to choose. `sale=true` keeps what costs less than usual now |

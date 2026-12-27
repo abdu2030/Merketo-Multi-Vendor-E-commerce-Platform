@@ -28,19 +28,25 @@ after(async () => {
   await Promise.all([db.$disconnect(), prisma.$disconnect()]);
 });
 
-test("an administrator sets the usual fee and other ones, and a category inside another one has its fee", async () => {
+test("an administrator sets the usual fee and other ones, and sellers read them", async () => {
   const [jewellery, hidden] = [await createCategory("Jewellery"), await createCategory("Attic", { isActive: false })];
   const rings = await createCategory("Rings", { parentId: jewellery.id });
-  assert.deepEqual(await fees.get(), usual);
+  assert.deepEqual(await fees.getForSellers(), { ...usual, byCategory: {} });
 
   const to = { basisPoints: 850, categories: [only(rings, 0), only(jewellery, 1500), only(hidden, 2000)] };
   const saved = await fees.replace(await adminId, { from: usual, to });
   const shown = [{ ...only(jewellery, 1500), name: "Jewellery", inside: null }, { ...only(rings, 0), name: "Rings", inside: "Jewellery" }];
   assert.deepEqual(saved, { basisPoints: 850, categories: [{ ...only(hidden, 2000), name: "Attic", inside: null }, ...shown] });
   const signets = await createCategory("Signets", { parentId: rings.id });
+  const boxes = await createCategory("Boxes", { parentId: hidden.id });
+  // Sellers don't read that there is an attic, but they do read what it means for the boxes in it.
+  assert.deepEqual(await fees.getForSellers(), { basisPoints: 850, categories: [{ ...only(boxes, 2000), name: "Boxes", inside: null }, ...shown], byCategory: { [jewellery.id]: 1500, [rings.id]: 0, [signets.id]: 0, [hidden.id]: 2000, [boxes.id]: 2000 } });
 
   const log = await db.auditLog.findFirstOrThrow({ where: { actorUserId: await adminId, action: "FEES_UPDATED" }, orderBy: { createdAt: "desc" } });
   assert.deepEqual(log.metadata, { from: usual, to });
+
+  await db.category.update({ where: { id: jewellery.id }, data: { isActive: false } });
+  assert.deepEqual((await fees.getForSellers()).categories.at(-1), { ...only(rings, 0), name: "Rings", inside: null });
 
   // A category without its own fee has the one above it.
   const seller = await db.user.create({ data: { email: randomUUID() + "@example.invalid", fullName: "Seller", passwordHash: "fixture", role: "SELLER",

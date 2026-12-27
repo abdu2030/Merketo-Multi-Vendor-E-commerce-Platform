@@ -110,6 +110,7 @@ Principles applied:
 | PATCH | `/notifications/read-all` | Yes | Any authenticated user | `Notification.userId = user.id` | Own update count |
 | PATCH | `/notifications/:id/read` | Yes | Any authenticated user | `Notification.id + userId`; 404 if not owned | Own notification |
 | GET | `/categories` | No | Public | Public categories | Public category data |
+| GET | `/fees` | No | Public | Without the names of hidden categories | What selling here costs |
 | GET | `/categories/tree` | No | Public | Public category tree | Public category data |
 | GET | `/admin/dashboard/stats` | Yes | ADMIN | Admin role gate | Platform aggregate data |
 | GET | `/admin/work` | Yes | ADMIN | Admin role gate | What waits for a decision, with the names of buyers and stalls |
