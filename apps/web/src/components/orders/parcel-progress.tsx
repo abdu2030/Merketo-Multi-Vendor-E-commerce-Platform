@@ -11,12 +11,15 @@ const steps: { status: OrderStatus; label: string }[] = [
 
 /** The steps of one parcel: when each began, and when the stall promised the ones to come. */
 export function ParcelProgress({
-  item: { courier, deliveredAt, packingAt, sellerFulfillmentStatus, sentAt, trackingNumber },
+  item: { courier, deliveredAt, expected, packingAt, sellerFulfillmentStatus, sentAt, trackingNumber },
+  keepsPromises,
   paidAt,
   promise
 }: {
   /** Anything in the parcel. */
   item: BuyerOrderDetail["items"][number];
+  /** Shows what was promised for the steps that are done, too. */
+  keepsPromises?: boolean;
   paidAt: string;
   promise?: BuyerOrderDetail["deliveries"][number];
 }) {
@@ -31,7 +34,9 @@ export function ParcelProgress({
   }
 
   const dates = [paidAt, packingAt, sentAt, deliveredAt];
-  const promises = promise ? [null, null, `To be sent by ${formatDays(promise.sendBy, promise.sendBy)}`, `Expected ${formatDays(promise.arrivesFrom, promise.arrivesTo)}`] : [];
+  const days = promise && formatDays(promise.arrivesFrom, promise.arrivesTo);
+  const arrives = expected?.isLate ? `Promised for ${days}. It was sent late, so expect it ${formatDays(expected.from, expected.to)}.` : `Expected ${days}`;
+  const promises = promise ? [null, null, `To be sent by ${formatDays(promise.sendBy, promise.sendBy)}`, arrives] : [];
   const carrier = trackingNumber ? (courier ? `${courier}, tracking number ${trackingNumber}` : `Tracking number ${trackingNumber}`) : courier;
 
   return (
@@ -49,7 +54,7 @@ export function ParcelProgress({
               <p className={index === current ? "font-semibold" : ""}>{label}</p>
               {isDone && date ? <p className="text-sm text-muted">{formatDateTime(date)}</p> : null}
               {isDone && status === "SHIPPED" && carrier ? <p className="break-words text-sm text-muted [overflow-wrap:anywhere]">{carrier}</p> : null}
-              {!isDone && promises[index] ? <p className="text-sm">{promises[index]}</p> : null}
+              {(!isDone || keepsPromises) && promises[index] ? <p className="text-sm">{promises[index]}</p> : null}
             </div>
           </li>
         );

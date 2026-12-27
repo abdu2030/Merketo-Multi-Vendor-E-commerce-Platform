@@ -70,7 +70,7 @@ export function OrderView({
                       {renderParcelAction?.(items)}
                     </div>
                   </div>
-                  <ParcelProgress item={items[0]} paidAt={order.placedAt} promise={order.deliveries.find(({ storeId }) => storeId === store.id)} />
+                  <ParcelProgress item={items[0]} keepsPromises={viewer === "admin"} paidAt={order.placedAt} promise={order.deliveries.find(({ storeId }) => storeId === store.id)} />
                   {items.map((item) => (
                     <article className="mt-5 border-t border-line pt-5" key={item.id}>
                       <div className="flex gap-4">

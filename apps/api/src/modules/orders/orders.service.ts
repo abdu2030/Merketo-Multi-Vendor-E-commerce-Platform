@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { OrderStatus, PaymentStatus, Prisma } from "@prisma/client";
 import { toDay } from "../delivery/delivery";
+import { expectArrival } from "../delivery/expect-arrival";
 import { PrismaService } from "../prisma/prisma.service";
 import { cancellableAt, RefundableOrder, refundableSelect, RefundRecord } from "../refunds/what-is-left";
 import { describeReturn } from "../returns/describe-return";
@@ -285,13 +286,21 @@ export function formatOrderDetail(order: OrderDetailRecord) {
     returns: order.returns.map((one) => describeReturn(one, order, country)),
     /** What the buyer can still return to each stall, and what they get back for it. */
     returnable: isPaid ? listReturnable(order) : [],
-    items: order.items.map(({ paidCents: _paidCents, storeId: _storeId, ...item }) => ({
+    items: order.items.map(({ paidCents: _paidCents, storeId, ...item }) => ({
       ...item,
+      /** When it should be there, now that it has left. Later than promised when it left late. */
+      expected: item.sentAt ? describeArrival(item.sentAt, order.deliveries.find((delivery) => delivery.storeId === storeId)) : null,
       trackingPage: hasLeftStall(item.sellerFulfillmentStatus) ? trackingPage(item.courier, item.trackingNumber, country) : null
     })),
     itemCount: order.items.length,
     payment: order.payment
   };
+}
+
+function describeArrival(sentAt: Date, promise?: OrderDetailRecord["deliveries"][number]) {
+  const { from, to } = expectArrival(sentAt, promise);
+
+  return promise ? { from: toDay(from), to: toDay(to), isLate: to > promise.arrivesTo } : null;
 }
 
 const listStalls = (order: OrderDetailRecord) => [...new Set(order.items.map(({ storeId }) => storeId))];

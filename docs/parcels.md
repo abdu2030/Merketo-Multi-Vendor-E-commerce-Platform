@@ -11,6 +11,10 @@ There is no table of parcels. Each `order_items` row keeps its own status, couri
 - Back to the stall, when the buyer has asked to return something in it: 409.
 - “Sent” without a courier or a tracking number: 400.
 
+## When it should be there
+
+The buyer sees the days that they were promised when they paid. For a parcel that leaves some working days late, the page also shows the days that much later (`expectArrival`). The [payout](payouts.md) counts from the last of them too.
+
 ## What the buyer hears
 
 One email when a parcel leaves, one when its courier or number changes, and one when it has arrived. It names everything in the parcel. There is no email when:
