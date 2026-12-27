@@ -337,6 +337,7 @@ Admin routes require an authenticated `ADMIN` user.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/admin/dashboard/stats` | Admin stats and analytics |
+| GET | `/admin/work` | Everything that waits for an administrator, whoever has waited longest first, 20 on a `page`. `show` keeps one group: `stalls`, `products`, `returns` or `reports`. |
 | GET | `/admin/seller-applications/pending` | Pending seller applications |
 | PATCH | `/admin/seller-applications/:id/approve` | Approve seller |
 | PATCH | `/admin/seller-applications/:id/reject` | Reject seller |
@@ -361,7 +362,7 @@ Admin routes require an authenticated `ADMIN` user.
 | GET | `/admin/orders` | Admin order list, 30 on a page. `search` looks in order numbers, names and emails, `refunds=stuck` keeps the orders with a refund that didn't get through, and `returns=waiting` those with a return that waits for an administrator |
 | GET | `/admin/orders/:id` | Admin order detail |
 | PATCH | `/admin/orders/:id/status` | Update order status, except to cancelled or refunded |
-| GET | `/admin/reviews` | Reviews with open reports, 6 on a `page`. `show=taken-down` gives the ones that are gone |
+| GET | `/admin/reviews` | Reviews with open reports, 6 on a `page`. `show=taken-down` gives the ones that are gone, and `id` only that one |
 | POST | `/admin/reviews/:reviewId/decision` | `KEEP`, `TAKE_DOWN`, `REMOVE_REPLY` or `PUT_BACK`, with a `reason` when words go away. Answers 409 when it was already decided |
 | GET | `/admin/chats` | Conversations that someone reported, 20 on a `page`, without the messages. `show=closed` gives the ones that were closed |
 | GET | `/admin/chats/:chatId` | The messages of one that was reported or closed. Others answer 404, and the audit log keeps who read it |

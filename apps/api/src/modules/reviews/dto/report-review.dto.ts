@@ -1,5 +1,6 @@
 import { ReportReason } from "@prisma/client";
 import { IsEnum, IsIn, IsOptional, ValidateIf } from "class-validator";
+import { IsCuid } from "../../../common/validation/cuid";
 import { IsOptionalText, IsText } from "../../../common/validation/is-text.decorator";
 import { PageQueryDto } from "../../stalls/dto/page-query.dto";
 
@@ -15,6 +16,11 @@ export class ListReportedReviewsDto extends PageQueryDto {
   @IsOptional()
   @IsIn(["taken-down"])
   show?: "taken-down";
+
+  /** Only this one, as long as it belongs in the list. */
+  @IsOptional()
+  @IsCuid()
+  id?: string;
 }
 
 export const REVIEW_DECISIONS = ["KEEP", "TAKE_DOWN", "REMOVE_REPLY", "PUT_BACK"] as const;

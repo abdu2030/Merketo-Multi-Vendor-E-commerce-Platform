@@ -48,9 +48,9 @@ export class ReportedReviewsService {
   }
 
   /** The ones with the most reports first, or the ones that are gone, the newest first. */
-  async list({ page = 1, show }: ListReportedReviewsDto) {
+  async list({ id, page = 1, show }: ListReportedReviewsDto) {
     const reviews = await this.prisma.review.findMany({
-      where: show ? { status: ReviewStatus.REJECTED } : reported,
+      where: { id, ...(show ? { status: ReviewStatus.REJECTED } : reported) },
       orderBy: [...(show ? [] : [{ reports: { _count: "desc" as const } }]), { createdAt: "desc" }, { id: "asc" }],
       skip: (page - 1) * REVIEWS_ON_A_PAGE,
       // One more than fits, to know whether there is another page.
