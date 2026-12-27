@@ -1,11 +1,15 @@
-// What people looked for in the shop without finding anything.
+// The reports for administrators: what was sold on their own days, which stalls sold most, and what people looked for in vain.
 // These tests run the compiled code against a real PostgreSQL database.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
+const { plainToInstance } = require("class-transformer");
+const { validate } = require("class-validator");
 
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { ReportQueryDto } = require("../apps/api/dist/modules/reports/dto/report-query.dto");
+const { ReportsService } = require("../apps/api/dist/modules/reports/reports.service");
 const { EmptySearchCleaner } = require("../apps/api/dist/modules/products/empty-search-cleaner.service");
 const { MOST_IN_AN_HOUR, noteEmptySearch } = require("../apps/api/dist/modules/products/empty-searches");
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
@@ -13,14 +17,96 @@ const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
+const reports = new ReportsService(prisma);
 const shop = new ProductsService(prisma);
-const removeOurs = () => db.emptySearch.deleteMany({ where: { hour: { gte: new Date("2040-01-01") } } });
 
-// From an earlier run in this database.
-before(removeOurs);
+let productId;
+
+// Other tests put orders in the same database, so each of these has a year of its own, long from now.
+before(async () => {
+  // From an earlier run in this database.
+  const inThoseYears = { placedAt: { gte: new Date("2040-01-01") } };
+  await db.emptySearch.deleteMany({ where: { hour: { gte: new Date("2040-01-01") } } });
+  await db.payment.deleteMany({ where: { order: inThoseYears } });
+  await db.order.deleteMany({ where: inThoseYears });
+  const { id: categoryId } = await db.category.create({ data: { name: "Reports fixture", slug: randomUUID() } });
+  const { storeId } = await createStall("Reports");
+  productId = (await db.product.create({ data: { storeId, categoryId, title: "Thing", slug: randomUUID(), description: "Fixture", priceCents: 1000, stockQuantity: 1 } })).id;
+});
+
 after(async () => {
-  await removeOurs();
+  await db.emptySearch.deleteMany({ where: { hour: { gte: new Date("2040-01-01") } } });
   await Promise.all([db.$disconnect(), prisma.$disconnect()]);
+});
+
+test("sales leave out delivery, tax and what went back, and so does our fee", async () => {
+  const [pots, rugs] = [await createStall("Pots"), await createStall("Rugs")];
+  // Two pots of $50 with 10% off and 15% tax. Half of the first one went back.
+  const { id: orderId, items } = await order("2041-03-10T12:00:00Z", {
+    things: [{ ...pots, totalCents: 5000, paidCents: 5175, soldCents: 4500, feeCents: 450 }, { ...pots, totalCents: 5000, paidCents: 5175, soldCents: 4500, feeCents: 450 }, { ...rugs, totalCents: 9900, paidCents: 11385, soldCents: 9900, feeCents: 990 }],
+    discountCents: 1000, discountCode: "TEN", discountStoreId: pots.storeId, taxCents: 2835, deliveryCents: 700
+  });
+  await db.refund.create({ data: { orderId, storeId: pots.storeId, decidedBy: "SELLER", amountCents: 2588, lines: { create: { orderItemId: items[0].id, amountCents: 2588 } } } });
+  // From before we kept our fee with an order.
+  await order("2041-03-11T12:00:00Z", { things: [{ ...rugs, totalCents: 300, status: "DELIVERED" }] });
+  const { id: closedId, items: [closed] } = await order("2041-03-11T13:00:00Z", { things: [{ ...rugs, totalCents: 800, paidCents: 800, soldCents: 800, feeCents: 80, status: "CANCELLED" }], status: "CANCELLED", payment: "REFUNDED" });
+  await db.refund.create({ data: { orderId: closedId, storeId: rugs.storeId, decidedBy: "BUYER", amountCents: 800, lines: { create: { orderItemId: closed.id, amountCents: 800 } } } });
+  // Nobody paid for these.
+  await order("2041-03-11T14:00:00Z", { things: [{ ...rugs, totalCents: 7777 }], payment: "FAILED" });
+  await order("2041-03-11T14:00:00Z", { things: [{ ...rugs, totalCents: 7777 }], payment: null });
+
+  await db.store.update({ where: { id: rugs.storeId }, data: { status: "SUSPENDED" } });
+
+  const { before: earlier, sales, stalls } = await see("2041-03-10", "2041-03-12");
+
+  assert.deepEqual(sales, {
+    cents: 6750 + 9900 + 300, orders: 2, closedOrders: 1, feeCents: 675 + 990, refundedCents: 2588 + 800,
+    by: "day", parts: [16650, 300, 0].map((cents, index) => ({ from: `2041-03-1${index}`, to: `2041-03-1${index}`, cents }))
+  });
+  assert.deepEqual(earlier, { days: 3, cents: 0, orders: 0 });
+  assert.deepEqual(stalls, { count: 2, best: [{ id: rugs.storeId, name: "Rugs", slug: rugs.slug, isOpen: false, cents: 10200, orders: 2 }, { id: pots.storeId, name: "Pots", slug: pots.slug, isOpen: true, cents: 6750, orders: 1 }] });
+  assert.deepEqual((await see("2041-03-13", "2041-03-15")).before, { days: 3, cents: 16950, orders: 2 });
+
+  // Its only order was cancelled, so it didn't sell anything.
+  const vases = await createStall("Vases");
+  await order("2041-04-01T12:00:00Z", { things: [{ ...vases, totalCents: 800, status: "CANCELLED" }], status: "CANCELLED", payment: "REFUNDED" });
+  assert.deepEqual((await see("2041-04-01", "2041-04-01")).stalls, { count: 0, best: [] });
+});
+
+test("days begin and end where the administrator is", async () => {
+  const stall = await createStall("Clock");
+  // 23:30 in Addis Ababa on the 14th, half past midnight on the 15th, and the last minute of the 15th.
+  await order("2042-05-14T20:30:00Z", { things: [{ ...stall, totalCents: 100 }] });
+  await order("2042-05-14T21:30:00Z", { things: [{ ...stall, totalCents: 20 }] });
+  await order("2042-05-15T20:59:59.999Z", { things: [{ ...stall, totalCents: 3 }] });
+  const sold = async (day, timeZone) => (await see(day, day, timeZone)).sales.cents;
+
+  assert.deepEqual([await sold("2042-05-14", "Africa/Addis_Ababa"), await sold("2042-05-15", "Africa/Addis_Ababa")], [100, 23]);
+  assert.deepEqual([await sold("2042-05-14"), await sold("2042-05-15"), await sold("2042-05-15", "Mars/Olympus")], [120, 3, 3]);
+  assert.deepEqual([await sold("2042-05-15", "+23:59"), await sold("2042-05-14", "-23:59")], [120, 3]);
+  assert.deepEqual((await see("2042-05-14", "2042-05-15", "Africa/Addis_Ababa")).sales.parts.map(({ cents }) => cents), [100, 23]);
+});
+
+test("the ten stalls that sold most are named", async () => {
+  const stalls = await Promise.all(Array.from({ length: 12 }, (_, index) => createStall(`Stall ${String(index).padStart(2, "0")}`)));
+  // The first two sold as much as each other.
+  await Promise.all(stalls.map((stall, index) => order("2043-06-01T10:00:00Z", { things: [{ ...stall, totalCents: 1000 - Math.max(index, 1) }] })));
+
+  const { best, count } = (await see("2043-06-01", "2043-06-01")).stalls;
+
+  assert.deepEqual([count, best.map(({ name }) => name)], [12, Array.from({ length: 10 }, (_, index) => `Stall ${String(index).padStart(2, "0")}`)]);
+});
+
+test("a busy day counts whole, also when more orders come in than are read at once", async () => {
+  const stall = await createStall("Busy");
+  const orders = Array.from({ length: 1001 }, () => ({ id: randomUUID(), orderNumber: randomUUID(), linkKey: randomUUID(), contactName: "Bethel Buyer", contactEmail: "bethel@example.invalid", status: "PAID", placedAt: new Date("2044-07-01T10:00:00Z"), subtotalCents: 5, totalCents: 5, shippingAddress: {} }));
+  await db.order.createMany({ data: orders });
+  await db.orderItem.createMany({ data: orders.map(({ id: orderId }) => ({ orderId, productId, storeId: stall.storeId, productTitle: "Thing", quantity: 1, unitPriceCents: 5, totalCents: 5 })) });
+  await db.payment.createMany({ data: orders.map(({ id: orderId }) => ({ orderId, providerRef: randomUUID(), amountCents: 5, status: "PAID" })) });
+
+  const { cents, orders: count } = (await see("2044-07-01", "2044-07-01")).sales;
+
+  assert.deepEqual([cents, count], [5005, 1001]);
 });
 
 test("a search of the shop that finds nothing is counted, and no other one is", async () => {
@@ -44,6 +130,24 @@ test("a search of the shop that finds nothing is counted, and no other one is", 
   await Promise.all([` ZZ  ${word}`, ...Array(9).fill(`zz ${word}`)].map((q) => search(q, { deliverTo: "ET" })));
   const [[words, count], ...others] = await counted();
   assert.deepEqual([words, count, others], [`zz ${word}`, 10, []]);
+});
+
+test("searches are added up for the administrator's days, the most common first", async () => {
+  const note = (words, moment, times = 1) => Promise.all(Array.from({ length: times }, () => noteEmptySearch(prisma, words, Date.parse(moment))));
+  await note("ሻማ", "2046-02-01T10:59:00Z", 3);
+  await note("ሻማ", "2046-02-02T21:30:00Z", 2);
+  await note("=cmd", "2046-02-01T10:00:00Z", 2);
+  await note("lamp", "2046-02-01T10:00:00Z", 2);
+  await note("lamp", "2046-01-31T20:59:59Z", 9);
+  await note("lamp", "2046-02-03T21:00:00Z", 9);
+
+  const { searches } = await see("2046-02-01", "2046-02-03", "Africa/Addis_Ababa");
+
+  assert.deepEqual(searches, { count: 9, words: [{ text: "ሻማ", count: 5, lastDay: "2046-02-03" }, { text: "=cmd", count: 2, lastDay: "2046-02-01" }, { text: "lamp", count: 2, lastDay: "2046-02-01" }] });
+
+  await db.emptySearch.createMany({ data: Array.from({ length: 25 }, (_, index) => ({ hour: new Date("2046-03-01T10:00:00Z"), words: `word ${index}` })) });
+  const { count, words } = (await see("2046-03-01", "2046-03-01")).searches;
+  assert.deepEqual([count, words.length], [25, 20]);
 });
 
 test("made-up words can't fill the database, and old ones go away", async () => {
@@ -70,6 +174,21 @@ test("a search still works when counting it goes wrong", async () => {
   await noteEmptySearch(broken, "candles");
 });
 
+test("only a sensible period can be asked for", async () => {
+  const problemsWith = async (query) => (await validate(plainToInstance(ReportQueryDto, query), { whitelist: true, forbidNonWhitelisted: true })).length;
+  assert.equal(await problemsWith({ from: "2028-02-29", to: "2028-03-01", timeZone: "Africa/Addis_Ababa" }), 0);
+  for (const from of [undefined, "", "yesterday", "2027-02-30", "2027-13-01", "2027-1-1", "2027-01-01T00:00:00Z", "9999-12-31", ["2027-01-01"]]) {
+    assert.equal(await problemsWith({ from, to: "2028-03-01" }), 1, String(from));
+    assert.equal(await problemsWith({ from: "2027-01-01", to: from }), 1, String(from));
+  }
+
+  await assert.rejects(see("2048-01-02", "2048-01-01"), { status: 400, message: /before the first day/ });
+  await assert.rejects(see("2048-01-01", "2049-01-01"), { status: 400, message: /a year at most/ });
+  assert.deepEqual((await see("2048-01-01", "2048-12-31")).sales.parts.at(-1), { from: "2048-12-01", to: "2048-12-31", cents: 0 });
+});
+
+const see = (from, to, timeZone) => reports.get({ from, to, timeZone });
+
 async function createStall(name) {
   const { sellerProfile: { store } } = await db.user.create({
     data: { email: `${randomUUID()}@example.invalid`, fullName: "Selam Seller", passwordHash: "not-used", role: "SELLER", sellerProfile: { create: { status: "APPROVED", store: { create: { name, slug: randomUUID(), description: "Fixture", status: "APPROVED", openedAt: new Date() } } } } },
@@ -77,4 +196,24 @@ async function createStall(name) {
   });
 
   return { storeId: store.id, slug: store.slug };
+}
+
+/** The first stall delivers. */
+async function order(placedAt, { deliveryCents = 0, payment = "PAID", things, ...changes }) {
+  const subtotalCents = things.reduce((total, thing) => total + thing.totalCents, 0);
+  const totalCents = subtotalCents + deliveryCents + (changes.taxCents ?? 0) - (changes.discountCents ?? 0);
+
+  return db.order.create({
+    data: {
+      orderNumber: randomUUID(), linkKey: randomUUID(), contactName: "Bethel Buyer", contactEmail: "bethel@example.invalid", status: "PAID", placedAt, subtotalCents, shippingCents: deliveryCents, totalCents,
+      shippingAddress: { fullName: "Bethel Buyer", line1: "12 Demo Street", city: "Adama", country: "ET" },
+      ...changes,
+      items: {
+        create: things.map(({ slug: _slug, status = "PAID", ...thing }, index) => ({ productId, productTitle: "Thing", quantity: 1, unitPriceCents: thing.totalCents, sellerFulfillmentStatus: status, createdAt: new Date(Date.parse(placedAt) + index), ...thing }))
+      },
+      deliveries: { create: { storeId: things[0].storeId, priceCents: deliveryCents, paidCents: deliveryCents, earnedCents: deliveryCents, sendBy: new Date(placedAt), arrivesFrom: new Date(placedAt), arrivesTo: new Date(placedAt) } },
+      ...(payment ? { payment: { create: { providerRef: randomUUID(), amountCents: totalCents, status: payment } } } : {})
+    },
+    include: { items: { orderBy: { createdAt: "asc" } } }
+  });
 }
