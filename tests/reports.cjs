@@ -1,4 +1,4 @@
-// The reports for administrators: what was sold on their own days, which stalls sold most, and what people looked for in vain.
+// The reports for administrators: what was sold on their own days, which stalls sold most, what people looked for in vain, and the files.
 // These tests run the compiled code against a real PostgreSQL database.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -63,14 +63,16 @@ test("sales leave out delivery, tax and what went back, and so does our fee", as
     cents: 6750 + 9900 + 300, orders: 2, closedOrders: 1, feeCents: 675 + 990, refundedCents: 2588 + 800,
     by: "day", parts: [16650, 300, 0].map((cents, index) => ({ from: `2041-03-1${index}`, to: `2041-03-1${index}`, cents }))
   });
+  assert.deepEqual((await read("days", "2041-03-10", "2041-03-12")).slice(1), [["2041-03-10", "1", "166.50"], ["2041-03-11", "1", "3.00"], ["2041-03-12", "0", "0.00"]]);
   assert.deepEqual(earlier, { days: 3, cents: 0, orders: 0 });
   assert.deepEqual(stalls, { count: 2, best: [{ id: rugs.storeId, name: "Rugs", slug: rugs.slug, isOpen: false, cents: 10200, orders: 2 }, { id: pots.storeId, name: "Pots", slug: pots.slug, isOpen: true, cents: 6750, orders: 1 }] });
   assert.deepEqual((await see("2041-03-13", "2041-03-15")).before, { days: 3, cents: 16950, orders: 2 });
 
-  // Its only order was cancelled, so it didn't sell anything.
+  // Its only order was cancelled, so it didn't sell anything. The file still says what went back.
   const vases = await createStall("Vases");
   await order("2041-04-01T12:00:00Z", { things: [{ ...vases, totalCents: 800, status: "CANCELLED" }], status: "CANCELLED", payment: "REFUNDED" });
   assert.deepEqual((await see("2041-04-01", "2041-04-01")).stalls, { count: 0, best: [] });
+  assert.equal((await read("stalls", "2041-04-01", "2041-04-01")).length, 2);
 });
 
 test("days begin and end where the administrator is", async () => {
@@ -87,7 +89,7 @@ test("days begin and end where the administrator is", async () => {
   assert.deepEqual((await see("2042-05-14", "2042-05-15", "Africa/Addis_Ababa")).sales.parts.map(({ cents }) => cents), [100, 23]);
 });
 
-test("the ten stalls that sold most are named", async () => {
+test("the ten stalls that sold most are named, and all of them are in the file", async () => {
   const stalls = await Promise.all(Array.from({ length: 12 }, (_, index) => createStall(`Stall ${String(index).padStart(2, "0")}`)));
   // The first two sold as much as each other.
   await Promise.all(stalls.map((stall, index) => order("2043-06-01T10:00:00Z", { things: [{ ...stall, totalCents: 1000 - Math.max(index, 1) }] })));
@@ -95,6 +97,7 @@ test("the ten stalls that sold most are named", async () => {
   const { best, count } = (await see("2043-06-01", "2043-06-01")).stalls;
 
   assert.deepEqual([count, best.map(({ name }) => name)], [12, Array.from({ length: 10 }, (_, index) => `Stall ${String(index).padStart(2, "0")}`)]);
+  assert.equal((await read("stalls", "2043-06-01", "2043-06-01")).length, 13);
 });
 
 test("a busy day counts whole, also when more orders come in than are read at once", async () => {
@@ -107,6 +110,29 @@ test("a busy day counts whole, also when more orders come in than are read at on
   const { cents, orders: count } = (await see("2044-07-01", "2044-07-01")).sales;
 
   assert.deepEqual([cents, count], [5005, 1001]);
+  assert.equal(new Set((await read("orders", "2044-07-01", "2044-07-01")).map(([number]) => number)).size, 1002);
+});
+
+test("the files have everything about the money, and nobody's name or address", async () => {
+  const [pots, rugs] = [await createStall("=1+1"), await createStall('Rugs, "fine" ones')];
+  const { orderNumber } = await order("2045-01-02T22:00:00Z", {
+    things: [{ ...pots, totalCents: 5000, paidCents: 5175, soldCents: 4500, feeCents: 450 }, { ...rugs, totalCents: 1000, paidCents: 1150, soldCents: 1000, feeCents: 100 }],
+    discountCents: 500, discountCode: "TEN", discountStoreId: pots.storeId, taxCents: 825, deliveryCents: 700, status: "SHIPPED"
+  });
+  const { orderNumber: second, id: orderId, items: [item] } = await order("2045-01-03T10:00:00Z", { things: [{ ...rugs, totalCents: 1000, paidCents: 900, soldCents: 1000, feeCents: 100 }], discountCents: 100, discountCode: "OURS" });
+  await db.refund.create({ data: { orderId, storeId: rugs.storeId, decidedBy: "SELLER", amountCents: 450, lines: { create: { orderItemId: item.id, amountCents: 450 } } } });
+
+  assert.deepEqual(await read("orders", "2045-01-01", "2045-01-31", "Africa/Addis_Ababa"), [
+    ["Order", "Day", "Status", "Country", "Stalls", "Things", "Delivery", "Discount", "Discount code", "Discount paid by", "Tax", "Paid", "Given back", "Our fee"],
+    [orderNumber, "2045-01-03", "On the way", "ET", `'=1+1 / Rugs, "fine" ones`, "60.00", "7.00", "5.00", "TEN", "'=1+1", "8.25", "70.25", "0.00", "5.50"],
+    [second, "2045-01-03", "Paid", "ET", 'Rugs, "fine" ones', "10.00", "0.00", "1.00", "OURS", "Marketplace", "0.00", "9.00", "4.50", "0.50"]
+  ]);
+  assert.deepEqual(await read("stalls", "2045-01-01", "2045-01-31"), [
+    ["Stall", "Address", "Orders", "Sales", "Delivery", "Our fee", "For the stall", "Given back to buyers"],
+    ["'=1+1", `/stalls/${pots.slug}`, "1", "45.00", "7.00", "4.50", "47.50", "0.00"],
+    ['Rugs, "fine" ones', `/stalls/${rugs.slug}`, "2", "15.00", "0.00", "1.50", "13.50", "4.50"]
+  ]);
+  assert.deepEqual(await read("days", "2045-01-02", "2045-01-03"), [["Day", "Orders", "Sales"], ["2045-01-02", "1", "55.00"], ["2045-01-03", "1", "5.00"]]);
 });
 
 test("a search of the shop that finds nothing is counted, and no other one is", async () => {
@@ -144,10 +170,11 @@ test("searches are added up for the administrator's days, the most common first"
   const { searches } = await see("2046-02-01", "2046-02-03", "Africa/Addis_Ababa");
 
   assert.deepEqual(searches, { count: 9, words: [{ text: "ሻማ", count: 5, lastDay: "2046-02-03" }, { text: "=cmd", count: 2, lastDay: "2046-02-01" }, { text: "lamp", count: 2, lastDay: "2046-02-01" }] });
+  assert.deepEqual(await read("searches", "2046-02-01", "2046-02-03", "Africa/Addis_Ababa"), [["Looked for", "Times", "Last day"], ["ሻማ", "5", "2046-02-03"], ["'=cmd", "2", "2046-02-01"], ["lamp", "2", "2046-02-01"]]);
 
   await db.emptySearch.createMany({ data: Array.from({ length: 25 }, (_, index) => ({ hour: new Date("2046-03-01T10:00:00Z"), words: `word ${index}` })) });
   const { count, words } = (await see("2046-03-01", "2046-03-01")).searches;
-  assert.deepEqual([count, words.length], [25, 20]);
+  assert.deepEqual([count, words.length, (await read("searches", "2046-03-01", "2046-03-01")).length], [25, 20, 26]);
 });
 
 test("made-up words can't fill the database, and old ones go away", async () => {
@@ -184,10 +211,21 @@ test("only a sensible period can be asked for", async () => {
 
   await assert.rejects(see("2048-01-02", "2048-01-01"), { status: 400, message: /before the first day/ });
   await assert.rejects(see("2048-01-01", "2049-01-01"), { status: 400, message: /a year at most/ });
+  await assert.rejects(reports.getFile("orders", { from: "2048-01-01", to: "2049-01-01" }), { status: 400 });
   assert.deepEqual((await see("2048-01-01", "2048-12-31")).sales.parts.at(-1), { from: "2048-12-01", to: "2048-12-31", cents: 0 });
+  assert.equal((await read("days", "2048-01-01", "2048-12-31")).length, 367);
 });
 
 const see = (from, to, timeZone) => reports.get({ from, to, timeZone });
+
+/** The rows of a file, the way a spreadsheet reads them. */
+async function read(file, from, to, timeZone) {
+  const { text } = await reports.getFile(file, { from, to, timeZone });
+  assert.equal(text[0], "\uFEFF");
+  assert.doesNotMatch(text, /Bethel|bethel|Demo Street|Adama/);
+
+  return text.slice(1).trimEnd().split("\r\n").map((line) => [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map(([, quoted, plain]) => quoted?.replaceAll('""', '"') ?? plain));
+}
 
 async function createStall(name) {
   const { sellerProfile: { store } } = await db.user.create({

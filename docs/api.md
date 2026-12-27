@@ -355,6 +355,7 @@ Admin routes require an authenticated `ADMIN` user. Support staff (`SUPPORT`) ca
 | PATCH | `/admin/categories/:id/activate` | Activate category |
 | PATCH | `/admin/categories/:id/deactivate` | Deactivate category |
 | GET | `/admin/reports?from=2026-12-01&to=2026-12-31&timeZone=Africa/Addis_Ababa` | Sales, orders, best stalls and searches without results, for a year at most. See [reports.md](reports.md) |
+| GET | `/admin/reports/files/:file` | The text of a CSV file for the same days: `orders`, `stalls`, `days` or `searches` |
 | GET | `/admin/fees` | The usual fee, and the categories with another one |
 | PUT | `/admin/fees` | Replace all fees. Send them as they were (`from`) and as they should be (`to`); 409 when someone else changed them first |
 | GET | `/admin/home` | Draft home page, or the published one when there is no draft |

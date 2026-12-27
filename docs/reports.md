@@ -13,6 +13,23 @@ How the marketplace did in some days: the sales, the orders, the stalls that sol
 
 Nothing is saved. Every report is added up from the orders at that moment, 500 orders at a time.
 
+## Files
+
+Each file has everything for the same days, also what doesn't fit on the page:
+
+| File | One line for |
+| --- | --- |
+| `orders` | Each order that was paid, also when it was cancelled later |
+| `stalls` | Each stall in those orders, also when all of its orders were cancelled |
+| `days` | Each day |
+| `searches` | Each search without results, up to the 5,000 most common |
+
+They have no names, email addresses or street addresses of buyers, because files get passed on. The country is in there.
+
+Anyone can give a stall a name or type something in the search box, and spreadsheet programs run a cell that starts with `=`, `+`, `-` or `@` as a formula. So `csv.ts` puts a `'` in front of those. Amounts are in dollars.
+
+Commas are between the cells. When Excel puts a whole line in one cell, open an empty sheet and choose Data, then From Text/CSV.
+
 ## Searches without results
 
 The table `empty_searches` counts what people looked for in the whole shop without finding anything. It has the words, the hour and how often, and no account, address or anything else about who it was.

@@ -157,7 +157,7 @@ Principles applied:
 | GET | `/admin/team` | Yes | ADMIN | Admin role gate | Names and email addresses of the team |
 | POST | `/admin/team` | Yes | ADMIN | Admin role gate; actor from `user.id`; only a buyer with a confirmed email address and no stall; signs them out everywhere | None |
 | DELETE | `/admin/team/:userId` | Yes | ADMIN | Admin role gate; actor from `user.id`; only support staff, never an administrator; signs them out everywhere | None |
-| GET | `/admin/reports` | Yes | ADMIN | Admin role gate | What everyone sold together and each stall apart, without names, email addresses or street addresses of buyers |
+| GET | `/admin/reports`, `/admin/reports/files/:file` | Yes | ADMIN | Admin role gate | What everyone sold together and each stall apart, without names, email addresses or street addresses of buyers |
 | GET, PUT | `/admin/fees` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 if someone else changed it first | What the marketplace keeps of each sale |
 | GET, PUT | `/admin/tax` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 if someone else changed it first | The tax for each country |
 
