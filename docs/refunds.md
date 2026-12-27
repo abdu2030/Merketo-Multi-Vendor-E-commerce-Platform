@@ -35,7 +35,10 @@ Before another try, the API looks in Stripe for a refund with the same `refundId
 
 Someone can pay for an order that can't be made any more, for example because the last one was just sold. Then the checkout gives everything back, and tries again every 10 minutes until Stripe takes it. That is written down with the payment, because there is no order to keep it with: `refundReason` says why, and `refundRef` what Stripe calls the refund.
 
-When the bank refuses it, we don't try again by ourselves.
+An administrator sees it under **Stuck payments** when Stripe hasn't taken it an hour after the checkout began, or when the bank refused it:
+
+- **The bank refused it.** We don't try again by ourselves. The administrator pays the buyer another way, and says so there.
+- **Stripe hasn't taken it.** The administrator can give it back on Stripe's own website, and we notice that within 10 minutes. But nobody tells us when the bank refuses that one later, so it needs another look in Stripe after a few days. Or the administrator pays the buyer another way, and says so there. That isn't possible during a try, or the buyer could get the money twice.
 
 ## News from the bank
 
