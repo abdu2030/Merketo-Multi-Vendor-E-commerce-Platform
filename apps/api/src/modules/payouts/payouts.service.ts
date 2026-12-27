@@ -3,7 +3,6 @@ import { PayoutStatus } from "@prisma/client";
 import { toDay } from "../delivery/delivery";
 import { PrismaService } from "../prisma/prisma.service";
 import { addUp, amountOf } from "./balance";
-import { USUAL_FEE } from "../fees/fee";
 import { findOpenStall } from "./open-stall";
 import { describeAccount } from "./payout-accounts.service";
 import { fridayFrom, nextFriday, readyFrom, WaitsFor, waitingSelect } from "./when";
@@ -38,7 +37,6 @@ export class PayoutsService {
     ]);
 
     return {
-      feeBasisPoints: USUAL_FEE,
       ...waiting,
       paidCents: sum(payouts.filter(({ status }) => status === PayoutStatus.PAID).map(({ amountCents }) => amountCents)),
       payouts: payouts.map(describePayout)
@@ -49,7 +47,7 @@ export class PayoutsService {
   async getNext(storeId: string, now = new Date()) {
     const [{ next }, accounts] = await Promise.all([this.findWaiting(storeId, now), this.prisma.payoutAccount.count({ where: { storeId } })]);
 
-    return { day: next.day, amountCents: next.amountCents, feeBasisPoints: USUAL_FEE, hasAccount: accounts > 0 };
+    return { day: next.day, amountCents: next.amountCents, hasAccount: accounts > 0 };
   }
 
   /** Every sale and refund in one payout. */

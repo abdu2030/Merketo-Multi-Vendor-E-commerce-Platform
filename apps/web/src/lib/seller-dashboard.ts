@@ -68,7 +68,7 @@ export type SellerToday = {
   /** After your own discounts and refunds, without delivery and tax. */
   sales: { cents: number; currency: string; orders: number; days: DayOfSales[] };
   /** Below zero when buyers got back more than the stall sold since. */
-  nextPayout: { day: string; amountCents: number; feeBasisPoints: number; hasAccount: boolean };
+  nextPayout: { day: string; amountCents: number; hasAccount: boolean };
   rating: { average: number; reviews: number };
   runningLow: { onSale: number; count: number; products: LowProduct[] };
 };
