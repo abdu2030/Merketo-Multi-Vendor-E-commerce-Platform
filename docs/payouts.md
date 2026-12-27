@@ -4,7 +4,13 @@ What each stall gets for its sales, and when. The code is in `apps/api/src/modul
 
 ## The fee
 
-The marketplace keeps 10% of what a thing sold for (`fees/fee.ts`), and nothing of what a buyer pays for delivery. The fee is saved with each thing in an order, in `feeCents`, so changing it later never changes an older sale. The page where people apply for a stall says the same number (`lib/brand.ts` in the web app).
+The marketplace keeps a part of what a thing sold for, and nothing of what a buyer pays for delivery. Administrators set it on the Fees page: a usual fee, and another one for single categories. Until someone changes it, the usual fee is 10%. The code is in `apps/api/src/modules/fees`.
+
+- A category without its own fee has the one of the category that it is in, and in the end the usual one. So moving a category can change its fee.
+- A thing gets the fee of its category at the moment that its order is made, which is right after the payment. The fee is saved with it, in `feeCents`, so changing it later never changes an older sale, a refund for it, or its payout.
+- Each fee is between 0% and 50%, with at most two decimals. The table `fee_rates` holds hundredths of a percent.
+- Nobody can undo what another administrator saved in the meantime, and every change is in the audit log (`FEES_UPDATED`).
+- Sellers read the fees when they apply, when they choose a category for a product, and on their Payouts page. They don't get a message when a fee changes, so tell them first.
 
 - The stall pays for its own discount codes: it gets what the buyer paid, less the fee.
 - The marketplace pays for its own discount codes: the stall gets the same as without a code.
