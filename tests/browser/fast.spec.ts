@@ -1,5 +1,6 @@
 import { test, expect, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { PrismaClient } from "@prisma/client";
 const { database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
@@ -34,6 +35,23 @@ async function keepPhotos(page: Page) {
   });
   return asked;
 }
+
+// What Next.js and React need is about 134 kB of this. The rest is ours. Before raising a limit, find out what came along:
+// often it is one large module that a page only needs later. See docs/speed.md.
+const limits: Record<string, number> = { "/": 156, "/products": 155, [product]: 164, [stall]: 160, "/cart": 166, "/login": 158, "/checkout": 172 };
+
+test("no page loads more code than it needs", async ({ request }) => {
+  const sizes: Record<string, number> = {};
+  for (const path of Object.keys(limits)) {
+    const html = await (await request.get(path)).text();
+    const files = new Set([...html.matchAll(/<script[^>]* src="([^"]+)"[^>]*>/g)].filter(([tag]) => !/nomodule/i.test(tag)).map(([, src]) => src));
+    expect(files.size, path).toBeGreaterThan(5);
+    const code = await Promise.all([...files].map(async (src) => (await request.get(src)).body()));
+    sizes[path] = Math.round(code.reduce((sum, file) => sum + gzipSync(file, { level: 9 }).length, 0) / 1024);
+  }
+  console.log("Code per page, in kB:", JSON.stringify(sizes).replaceAll("-" + run, ""));
+  for (const [path, limit] of Object.entries(limits)) expect.soft(sizes[path], path).toBeLessThanOrEqual(limit);
+});
 
 test("a phone gets photos made for its screen, and the first ones don't wait", async ({ browser, request }) => {
   const page = await browser.newPage(phone);
