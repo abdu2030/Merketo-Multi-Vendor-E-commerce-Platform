@@ -4,8 +4,26 @@ import { returnStock } from "../products/product-stock";
 import { leftWithStall, RefundableOrder } from "../refunds/what-is-left";
 import { answersFor, ReturnRecord, returnsSelect, whatIsMissing } from "./what-can-come-back";
 
-/** The return that this money is for, and whether what came back goes on sale again. */
-export type EndedReturn = { returnId: string; restock: boolean };
+/** The return that this money is for, what the page said the buyer still waits for in it, and whether what came back goes on sale again. */
+export type EndedReturn = { returnId: string; missingCents: number; restock: boolean };
+
+/** Refuses money for a return that isn't as the page showed it. Call it with the order locked, before the refund is saved. */
+export async function checkEnded(
+  tx: Prisma.TransactionClient,
+  { by, ended, left, orderId, storeId }: { by: RefundDecider; ended: EndedReturn; left: ReturnType<typeof leftWithStall>; orderId: string; storeId: string }
+) {
+  const one = await tx.orderReturn.findFirst({ ...returnsSelect, where: { ...returnsSelect.where, id: ended.returnId, orderId, storeId } });
+
+  // Some of what never came can turn up while the page is open, and nobody pays for that.
+  if (!one || by === RefundDecider.BUYER || !answersFor(by, one).includes("GIVE_BACK") || whatIsMissing(one, left).totalCents !== ended.missingCents) {
+    throw new ConflictException("This return has just changed. Look at it again before you decide.");
+  }
+
+  // It has to be back at the stall. A return that ended before has put its things on sale already, or left them out on purpose.
+  if (ended.restock && one.status !== ReturnStatus.ACCEPTED && !(one.sentAt && one.status !== ReturnStatus.REFUNDED)) {
+    throw new ConflictException("The buyer still has it, so it can’t go on sale again.");
+  }
+}
 
 /**
  * Ends the return that this money is for, and every other one that has nothing left to pay back now.
@@ -27,16 +45,7 @@ export async function endReturns(
   const returns = await tx.orderReturn.findMany({ ...returnsSelect, where: { ...returnsSelect.where, orderId, storeId } });
 
   if (ended) {
-    const one = returns.find(({ id }) => id === ended.returnId);
-
-    if (!one || by === RefundDecider.BUYER || !answersFor(by, one).includes("GIVE_BACK")) {
-      throw new ConflictException("This return has just changed. Look at it again before you decide.");
-    }
-
-    // It has to be back at the stall. A return that ended before has put its things on sale already, or left them out on purpose.
-    if (ended.restock && one.status !== ReturnStatus.ACCEPTED && !(one.sentAt && one.status !== ReturnStatus.REFUNDED)) {
-      throw new ConflictException("The buyer still has it, so it can’t go on sale again.");
-    }
+    const one = returns.find(({ id }) => id === ended.returnId)!;
 
     // With everything that was promised, there is nothing left to ask the marketplace.
     await tx.orderReturn.update({ where: { id: one.id }, data: { ...paidBack(one, by), helpAskedAt: whatIsMissing(one, left.after).totalCents ? undefined : null } });

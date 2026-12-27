@@ -9,7 +9,7 @@ import { keepBalance } from "../payouts/balance";
 import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { returnStock } from "../products/product-stock";
-import { EndedReturn, endReturns } from "../returns/end-returns";
+import { checkEnded, EndedReturn, endReturns } from "../returns/end-returns";
 import { isDue, RefundSender } from "./refund-sender.service";
 import { cancellableAt, keepsFailing, leftWithStall, refundableSelect } from "./what-is-left";
 
@@ -144,6 +144,10 @@ export class RefundsService {
 
       if (sendsNothing && leftWithStall(order, storeId).deliveryLeftCents > deliveryCents) {
         throw new BadRequestException("Nothing of this order will be sent now, so give the delivery money back too.");
+      }
+
+      if (endsReturn) {
+        await checkEnded(tx, { by, ended: endsReturn, left: leftWithStall(order, storeId), orderId, storeId });
       }
 
       const cancelled = await this.close(tx, finished, actorUserId);
