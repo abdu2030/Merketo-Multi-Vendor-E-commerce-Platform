@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Familjen_Grotesk, Hanken_Grotesk } from "next/font/google";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { SavedProvider } from "@/components/saved/saved-provider";
+import { KeepFocus } from "@/components/ui/keep-focus";
 import "@/lib/visitor-server";
 import { BRAND } from "@/lib/brand";
 import { describePage, HOME_DESCRIPTION, HOME_TITLE, SITE_URL } from "@/lib/site";
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html className={`${display.variable} ${text.variable}`} lang="en">
       <body>
+        <KeepFocus />
         <AuthProvider>
           <SavedProvider>{children}</SavedProvider>
         </AuthProvider>

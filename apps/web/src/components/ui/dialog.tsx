@@ -2,6 +2,7 @@
 
 import { ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { Close } from "@/components/ui/icons";
+import { moveTo, partsAround, PAUSE_MS } from "@/components/ui/move-to";
 
 const sizes = {
   // The way out stays on the screen. A phone has no Escape key.
@@ -32,9 +33,20 @@ export function Dialog({
   // An ordinary effect would close it after it has left the page, too late to give the focus back to the button that opened it.
   useLayoutEffect(() => {
     const element = dialog.current;
+    const opener = document.activeElement;
+    const around = partsAround(opener);
     element?.showModal();
 
-    return () => element?.close();
+    return () => {
+      element?.close();
+
+      // The browser gives the keyboard back to the button that opened it. That can be gone by now, and its row too.
+      setTimeout(() => {
+        if (!opener?.isConnected && document.activeElement === document.body) {
+          moveTo(around.find(({ isConnected }) => isConnected) ?? document.querySelector("h1"), { preventScroll: true });
+        }
+      }, PAUSE_MS);
+    };
   }, []);
 
   return (

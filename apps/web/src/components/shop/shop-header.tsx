@@ -2,7 +2,7 @@
 
 import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { DeliverTo, useDeliverTo } from "@/components/shop/deliver-to";
 import { SearchForm } from "@/components/shop/search-form";
@@ -31,6 +31,7 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
   const categories = allCategories.filter((category) => !category.parentId);
   const hasSale = allCategories.some((category) => category.hasSale);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const account = isSessionUnknown
     ? { href: "/dashboard", label: "Your account" }
     : isLoading || user
@@ -48,6 +49,11 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
 
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // Whatever they are on in the menu goes away.
+        if (document.getElementById(MENU_ID)?.contains(document.activeElement)) {
+          menuButton.current?.focus();
+        }
+
         setMenuOpen(false);
       }
     };
@@ -87,6 +93,7 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
           aria-label={menuOpen ? "Close menu" : "Open menu"}
           className="-ml-2.5 w-fit p-2.5 lg:hidden"
           onClick={() => setMenuOpen((open) => !open)}
+          ref={menuButton}
           type="button"
         >
           {menuOpen ? <Close size={24} /> : <Menu size={24} />}
