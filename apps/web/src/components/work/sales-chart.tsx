@@ -2,33 +2,47 @@
 
 import { useState } from "react";
 import { formatDays, formatMoney } from "@/lib/format";
-import type { DayOfSales } from "@/lib/seller-dashboard";
 
-const LABELLED_DAYS = [0, 4, 8, 13];
+const MOST_LABELS = 4;
 
-/** What the stall sold on each of the last two weeks’ days. */
-export function SalesByDay({ currency, sales }: { currency: string; sales: DayOfSales[] }) {
+/** From the first day to the last, which can be the same one. */
+export type PartOfSales = { from: string; to: string; cents: number };
+
+type Props = {
+  currency: string;
+  /** What to say instead of the chart when nothing was sold. */
+  empty: string;
+  note: string;
+  /** Days, weeks or months, up to about thirty of them. */
+  parts: PartOfSales[];
+  title: string;
+};
+
+export function SalesChart({ currency, empty, note, parts, title }: Props) {
   const [shown, setShown] = useState<number | null>(null);
-  const days = sales.map(({ cents, day }) => ({ cents, label: formatDays(day, day, "short") }));
-  const steps = axisFor(Math.max(...days.map(({ cents }) => cents)));
+  const bars = parts.map(({ cents, from, to }) => ({ cents, from, label: formatDays(from, to, "short") }));
+  const steps = axisFor(Math.max(...bars.map(({ cents }) => cents)));
+  const labelled = spread(bars.length);
+  /** The bars are thinner than their labels, so the last label would stick out. */
+  const isNarrow = bars.length > 14;
   const top = steps[steps.length - 1];
-  const pointed = shown === null ? null : days[shown];
+  const pointed = shown === null ? null : bars[shown];
 
   return (
     <section>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6">
-        <h2 className="text-[1.375rem]">Sales by day</h2>
+        <h2 className="text-[1.375rem]">{title}</h2>
         <p className="text-sm text-muted">
           {pointed ? (
             <>
               {pointed.label}: <strong className="font-semibold text-ink">{formatMoney(pointed.cents, currency)}</strong>
             </>
           ) : (
-            "After your discounts and refunds, without delivery and tax"
+            note
           )}
         </p>
       </div>
-      {days.some(({ cents }) => cents) ? (
+      {bars.some(({ cents }) => cents) ? (
         <>
           <div aria-hidden="true" className="relative mb-9 ml-12 mt-5 h-[170px] text-sm text-muted" onPointerLeave={() => setShown(null)}>
             {steps.map((step) => (
@@ -41,15 +55,15 @@ export function SalesByDay({ currency, sales }: { currency: string; sales: DayOf
               </div>
             ))}
             <div className="absolute inset-0 flex">
-              {days.map(({ cents, label }, index) => (
+              {bars.map(({ cents, from }, index) => (
                 <div
-                  className="relative flex flex-1 items-end px-[2px] sm:px-[7px]"
-                  key={label}
+                  className={`relative flex flex-1 items-end ${isNarrow ? "px-px sm:px-[3px]" : "px-[2px] sm:px-[7px]"}`}
+                  key={from}
                   onPointerEnter={() => setShown(index)}
                 >
                   <div className={`w-full rounded-t ${shown === index ? "bg-ink" : "bg-green"}`} style={{ height: `${(cents / top) * 100}%` }} />
-                  {LABELLED_DAYS.includes(index) ? (
-                    <span className="absolute left-1/2 top-full -translate-x-1/2 whitespace-nowrap pt-2">{label}</span>
+                  {labelled.includes(index) ? (
+                    <span className={`absolute top-full whitespace-nowrap pt-2 ${isNarrow && index === bars.length - 1 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>{formatDays(from, from, "short")}</span>
                   ) : null}
                 </div>
               ))}
@@ -60,13 +74,13 @@ export function SalesByDay({ currency, sales }: { currency: string; sales: DayOf
             <table className="mt-3 w-full max-w-xs">
               <thead className="text-left text-muted">
                 <tr>
-                  <th className="py-1 font-medium">Day</th>
+                  <th className="py-1 font-medium">When</th>
                   <th className="py-1 text-right font-medium">Sales</th>
                 </tr>
               </thead>
               <tbody>
-                {days.map(({ cents, label }) => (
-                  <tr className="border-t border-line" key={label}>
+                {bars.map(({ cents, from, label }) => (
+                  <tr className="border-t border-line" key={from}>
                     <td className="py-1.5">{label}</td>
                     <td className="py-1.5 text-right">{formatMoney(cents, currency)}</td>
                   </tr>
@@ -76,11 +90,15 @@ export function SalesByDay({ currency, sales }: { currency: string; sales: DayOf
           </details>
         </>
       ) : (
-        <p className="mt-3 text-muted">No sales in the last {days.length} days.</p>
+        <p className="mt-3 text-muted">{empty}</p>
       )}
     </section>
   );
 }
+
+/** Which bars get a label: the first, the last and two in between, or all when there are only a few. */
+const spread = (count: number) =>
+  Array.from({ length: Math.min(count, MOST_LABELS) }, (_, index) => Math.round((index * (count - 1)) / Math.max(Math.min(count, MOST_LABELS) - 1, 1)));
 
 /** Three or four round amounts, from nothing to just above the best day. */
 function axisFor(mostCents: number) {
