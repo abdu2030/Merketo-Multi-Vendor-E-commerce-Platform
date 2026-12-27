@@ -389,25 +389,31 @@ export function renderSellerOrderRefundEmail(input: RefundNews & { recipientName
 
 export function renderSellerOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "seller-order-return" }> & { returnsUrl: string }): EmailTemplate {
   const name = input.recipientName.trim() || "there";
-  const decided = { subject: `We decided about a return: order ${input.orderNumber}`, heading: "We decided about a return" };
+  const { isMissing, orderNumber, stillMissing } = input;
+  const it = isMissing ? "a missing parcel" : "a return";
+  const decided = { subject: `We decided about ${it}: order ${orderNumber}`, heading: `We decided about ${it}` };
   const { heading, next, subject, what } = {
     ASKED: {
-      subject: `Return for order ${input.orderNumber}`,
-      heading: "A buyer wants to return something",
-      what: "The buyer wants to return this:",
-      next: [`Why: ${input.why}.`, ...(input.note ? [`In their words: ${input.note}`] : []), "Please answer within 3 days. After that, we look at it ourselves."]
+      ...(isMissing
+        ? { subject: `Something from order ${orderNumber} hasn’t arrived`, heading: "Something hasn’t arrived", what: "The buyer says that this never came:" }
+        : { subject: `Return for order ${orderNumber}`, heading: "A buyer wants to return something", what: "The buyer wants to return this:" }),
+      next: [
+        ...(isMissing ? [] : [`Why: ${input.why}.`]),
+        ...(input.note ? [`In their words: ${input.note}`] : []),
+        `Please ${isMissing ? "find out where it is, and " : ""}answer within 3 days. After that, we look at it ourselves.`
+      ]
     },
     SENT: {
-      subject: `Something from order ${input.orderNumber} is on its way back`,
+      subject: `Something from order ${orderNumber} is on its way back`,
       heading: "It’s on its way back to you",
       what: "The buyer has sent this back:",
       next: [...(input.parcel ? [input.parcel] : []), "When you have it, give the buyer their money back."]
     },
     WITHDRAWN: {
-      subject: `No return for order ${input.orderNumber} after all`,
-      heading: "The buyer is keeping it",
-      what: "The buyer doesn’t want to return this any more:",
-      next: ["You don’t have to do anything."]
+      ...(isMissing
+        ? { subject: `${stillMissing ? "Something" : "It"} arrived after all: order ${orderNumber}`, heading: `${stillMissing ? "Something" : "It"} arrived after all`, what: "The buyer has this now:" }
+        : { subject: `No return for order ${orderNumber} after all`, heading: "The buyer is keeping it", what: "The buyer doesn’t want to return this any more:" }),
+      next: stillMissing ? ["This hasn’t arrived yet, so the buyer still waits for it:", ...stillMissing] : ["You don’t have to do anything."]
     },
     ACCEPTED: {
       ...decided,
@@ -418,8 +424,12 @@ export function renderSellerOrderReturnEmail(input: Extract<QueuedEmailJob, { ki
         "When you have it, give the buyer their money back."
       ]
     },
-    REFUSED: { ...decided, what: "We looked at this return, and decided that you don’t have to take this back:", next: [`What we told the buyer: ${input.answer}`] },
-    NO_MORE: { ...decided, what: "We looked at this return, and decided that you gave enough back for this:", next: [`What we told the buyer: ${input.answer}`] }
+    REFUSED: {
+      ...decided,
+      what: isMissing ? "We looked at it, and decided that you don’t have to give money back for this:" : "We looked at this return, and decided that you don’t have to take this back:",
+      next: [`What we told the buyer: ${input.answer}`]
+    },
+    NO_MORE: { ...decided, what: `We looked at ${isMissing ? "it" : "this return"}, and decided that you gave enough back for this:`, next: [`What we told the buyer: ${input.answer}`] }
   }[input.news];
   const body = [what, ...input.items, ...next];
   const action = input.news === "ASKED" ? "Answer the buyer" : "See your returns";
@@ -440,14 +450,18 @@ export function renderSellerOrderReturnEmail(input: Extract<QueuedEmailJob, { ki
 
 export function renderOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "order-return" }> & { orderUrl: string; forVisitor?: boolean }): EmailTemplate {
   const name = input.recipientName.trim() || "there";
-  const { answer, by, orderNumber, storeName } = input;
+  const { answer, by, isMissing, orderNumber, storeName } = input;
   const accepted = input.news === "ACCEPTED";
-  const subject = accepted ? `Send it back: order ${orderNumber}` : `Your return for order ${orderNumber}`;
+  const subject = accepted ? `Send it back: order ${orderNumber}` : `${isMissing ? "What hasn’t arrived from" : "Your return for"} order ${orderNumber}`;
   const fromStall = by === "SELLER";
   const what = {
     ACCEPTED: fromStall ? `${storeName} takes this back:` : `We decided that you can send this back to ${storeName}:`,
-    REFUSED: fromStall ? `${storeName} doesn’t take this back:` : "We looked at your return, and you can’t give this back:",
-    NO_MORE: "We looked at your return, and you don’t get more money back for this:"
+    REFUSED: isMissing
+      ? `${fromStall ? `${storeName} doesn’t` : "We looked at it, and we don’t"} give you money back for this:`
+      : fromStall
+        ? `${storeName} doesn’t take this back:`
+        : "We looked at your return, and you can’t give this back:",
+    NO_MORE: `We looked at ${isMissing ? "it" : "your return"}, and you don’t get more money back for this:`
   }[input.news];
   const body = [
     what,
@@ -466,7 +480,7 @@ export function renderOrderReturnEmail(input: Extract<QueuedEmailJob, { kind: "o
     text: buildText(name, subject, body, "View order", input.orderUrl),
     html: emailLayout({
       preheader: what,
-      heading: { ACCEPTED: "You can send it back", REFUSED: "You can’t return this", NO_MORE: "We looked at your return" }[input.news],
+      heading: isMissing ? "About what hasn’t arrived" : { ACCEPTED: "You can send it back", REFUSED: "You can’t return this", NO_MORE: "We looked at your return" }[input.news],
       greeting: `Hi ${name},`,
       body,
       actionLabel: "View order",

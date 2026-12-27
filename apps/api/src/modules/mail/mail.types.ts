@@ -24,6 +24,8 @@ export type ReturnNews = {
   orderNumber: string;
   storeName: string;
   items: string[];
+  /** It never arrived, so there is nothing to send back. */
+  isMissing?: boolean;
 };
 
 /** A conversation between a buyer and a stall. */
@@ -131,6 +133,8 @@ export type QueuedEmailJob = EmailRecipient & (
       note?: string;
       /** The courier and the tracking number, when the buyer gave them. */
       parcel?: string;
+      /** What never came either, when some of it did. */
+      stillMissing?: string[];
       /** What the marketplace told the buyer, and who pays the postage. */
       answer?: string;
       stallPays?: boolean;
