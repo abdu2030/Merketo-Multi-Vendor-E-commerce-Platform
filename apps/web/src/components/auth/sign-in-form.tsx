@@ -10,18 +10,30 @@ import { Notice } from "@/components/ui/states";
 import { pathAfterSignIn, registerPath, type Place } from "@/lib/after-sign-in";
 import { messageFrom } from "@/lib/format";
 
+/** Which second step the server asks for, by what it answers. */
+const EMAILED = "We emailed you a code. Enter it to sign in.";
+const codeFrom: Record<string, "app" | "email"> = {
+  "An administrator authenticator code is required.": "app",
+  "Use the newest code that we emailed you. You can ask for another one in a few minutes.": "email",
+  [EMAILED]: "email"
+};
+
 export function SignInForm({ backTo }: { backTo?: Place }) {
   const router = useRouter();
   const { hasSessionEnded, isLoading, signIn } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
-  const [needsOtp, setNeedsOtp] = useState(false);
+  const [codeIsIn, setCodeIsIn] = useState<"app" | "email" | null>(null);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    await submit(codeIsIn ? otp : undefined);
+  }
+
+  async function submit(code?: string) {
     setError("");
 
     if (!email.trim() || !password) {
@@ -32,15 +44,18 @@ export function SignInForm({ backTo }: { backTo?: Place }) {
     setIsSubmitting(true);
 
     try {
-      await signIn({ email: email.trim(), password, ...(needsOtp && { otp }) });
+      await signIn({ email: email.trim(), password, ...(code && { otp: code }) });
       router.replace(pathAfterSignIn(backTo));
     } catch (caughtError) {
-      if (caughtError instanceof Error && caughtError.message === "An administrator authenticator code is required.") {
-        setNeedsOtp(true);
+      const message = messageFrom(caughtError, "We couldn’t sign you in. Please try again.");
+
+      if (codeFrom[message]) {
+        setCodeIsIn(codeFrom[message]);
         setOtp("");
       }
 
-      setError(messageFrom(caughtError, "We couldn’t sign you in. Please try again."));
+      // Nothing went wrong when the code is on its way.
+      setError(message === EMAILED ? "" : message);
     } finally {
       setIsSubmitting(false);
     }
@@ -64,7 +79,7 @@ export function SignInForm({ backTo }: { backTo?: Place }) {
             name="email"
             onChange={(event) => {
               setEmail(event.target.value);
-              setNeedsOtp(false);
+              setCodeIsIn(null);
               setOtp("");
             }}
             type="email"
@@ -84,8 +99,8 @@ export function SignInForm({ backTo }: { backTo?: Place }) {
         <Link className="link w-fit text-sm" href="/password-reset">
           Forgot your password?
         </Link>
-        {needsOtp ? (
-          <Field label="Authenticator code">
+        {codeIsIn ? (
+          <Field hint={codeIsIn === "email" ? `We sent it to ${email.trim()}. It works for 10 minutes.` : undefined} label={codeIsIn === "email" ? "Code from your email" : "Authenticator code"}>
             <input
               autoComplete="one-time-code"
               autoFocus
@@ -98,6 +113,11 @@ export function SignInForm({ backTo }: { backTo?: Place }) {
               value={otp}
             />
           </Field>
+        ) : null}
+        {codeIsIn === "email" ? (
+          <button className="link w-fit text-sm" disabled={isSubmitting} onClick={() => void submit()} type="button">
+            Email me a new code
+          </button>
         ) : null}
         {error ? <Notice>{error}</Notice> : null}
         <button className="btn" disabled={isSubmitting || isLoading} type="submit">
