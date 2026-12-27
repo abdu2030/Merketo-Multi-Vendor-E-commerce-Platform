@@ -12,12 +12,13 @@ import { priceReturn, reasons, Returnable, ReturnPhoto, ReturnReason, ReturnWish
 
 const MOST_PHOTOS = 4;
 
-/** Asks what the buyer wants to give back to one stall, and why, and says what they get for it. */
+/** Asks what the buyer wants to give back to one stall, or what never came, and says what they get for it. */
 export function ReturnDialog({
   offer: offerNow,
   onAsk,
   onClose,
   order,
+  startReason = "",
   startWith,
   upload
 }: {
@@ -25,6 +26,7 @@ export function ReturnDialog({
   onAsk: (wish: ReturnWish) => Promise<void>;
   onClose: () => void;
   order: BuyerOrderDetail;
+  startReason?: ReturnReason | "";
   /** What is in the parcel whose button opened this. */
   startWith: string[];
   upload: (file: string) => Promise<ReturnPhoto>;
@@ -32,13 +34,17 @@ export function ReturnDialog({
   const id = useId();
   // What it opened with. The API says so when that isn't right any more.
   const [offer] = useState(offerNow);
-  const rows = offer.items.map((item) => ({ ...item, thing: order.items.find((thing) => thing.id === item.itemId)! }));
+  const [reason, setReason] = useState(startReason);
+  const neverCame = reason === "NOT_ARRIVED";
+  const rows = offer.items
+    .filter(({ canBeMissing }) => canBeMissing || !neverCame)
+    .map((item) => ({ ...item, thing: order.items.find((thing) => thing.id === item.itemId)! }));
   const [quantities, setQuantities] = useState<Record<string, number>>(() => {
     const start = rows.filter(({ itemId }) => startWith.includes(itemId));
 
-    return start.length === 1 ? { [start[0].itemId]: start[0].amountsCents.length } : {};
+    // Usually the whole parcel is missing.
+    return start.length === 1 || neverCame ? Object.fromEntries(start.map(({ amountsCents, itemId }) => [itemId, amountsCents.length])) : {};
   });
-  const [reason, setReason] = useState<ReturnReason | "">("");
   const [note, setNote] = useState("");
   const [photos, setPhotos] = useState<ReturnPhoto[]>([]);
   const [isAdding, setIsAdding] = useState(false);
@@ -49,10 +55,10 @@ export function ReturnDialog({
   const [refusal, setRefusal] = useState("");
   const { name: stall } = rows[0].thing.store;
   const { currency } = order.totals;
-  const chosen = Object.entries(quantities).map(([itemId, quantity]) => ({ itemId, quantity }));
+  const chosen = rows.flatMap(({ itemId }) => (quantities[itemId] ? [{ itemId, quantity: quantities[itemId] }] : []));
   const { amountCents, deliveryCents } = priceReturn(offer, chosen, reason || undefined);
   const stallPays = reasons.find(({ value }) => value === reason)?.fromStall;
-  const nothingProblem = chosen.length ? undefined : "Choose what you want to return.";
+  const nothingProblem = chosen.length ? undefined : neverCame ? "Choose what hasn’t arrived." : "Choose what you want to return.";
   const reasonProblem = reason ? undefined : "Choose why you’re returning it.";
 
   function choose(itemId: string, quantity: number) {
@@ -79,7 +85,7 @@ export function ReturnDialog({
     setIsSaving(true);
 
     try {
-      await onAsk({ storeId: offer.storeId, items: chosen, reason, note: note.trim() || undefined, photoIds: photos.map((photo) => photo.id), amountCents });
+      await onAsk({ storeId: offer.storeId, items: chosen, reason, note: note.trim() || undefined, photoIds: neverCame ? [] : photos.map((photo) => photo.id), amountCents });
     } catch (caught) {
       const aboutNote = caught instanceof ApiError ? caught.fields.find(({ field }) => field === "note") : undefined;
 
@@ -95,10 +101,10 @@ export function ReturnDialog({
   }
 
   return (
-    <Dialog isBusy={isSaving} onClose={onClose} title={`Return something to ${stall}`}>
+    <Dialog isBusy={isSaving} onClose={onClose} title={neverCame ? `Tell ${stall} what hasn’t arrived` : `Return something to ${stall}`}>
       <form className="mt-4 grid gap-6" noValidate onSubmit={submit}>
         <fieldset aria-describedby={showsProblems && nothingProblem ? `${id}-things` : undefined}>
-          <legend className="text-sm font-medium">What do you want to return?</legend>
+          <legend className="text-sm font-medium">{neverCame ? "What hasn’t arrived?" : "What do you want to return?"}</legend>
           <ul className="mt-2 border-b border-line">
             {rows.map(({ amountsCents, itemId, thing, until }) => {
               const quantity = quantities[itemId] ?? 0;
@@ -150,11 +156,13 @@ export function ReturnDialog({
             value={reason}
           >
             <option value="">Choose one</option>
-            {reasons.map(({ label, value }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
+            {reasons
+              .filter(({ value }) => value !== "NOT_ARRIVED" || offer.items.some(({ canBeMissing }) => canBeMissing))
+              .map(({ label, value }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
           </select>
         </Field>
 
@@ -174,25 +182,30 @@ export function ReturnDialog({
           />
         </Field>
 
-        <PhotoPicker
-          hint={stallPays ? "Show what is wrong with it. That often gets you a faster answer." : `Up to ${MOST_PHOTOS}, if there is something to show.`}
-          isDisabled={isSaving}
-          label="Photos"
-          most={MOST_PHOTOS}
-          onBusy={setIsAdding}
-          onChange={setPhotos}
-          photos={photos}
-          upload={upload}
-        />
+        <div hidden={neverCame}>
+          <PhotoPicker
+            hint={stallPays ? "Show what is wrong with it. That often gets you a faster answer." : `Up to ${MOST_PHOTOS}, if there is something to show.`}
+            isDisabled={isSaving}
+            label="Photos"
+            most={MOST_PHOTOS}
+            onBusy={setIsAdding}
+            onChange={setPhotos}
+            photos={photos}
+            upload={upload}
+          />
+        </div>
 
         {chosen.length && reason ? (
           <div className="bg-linen px-4 py-3">
             <p>
-              You get <strong className="font-semibold">{formatMoney(amountCents, currency)}</strong> back when {stall} has it
+              {neverCame ? "If it doesn’t turn up, you get " : "You get "}
+              <strong className="font-semibold">{formatMoney(amountCents, currency)}</strong> back{neverCame ? "" : ` when ${stall} has it`}
               {deliveryCents ? `, with the ${formatMoney(deliveryCents, currency)} you paid for delivery` : ""}.
             </p>
             <p className="mt-1 text-sm text-muted">
-              {stallPays ? `${stall} pays the postage to get it back.` : "You pay the postage to send it back."} Don’t send anything before they tell you where to.
+              {neverCame
+                ? `${stall} has 3 days to find out where it is. After that, we look at it ourselves.`
+                : `${stallPays ? `${stall} pays the postage to get it back.` : "You pay the postage to send it back."} Don’t send anything before they tell you where to.`}
             </p>
           </div>
         ) : null}

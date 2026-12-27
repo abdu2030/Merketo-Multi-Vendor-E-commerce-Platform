@@ -15,17 +15,17 @@ import { ApiError } from "@/lib/api";
 import { chatsWithOrder, writeAboutOrder } from "@/lib/chats";
 import { formatDays, formatMoney, messageFrom } from "@/lib/format";
 import { BuyerOrderDetail, Cancellable, cancelOrder, getOrder, OrderAccess, wasPaid } from "@/lib/orders";
-import { addReturnPhoto, askForReturn } from "@/lib/returns";
+import { addReturnPhoto, askForReturn, isMissing, isStillMissing, ReturnReason } from "@/lib/returns";
 
-/** An order for the person who bought it, who can cancel whatever a stall hasn't sent yet, and return or review what it has. */
+/** An order for the person who bought it, who can cancel whatever a stall hasn't sent yet, return or review what it has, and say what never came. */
 export function BuyerOrder({ access, onChange, order }: { access: OrderAccess; onChange: (order: BuyerOrderDetail) => void; order: BuyerOrderDetail }) {
   const [cancelling, setCancelling] = useState<Cancellable | null>(null);
-  const [returning, setReturning] = useState<OrderItem[] | null>(null);
+  const [returning, setReturning] = useState<{ items: OrderItem[]; reason?: ReturnReason } | null>(null);
   const [news, setNews] = useState<{ text: string; tone: "good" | "problem" } | null>(null);
   const { currency } = order.totals;
   const nameOf = (storeId: string) => order.items.find(({ store }) => store.id === storeId)!.store.name;
   const returnableOf = ([{ store }]: OrderItem[]) => order.returnable.find(({ storeId }) => storeId === store.id);
-  const offerToReturn = returning && returnableOf(returning);
+  const offerToReturn = returning && returnableOf(returning.items);
   const cancelsAll = (offer: Cancellable) => offer.itemIds.length === order.items.length;
 
   /** Closes the dialog and shows how things are now, also when the stall was first. */
@@ -62,14 +62,22 @@ export function BuyerOrder({ access, onChange, order }: { access: OrderAccess; o
 
     const returnable = returnableOf(items)?.items.filter(({ itemId }) => items.some(({ id }) => id === itemId)) ?? [];
     const until = returnable.flatMap((item) => item.until ?? []).sort()[0];
+    const isLate = items[0].sellerFulfillmentStatus === "SHIPPED" && returnable.some(({ canBeMissing }) => canBeMissing);
 
     return returnable.length ? (
-      <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-        <button className="link py-1" onClick={() => setReturning(items)} type="button">
-          Return something<span className="sr-only"> to {items[0].store.name}</span>
-        </button>
-        {until ? <span className="text-muted">until {formatDays(until, until)}</span> : null}
-      </p>
+      <>
+        {isLate ? (
+          <button className="link py-1 text-sm" onClick={() => setReturning({ items, reason: "NOT_ARRIVED" })} type="button">
+            It hasn’t arrived<span className="sr-only"> from {items[0].store.name}</span>
+          </button>
+        ) : null}
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+          <button className="link py-1" onClick={() => setReturning({ items })} type="button">
+            Return something<span className="sr-only"> to {items[0].store.name}</span>
+          </button>
+          {until ? <span className="text-muted">until {formatDays(until, until)}</span> : null}
+        </p>
+      </>
     ) : null;
   }
 
@@ -88,6 +96,8 @@ export function BuyerOrder({ access, onChange, order }: { access: OrderAccess; o
             <BuyAgain items={order.items} order={access.key} />
           </div>
         }
+        // The stall may say that everything is there.
+        heading={order.returns.some(isStillMissing) ? "Something hasn’t arrived" : undefined}
         order={order}
         renderBelowItem={(item) => <YourReview access={access} item={item} onChange={change} order={order} />}
         renderParcelAction={(items) => {
@@ -120,10 +130,11 @@ export function BuyerOrder({ access, onChange, order }: { access: OrderAccess; o
       {returning && offerToReturn ? (
         <ReturnDialog
           offer={offerToReturn}
-          onAsk={(wish) => change(askForReturn(access, wish), `We asked ${nameOf(wish.storeId)}. You get an email when they answer.`)}
+          onAsk={(wish) => change(askForReturn(access, wish), `We asked ${nameOf(wish.storeId)}${isMissing(wish) ? " where it is" : ""}. You get an email when they answer.`)}
           onClose={() => setReturning(null)}
           order={order}
-          startWith={returning.map(({ id }) => id)}
+          startReason={returning.reason}
+          startWith={returning.items.map(({ id }) => id)}
           upload={(file) => addReturnPhoto(access, file)}
         />
       ) : null}

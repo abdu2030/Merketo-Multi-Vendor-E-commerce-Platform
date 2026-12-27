@@ -2,7 +2,7 @@ import { apiRequest } from "./api";
 import { changeOrder, OrderAccess } from "./orders";
 import type { MoneyLeft } from "./refunds";
 
-export type ReturnReason = "FAULTY" | "NOT_AS_SHOWN" | "WRONG_THING" | "DOES_NOT_FIT" | "CHANGED_MIND";
+export type ReturnReason = "FAULTY" | "NOT_AS_SHOWN" | "WRONG_THING" | "DOES_NOT_FIT" | "CHANGED_MIND" | "NOT_ARRIVED";
 
 export type OrderReturn = {
   id: string;
@@ -31,6 +31,8 @@ export type OrderReturn = {
   trackingPage: string | null;
   sentAt: string | null;
   canAskForHelp: boolean;
+  /** The things that never came, as far as we know, and that the buyer can say are here now. */
+  mayStillCome: string[];
   helpAskedAt: string | null;
   createdAt: string;
 };
@@ -48,6 +50,8 @@ export type Returnable = {
     amountsCents: number[];
     /** The last day. Null while it hasn't arrived. */
     until: string | null;
+    /** It should have been there by now, so the buyer can say that it never came. */
+    canBeMissing: boolean;
   }[];
 };
 
@@ -66,6 +70,7 @@ export const reasons: { fromStall: boolean; label: string; value: ReturnReason }
   { fromStall: true, label: "It’s damaged or doesn’t work", value: "FAULTY" },
   { fromStall: true, label: "It’s not what the page showed", value: "NOT_AS_SHOWN" },
   { fromStall: true, label: "I got the wrong thing", value: "WRONG_THING" },
+  { fromStall: true, label: "It never arrived", value: "NOT_ARRIVED" },
   { fromStall: false, label: "It doesn’t fit", value: "DOES_NOT_FIT" },
   { fromStall: false, label: "I changed my mind", value: "CHANGED_MIND" }
 ];
@@ -78,6 +83,18 @@ export function priceReturn(offer: Returnable, chosen: ReturnWish["items"], reas
 
   return { deliveryCents, amountCents: chosen.reduce((total, one) => total + price(one), deliveryCents) };
 }
+
+/** It never came, so there is nothing to send back. */
+export const isMissing = ({ reason }: { reason: ReturnReason }) => reason === "NOT_ARRIVED";
+
+/** Something the buyer still waits for, whatever the stall says about it. */
+export const isStillMissing = (one: OrderReturn) => one.mayStillCome.length > 0 && one.answeredBy !== "ADMIN";
+
+/** The buyer asked the marketplace to decide, and it hasn't yet. */
+export const isWithUs = (one: OrderReturn) => (one.status === "REFUSED" || one.status === "REFUNDED") && one.answeredBy === "SELLER" && one.helpAskedAt !== null;
+
+/** What the returns of an order are called together. */
+export const nameReturns = (returns: OrderReturn[]) => (returns.every(isMissing) ? "What hasn’t arrived" : "Returns");
 
 /** The buyer waits for an answer, for a parcel or for the money. */
 export const isOpen = ({ status }: OrderReturn) => status === "ASKED" || status === "ACCEPTED" || status === "SENT";
