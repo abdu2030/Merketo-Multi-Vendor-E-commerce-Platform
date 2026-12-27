@@ -182,6 +182,7 @@ test("every page an administrator can open follows the design, and approving a p
   await look(page, "/dashboard/admin/categories", "Categories");
   await look(page, "/dashboard/admin/discounts", "Discount codes");
   await expect(page.getByRole("button", { name: "Make a code" })).toBeVisible();
+  await look(page, "/dashboard/admin/fees", "Fees");
   await look(page, "/dashboard/admin/tax", "Tax");
   await look(page, "/dashboard/admin/team", "Team");
   await look(page, "/dashboard/admin/home", "Home page");

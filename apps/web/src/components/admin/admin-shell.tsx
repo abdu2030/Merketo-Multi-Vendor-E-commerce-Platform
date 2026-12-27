@@ -65,6 +65,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           ...(stats?.stuckPayments ? [{ count: stats.stuckPayments, href: "/dashboard/admin/stuck-payments", label: "Stuck payments" }] : []),
           { href: "/dashboard/admin/categories", label: "Categories" },
           { href: "/dashboard/admin/discounts", label: "Discount codes" },
+          { href: "/dashboard/admin/fees", label: "Fees" },
           { href: "/dashboard/admin/tax", label: "Tax" },
           { href: "/dashboard/admin/home", label: "Home page" },
           { href: "/dashboard/admin/team", label: "Team" }
