@@ -360,6 +360,17 @@ model TaxRate {
   @@map("tax_rates")
 }
 
+/// What people looked for in the whole shop without finding anything. We keep the words and how often, never who it was.
+model EmptySearch {
+  /// The start of the hour.
+  hour  DateTime
+  words String
+  count Int      @default(1)
+
+  @@id([hour, words])
+  @@map("empty_searches")
+}
+
 /// What the marketplace keeps of the price of a thing, in categories where it isn't the usual fee.
 model FeeRate {
   id          String    @id @default(cuid())

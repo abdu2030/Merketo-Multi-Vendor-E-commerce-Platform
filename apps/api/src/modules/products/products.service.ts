@@ -7,6 +7,7 @@ import { onNow, priceNow, salesSelect } from "../sale-prices/sale-price";
 import { stallNameSelect } from "../stalls/stall-name";
 import { pausedWhere, pauseSelect, withPause } from "../stalls/stall-pause";
 import { ListProductsQueryDto, ProductSort } from "./dto/list-products-query.dto";
+import { isPlainSearch, noteEmptySearch } from "./empty-searches";
 import { listChoices } from "./product-filters";
 import { correctSpelling, listWords, rateMatch, toSearchWords } from "./search-text";
 
@@ -38,6 +39,8 @@ export class ProductsService {
       if (foundInstead.total) {
         found = foundInstead;
         correctedSearch = corrected;
+      } else if (isPlainSearch(query)) {
+        await noteEmptySearch(this.prisma, query.q);
       }
     }
 
