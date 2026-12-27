@@ -213,7 +213,7 @@ function Editor({ categories, fees, product }: { categories: Category[]; fees: F
           </p>
         </div>
 
-        <div className="sticky bottom-0 z-10 -mx-4 mt-6 grid gap-3 border-t border-line bg-paper px-4 py-3 sm:-mx-6 sm:px-6 lg:bottom-auto lg:top-8 lg:mx-0 lg:mt-0 lg:self-start lg:border-0 lg:p-0">
+        <div className="bottom-bar sticky bottom-0 z-10 -mx-4 mt-6 grid gap-3 border-t border-line bg-paper px-4 py-3 sm:-mx-6 sm:px-6 lg:bottom-auto lg:top-8 lg:mx-0 lg:mt-0 lg:self-start lg:border-0 lg:p-0">
           <p className="flex items-center justify-between gap-4 text-sm">
             <StatusText label={isInShop ? "In the shop" : undefined} status={status} />
             <span className={hasUnsavable || (problem && isChanged) ? "font-semibold text-tomato" : "text-muted"}>

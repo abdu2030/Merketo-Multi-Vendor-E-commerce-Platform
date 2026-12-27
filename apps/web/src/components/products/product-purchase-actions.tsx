@@ -76,7 +76,7 @@ export function ProductPurchaseActions({ isPreview = false, whyClosed }: { isPre
           {canBuy || isNeverSold || isPreview ? null : <StockAlert key={chosenId} name={product.title} productId={product.id} variantId={variant?.id} />}
         </div>
       )}
-      <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-4 py-3 lg:static lg:border-0 lg:p-0">
+      <div className="bottom-bar fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-4 py-3 lg:static lg:border-0 lg:p-0">
         {addedId === chosenId ? (
           <Notice className="mb-3" tone="good">
             It’s in your cart.{" "}

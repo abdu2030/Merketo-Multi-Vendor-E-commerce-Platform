@@ -240,7 +240,7 @@ export function HomeEditor() {
       </section>
 
       {/* Stays on screen, because the page is long. */}
-      <div className="sticky bottom-0 z-10 -mx-4 -mb-16 mt-14 border-t border-line bg-paper px-4 py-3.5 sm:-mx-6 sm:px-6 lg:-mx-11 lg:px-11">
+      <div className="bottom-bar sticky bottom-0 z-10 -mx-4 -mb-16 mt-14 border-t border-line bg-paper px-4 py-3.5 sm:-mx-6 sm:px-6 lg:-mx-11 lg:px-11">
         {error ? (
           <Notice className="mb-3.5">{error}</Notice>
         ) : null}

@@ -247,7 +247,7 @@ function CartPage() {
             </>
           ) : null}
           {canCheckout ? null : <Notice className="mt-4 lg:bg-paper">Something here can’t be bought right now. Change or remove it, then check out.</Notice>}
-          <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-4 py-3 lg:static lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0">
+          <div className="bottom-bar fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-4 py-3 lg:static lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0">
             <button className="btn w-full" disabled={!canCheckout} onClick={handleCheckout} type="button">
               Check out, {total}
             </button>
