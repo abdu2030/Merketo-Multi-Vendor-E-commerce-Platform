@@ -2,7 +2,7 @@ import { test, expect, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
-const { database } = require("./fixture.cjs");
+const { api, database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
 const password = randomUUID();
@@ -104,9 +104,15 @@ test("addresses can be added, changed, made the usual one and deleted", async ({
   await expect(addresses(page)).toHaveCount(2);
   await expect(addresses(page).last()).toContainText("7 Office Road, Floor 3, Nairobi, Kenya");
 
+  // Someone who presses the next button right after the window has closed keeps their place, also when the answer takes a while.
+  await page.route(api + "/users/addresses/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.continue();
+  });
   await page.getByRole("button", { name: "Make this the usual one: Work" }).click();
   await expect(page.getByText("Work is your usual address now.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your addresses" })).toBeFocused();
+  await page.unroute(api + "/users/addresses/**");
   await expect(addresses(page).first()).toContainText("Work, your usual address");
 
   await page.getByRole("button", { name: "Change Work" }).click();

@@ -33,15 +33,16 @@ export function Dialog({
   // An ordinary effect would close it after it has left the page, too late to give the focus back to the button that opened it.
   useLayoutEffect(() => {
     const element = dialog.current;
-    const around = partsAround(document.activeElement);
+    const opener = document.activeElement;
+    const around = partsAround(opener);
     element?.showModal();
 
     return () => {
       element?.close();
 
-      // The button that opened it can be gone by now, and its row too.
+      // The browser gives the keyboard back to the button that opened it. That can be gone by now, and its row too.
       setTimeout(() => {
-        if (document.activeElement === document.body) {
+        if (!opener?.isConnected && document.activeElement === document.body) {
           moveTo(around.find(({ isConnected }) => isConnected) ?? document.querySelector("h1"), { preventScroll: true });
         }
       }, PAUSE_MS);
