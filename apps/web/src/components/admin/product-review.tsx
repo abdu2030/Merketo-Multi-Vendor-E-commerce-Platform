@@ -12,7 +12,8 @@ import { AdminProduct, decideAdminProduct, getAdminProduct, getPendingAdminProdu
 import { formatDate, formatMoney, messageFrom, plural } from "@/lib/format";
 import { listValues } from "@/lib/options";
 
-export function ProductReview() {
+/** With `openId`, that product is open at once. */
+export function ProductReview({ openId }: { openId?: string }) {
   const { accessToken } = useAuth();
   const { refresh } = useAdmin();
   const [products, setProducts] = useState<AdminProduct[] | null>(null);
@@ -20,6 +21,7 @@ export function ProductReview() {
   const [deciding, setDeciding] = useState<{ decision: ProductDecision; product: AdminProduct } | null>(null);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [isGone, setIsGone] = useState(false);
 
   const load = useCallback(async () => {
     if (!accessToken) {
@@ -39,22 +41,36 @@ export function ProductReview() {
     void load();
   }, [load]);
 
-  async function open(product: AdminProduct) {
-    if (!accessToken) {
-      return;
-    }
+  const open = useCallback(
+    async (id: string) => {
+      if (!accessToken) {
+        return;
+      }
 
-    setError("");
+      setError("");
+      setIsGone(false);
 
-    try {
-      setOpened(await getAdminProduct(product.id, accessToken));
-    } catch (caught) {
-      setError(messageFrom(caught, "We couldn’t open that product. Please try again."));
+      try {
+        const product = await getAdminProduct(id, accessToken);
+        const isWaiting = product.status === "PENDING_REVIEW";
+        setOpened(isWaiting ? product : null);
+        setIsGone(!isWaiting);
+      } catch (caught) {
+        setError(messageFrom(caught, "We couldn’t open that product. Please try again."));
+      }
+    },
+    [accessToken]
+  );
+
+  useEffect(() => {
+    if (openId) {
+      void open(openId);
     }
-  }
+  }, [open, openId]);
 
   function startDecision(product: AdminProduct, decision: ProductDecision) {
     setOpened(null);
+    setIsGone(false);
     setDone("");
     setDeciding({ decision, product });
   }
@@ -95,6 +111,11 @@ export function ProductReview() {
           )}
         </Notice>
       ) : null}
+      {isGone ? (
+        <Notice className="mt-6" tone="note">
+          Someone has already decided about that product, or the stall took it back.
+        </Notice>
+      ) : null}
       {done ? (
         <Notice className="mt-6" tone="good">
           {done}
@@ -118,7 +139,7 @@ export function ProductReview() {
                 <p className="text-sm text-muted">{product.stockQuantity ? `${product.stockQuantity} in stock` : "None in stock"}</p>
               </div>
               <div className="col-start-2 flex flex-wrap items-center gap-x-5 gap-y-2 lg:col-start-auto">
-                <button aria-label={`Look at ${product.title}`} className="btn btn-outline btn-small" onClick={() => void open(product)} type="button">
+                <button aria-label={`Look at ${product.title}`} className="btn btn-outline btn-small" onClick={() => void open(product.id)} type="button">
                   Look
                 </button>
                 <button aria-label={`Approve ${product.title}`} className="btn btn-small" onClick={() => startDecision(product, "approve")} type="button">

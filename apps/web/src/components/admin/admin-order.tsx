@@ -48,6 +48,18 @@ export function AdminOrder({ orderId }: { orderId: string }) {
     void load();
   }, [load]);
 
+  const isLoaded = Boolean(order);
+
+  useEffect(() => {
+    // The list of what waits leads to the returns, which are only here once the order is.
+    const part = isLoaded ? document.getElementById(window.location.hash.slice(1)) : null;
+
+    if (part) {
+      part.tabIndex = -1;
+      part.focus();
+    }
+  }, [isLoaded]);
+
   /** Closes the dialog and shows how things are now, also when the answer was that they had changed. */
   async function change(request: Promise<void>, text: string) {
     setNews(null);
