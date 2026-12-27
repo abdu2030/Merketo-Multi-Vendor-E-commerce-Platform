@@ -87,7 +87,7 @@ test("someone finds, chooses and changes things with only a keyboard, on a phone
   const menu = page.getByRole("button", { name: "Open menu" });
   await goTo(page, menu);
   await page.keyboard.press("Enter");
-  await goTo(page, page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Stalls" }));
+  await goTo(page, page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Stalls", exact: true }));
   expect(await findBarriers(page)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
