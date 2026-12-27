@@ -1,22 +1,51 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
-import { PaymentStatus, Prisma, SellerStatus } from "@prisma/client";
+import { OrderStatus, PaymentStatus, Prisma, SellerStatus } from "@prisma/client";
 import { addDays, calendarIn, knownTimeZone, listDays, startOfDay } from "../../common/calendar";
 import { isClosed } from "../orders/order-status";
-import { addUp, Earned, keepableSelect, keptBy } from "../payouts/balance";
+import { addUp, amountOf, Earned, keepableSelect, keptBy } from "../payouts/balance";
 import { PrismaService } from "../prisma/prisma.service";
+import { toCsv, toDollars } from "./csv";
 import { ReportQueryDto } from "./dto/report-query.dto";
 import { toParts } from "./parts";
 
 const MOST_DAYS = 366;
 const BEST_STALLS = 10;
 const MOST_SEARCHES = 20;
+const MOST_SEARCHES_IN_A_FILE = 5000;
 /** Of orders at a time, so that a busy year doesn't fill the memory. */
 const BATCH = 500;
+
+export enum ReportFile {
+  DAYS = "days",
+  ORDERS = "orders",
+  SEARCHES = "searches",
+  STALLS = "stalls"
+}
+
+const statusWords: Record<OrderStatus, string> = {
+  PENDING: "Not paid",
+  PAID: "Paid",
+  PROCESSING: "Being packed",
+  SHIPPED: "On the way",
+  DELIVERED: "Delivered",
+  CANCELLED: "Cancelled",
+  REFUNDED: "Refunded"
+};
 
 const orderSelect = {
   ...keepableSelect,
   id: true,
-  placedAt: true
+  orderNumber: true,
+  placedAt: true,
+  status: true,
+  subtotalCents: true,
+  shippingCents: true,
+  discountCents: true,
+  discountCode: true,
+  discountStoreId: true,
+  taxCents: true,
+  totalCents: true,
+  shippingAddress: true
 } as const satisfies Prisma.OrderSelect;
 
 type SoldOrder = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
@@ -56,6 +85,76 @@ export class ReportsService {
       },
       searches
     };
+  }
+
+  /** The same for a spreadsheet, with everything. It has no names or email addresses of buyers, because files get passed on. */
+  async getFile(file: ReportFile, query: ReportQueryDto) {
+    const period = toPeriod(query);
+    const make = {
+      [ReportFile.DAYS]: () => this.writeDays(period),
+      [ReportFile.ORDERS]: () => this.writeOrders(period),
+      [ReportFile.SEARCHES]: () => this.writeSearches(period),
+      [ReportFile.STALLS]: () => this.writeStalls(period)
+    };
+
+    return { text: await make[file]() };
+  }
+
+  private async writeDays(period: Period) {
+    const { days } = await this.addUpSales(period);
+
+    return toCsv(["Day", "Orders", "Sales"], [...days].map(([day, { cents, orders }]) => [day, orders, toDollars(cents)]));
+  }
+
+  private async writeOrders(period: Period) {
+    const stalls = await this.findStalls();
+    const nameOf = (id: string) => stalls.get(id)?.name ?? "";
+    const rows: string[][] = [];
+
+    for await (const order of this.readOrders(period)) {
+      rows.push([
+        order.orderNumber,
+        period.dayOf(order.placedAt),
+        statusWords[order.status],
+        (order.shippingAddress as { country?: string | null } | null)?.country ?? "",
+        storesOf(order).map(nameOf).join(" / "),
+        toDollars(order.subtotalCents),
+        toDollars(order.shippingCents),
+        toDollars(order.discountCents),
+        order.discountCode ?? "",
+        order.discountCents ? (order.discountStoreId ? nameOf(order.discountStoreId) : "Marketplace") : "",
+        toDollars(order.taxCents),
+        toDollars(order.totalCents),
+        toDollars(sum(order.refunds.map(({ amountCents }) => amountCents))),
+        toDollars(addUp(storesOf(order).map((storeId) => keptBy(order, storeId))).feeCents)
+      ]);
+    }
+
+    return toCsv(["Order", "Day", "Status", "Country", "Stalls", "Things", "Delivery", "Discount", "Discount code", "Discount paid by", "Tax", "Paid", "Given back", "Our fee"], rows);
+  }
+
+  private async writeStalls(period: Period) {
+    const { stalls } = await this.addUpSales(period);
+
+    return toCsv(
+      ["Stall", "Address", "Orders", "Sales", "Delivery", "Our fee", "For the stall", "Given back to buyers"],
+      (await this.nameStalls(stalls)).map((stall) => [
+        stall.name,
+        `/stalls/${stall.slug}`,
+        stall.orders,
+        toDollars(stall.itemsCents),
+        toDollars(stall.deliveryCents),
+        toDollars(stall.feeCents),
+        toDollars(amountOf(stall)),
+        toDollars(stall.refundedCents)
+      ])
+    );
+  }
+
+  private async writeSearches(period: Period) {
+    const { words } = await this.findSearches(period, MOST_SEARCHES_IN_A_FILE);
+
+    return toCsv(["Looked for", "Times", "Last day"], words.map(({ count, lastDay, text }) => [text, count, lastDay]));
   }
 
   /** Everything that was paid for in these days, the oldest first. */
@@ -124,7 +223,7 @@ export class ReportsService {
       .sort((a, b) => b.itemsCents - a.itemsCents || a.name.localeCompare(b.name, "en"));
   }
 
-  private async findStalls(ids: string[]) {
+  private async findStalls(ids?: string[]) {
     const stalls = await this.prisma.store.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, slug: true, status: true } });
 
     return new Map(stalls.map((stall) => [stall.id, stall]));
