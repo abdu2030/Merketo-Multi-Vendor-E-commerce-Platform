@@ -4,6 +4,7 @@ import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { Close } from "@/components/ui/icons";
 import { messageFrom } from "@/lib/format";
 import { addSaved, getSaved, MOST_ON_DEVICE, readSavedHere, removeSaved, watchSavedHere, writeSavedHere } from "@/lib/saved";
 
@@ -71,7 +72,8 @@ export function SavedProvider({ children }: { children: ReactNode }) {
   useEffect(() => (accessToken ? undefined : watchSavedHere(() => setIds(readSavedHere()))), [accessToken]);
 
   useEffect(() => {
-    if (!message) {
+    // Good news goes away by itself, because the heart says it too. A problem waits until someone has read it.
+    if (!message || message.isProblem) {
       return;
     }
 
@@ -140,7 +142,11 @@ export function SavedProvider({ children }: { children: ReactNode }) {
         {message ? (
           <p className="pointer-events-auto rounded bg-ink px-5 py-3 text-paper shadow-menu">
             {message.text}{" "}
-            {message.isProblem ? null : (
+            {message.isProblem ? (
+              <button aria-label="Close" className="-my-1 -mr-2 ml-1 p-1 align-middle" onClick={() => setMessage(null)} type="button">
+                <Close size={20} />
+              </button>
+            ) : (
               <Link className="link" href="/saved" onClick={() => setMessage(null)}>
                 See your list
               </Link>

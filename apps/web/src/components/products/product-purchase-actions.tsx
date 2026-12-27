@@ -62,7 +62,7 @@ export function ProductPurchaseActions({ isPreview = false, whyClosed }: { isPre
         </Notice>
       ) : (
         <div className="mb-3">
-          <p className="text-sm text-muted">
+          <p className="text-sm text-muted" role="status">
             {isNeverSold
               ? "The stall doesn’t sell this combination."
               : !canBuy

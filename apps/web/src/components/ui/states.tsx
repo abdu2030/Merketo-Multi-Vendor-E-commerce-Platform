@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Spoken } from "@/components/ui/spoken";
 
 export function PageHead({ actions, children, title }: { actions?: ReactNode; children?: ReactNode; title: ReactNode }) {
   return (
@@ -15,7 +16,7 @@ export function PageHead({ actions, children, title }: { actions?: ReactNode; ch
 export function Loading({ children }: { children: ReactNode }) {
   return (
     <p className="py-16 text-muted" role="status">
-      {children}
+      <Spoken>{children}</Spoken>
     </p>
   );
 }
@@ -44,7 +45,7 @@ export function Notice({ children, className = "", tone = "problem" }: { childre
 
   return (
     <p className={`border-l-[3px] bg-linen px-4 py-3 ${border} ${className}`} role={role}>
-      {children}
+      {role === "status" ? <Spoken key={typeof children === "string" ? children : undefined}>{children}</Spoken> : children}
     </p>
   );
 }

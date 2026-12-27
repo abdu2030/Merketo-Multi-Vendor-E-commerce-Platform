@@ -68,6 +68,7 @@ export function AddressBook({ token }: { token: string }) {
   }
 
   async function save(details: Details) {
+    setNews(null);
     const input = { ...toAddressInput(details), label: details.label };
 
     if (open?.to === "change") {
@@ -80,6 +81,7 @@ export function AddressBook({ token }: { token: string }) {
   }
 
   async function remove({ id, label }: Address) {
+    setNews(null);
     await deleteAddress(token, id).catch((caught) => {
       // Another tab was first.
       if (!(caught instanceof ApiError) || caught.status !== 404) {

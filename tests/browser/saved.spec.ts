@@ -86,7 +86,10 @@ test("someone who is signed in saves to their account, and hears about it when t
 
   await page.route(api + "/saved/**", (route) => route.abort());
   await heart(page, "Tall Cup").click();
-  await expect(page.getByRole("status").filter({ hasText: /\S/ })).not.toContainText("Saved.");
+  const problem = page.getByRole("status").filter({ hasText: "Couldn’t reach" });
+  await expect(problem).not.toContainText("Saved.");
+  await problem.getByRole("button", { name: "Close" }).click();
+  await expect(problem).toHaveCount(0);
   await expect(heart(page, "Tall Cup")).toHaveAttribute("aria-pressed", "true");
   await page.unroute(api + "/saved/**");
   await heart(page, "Tall Cup").click();

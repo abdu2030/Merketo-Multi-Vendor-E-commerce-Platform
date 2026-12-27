@@ -114,8 +114,9 @@ export function NotificationCenter() {
       <PageHead
         actions={
           <button
+            aria-disabled={!result?.unreadCount}
             className="btn btn-outline btn-small"
-            disabled={!result?.unreadCount || markingAll}
+            disabled={markingAll}
             onClick={() => void markAllRead()}
             type="button"
           >
@@ -124,6 +125,9 @@ export function NotificationCenter() {
         }
         title="Notifications"
       />
+      <p className="sr-only" role="status">
+        {isLoading || error ? "" : `${result?.unreadCount || "Nothing"} unread.${pagination && pagination.totalPages > 1 ? ` Page ${pagination.page} of ${pagination.totalPages}.` : ""}`}
+      </p>
 
       <div className="mt-6 flex gap-7 border-b border-line">
         {[
@@ -175,8 +179,9 @@ export function NotificationCenter() {
       {pagination && pagination.totalPages > 1 ? (
         <nav aria-label="Notification pages" className="mt-8 flex items-center justify-between gap-4">
           <button
+            aria-disabled={page <= 1}
             className="btn btn-outline btn-small"
-            disabled={page <= 1 || isLoading}
+            disabled={isLoading}
             onClick={() => setPage((current) => Math.max(1, current - 1))}
             type="button"
           >
@@ -186,9 +191,10 @@ export function NotificationCenter() {
             Page {page} of {pagination.totalPages}
           </span>
           <button
+            aria-disabled={page >= pagination.totalPages}
             className="btn btn-outline btn-small"
-            disabled={page >= pagination.totalPages || isLoading}
-            onClick={() => setPage((current) => current + 1)}
+            disabled={isLoading}
+            onClick={() => setPage((current) => Math.min(pagination.totalPages, current + 1))}
             type="button"
           >
             Older
