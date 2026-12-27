@@ -6,7 +6,7 @@ import { toDay } from "../delivery/delivery";
 import { PrismaService } from "../prisma/prisma.service";
 import { stuckRefund } from "../refunds/what-is-left";
 import { stuckWithoutOrder } from "../refunds/without-order";
-import { whyLookAtReturn } from "../returns/what-can-come-back";
+import { isMissing, whyLookAtReturn } from "../returns/what-can-come-back";
 import { LAST_WORK_PAGE, ListWorkDto, WORK_GROUPS, WorkGroup } from "./dto/list-work.dto";
 
 const THINGS_ON_A_PAGE = 20;
@@ -72,10 +72,10 @@ const findReturns: Find = async (prisma, take) => {
         where: reasons[why],
         orderBy: [{ [waitsSince[why]]: "asc" }, { id: "asc" }],
         take,
-        select: { id: true, createdAt: true, helpAskedAt: true, sentAt: true, order: orderOf, store: nameOf }
+        select: { id: true, reason: true, createdAt: true, helpAskedAt: true, sentAt: true, order: orderOf, store: nameOf }
       });
 
-      return returns.map(({ id, order, store, ...days }) => ({ kind: "RETURN", id, since: days[waitsSince[why]]!, why, stall: store.name, ...describeOrder(order) }));
+      return returns.map(({ id, order, reason, store, ...days }) => ({ kind: "RETURN", id, since: days[waitsSince[why]]!, why, isMissing: isMissing({ reason }), stall: store.name, ...describeOrder(order) }));
     })
   );
 

@@ -14,7 +14,7 @@ import { AdminOrder as Order, getAdminOrder } from "@/lib/admin-orders";
 import { ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { giveBackAsAdmin, GiveBackChoice, Refund, settleRefund } from "@/lib/refunds";
-import { answerReturn, isOpen } from "@/lib/returns";
+import { answerReturn, isOpen, nameReturns } from "@/lib/returns";
 
 const ways = {
   AGAIN: { action: "Send it again", text: "We ask Stripe to send it once more. That helps when the bank had a problem that is over by now." },
@@ -118,6 +118,7 @@ export function AdminOrder({ orderId }: { orderId: string }) {
   }
 
   const part = order.parts.find(({ store }) => store.id === givingBackTo);
+  const waiting = order.returns.find((one) => one.storeId === givingBackTo && isOpen(one));
   const thingsFrom = (storeId: string) =>
     order.items
       .filter(({ store }) => store.id === storeId)
@@ -173,7 +174,7 @@ export function AdminOrder({ orderId }: { orderId: string }) {
         {order.returns.length ? (
           <section aria-labelledby="returns" className="mt-7">
             <h2 className="text-2xl" id="returns">
-              Returns
+              {nameReturns(order.returns)}
             </h2>
             <div className="mt-3 grid gap-5">
               {order.returns.map((one) => {
@@ -200,11 +201,11 @@ export function AdminOrder({ orderId }: { orderId: string }) {
 
       {part ? (
         <GiveBackDialog
+          answerFirst={waiting && { href: "#returns", one: waiting }}
           currency={order.totals.currency}
           left={part.left}
           onClose={() => setGivingBackTo(null)}
           onGiveBack={(choice) => giveBack(part.store.id, choice)}
-          returnsHref={order.returns.some((one) => one.storeId === part.store.id && isOpen(one)) ? "#returns" : undefined}
           things={thingsFrom(part.store.id)}
           title={`Give money back for ${part.store.name}`}
         />

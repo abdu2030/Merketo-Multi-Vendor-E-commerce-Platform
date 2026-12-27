@@ -129,6 +129,7 @@ export function SellerOrders() {
   }
 
   const refunding = items.find(({ id }) => id === refundingId);
+  const waiting = refunding && returns?.returns.find((one) => one.orderId === refunding.order.id && isOpen(one));
   const findOrder = ({ order }: SellerOrderItem) => items.filter((other) => other.order.id === order.id);
 
   return (
@@ -214,11 +215,11 @@ export function SellerOrders() {
 
       {refunding ? (
         <GiveBackDialog
+          answerFirst={waiting && { href: "/dashboard/seller/returns", one: waiting }}
           currency={refunding.payment?.currency ?? "USD"}
           left={refunding.left}
           onClose={() => setRefundingId(null)}
           onGiveBack={(choice) => giveBack(refunding, choice)}
-          returnsHref={returns?.returns.some((one) => one.orderId === refunding.order.id && isOpen(one)) ? "/dashboard/seller/returns" : undefined}
           startWith={refunding.id}
           things={findOrder(refunding).map(({ id, optionLabel, productTitle, quantity, sellerFulfillmentStatus }) => ({
             id,

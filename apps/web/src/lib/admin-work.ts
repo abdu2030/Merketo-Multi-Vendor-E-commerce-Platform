@@ -13,7 +13,8 @@ type OfOrder = { orderId: string; orderNumber: string; person: string | null };
 export type WorkThing = { id: string; since: string } & (
   | { kind: "APPLICATION"; stall: string; person: string }
   | { kind: "PRODUCT"; title: string; stall: string }
-  | ({ kind: "RETURN"; why: "ASKED_US" | "NO_ANSWER" | "NO_MONEY"; stall: string } & OfOrder)
+  /** `isMissing` says that it never came, so there is nothing to send back. */
+  | ({ kind: "RETURN"; isMissing: boolean; why: "ASKED_US" | "NO_ANSWER" | "NO_MONEY"; stall: string } & OfOrder)
   | { kind: "REVIEW"; title: string; stall: string }
   | { kind: "CHAT"; stall: string; person: string | null }
   /** Someone paid, and their order couldn't be made. `isRefused` says that their bank sent the money back. */

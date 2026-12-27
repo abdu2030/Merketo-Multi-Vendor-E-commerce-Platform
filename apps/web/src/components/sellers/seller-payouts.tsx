@@ -145,7 +145,7 @@ function describe({ amountCents, day, placedAt, waitsFor }: WaitingOrder, hidesD
     return "The buyer got money back";
   }
 
-  const when = waitsFor === "SENDING" ? "you haven’t sent it yet" : waitsFor === "RETURN" ? "its return isn’t settled yet" : day && !hidesDay ? `paid out on Friday ${formatDays(day, day)}` : "";
+  const when = waitsFor === "SENDING" ? "you haven’t sent it yet" : waitsFor === "RETURN" ? "you haven’t settled it with the buyer yet" : day && !hidesDay ? `paid out on Friday ${formatDays(day, day)}` : "";
 
   return [`Bought ${formatDate(placedAt)}`, when].filter(Boolean).join(", ");
 }

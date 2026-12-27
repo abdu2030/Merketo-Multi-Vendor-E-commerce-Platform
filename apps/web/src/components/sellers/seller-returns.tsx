@@ -9,14 +9,15 @@ import { ApiError } from "@/lib/api";
 import { RETURN_DAYS } from "@/lib/brand";
 import { formatMoney } from "@/lib/format";
 import { giveBackAsSeller } from "@/lib/refunds";
-import { answerReturn, needsAnswer, SellerReturns as Returns } from "@/lib/returns";
+import { answerReturn, isWithUs, needsAnswer, SellerReturns as Returns } from "@/lib/returns";
 
 type Return = Returns["returns"][number];
 
 const groups: { has: (one: Return) => boolean; title: string }[] = [
   { has: needsAnswer, title: "Waiting for you" },
   { has: ({ status }) => status === "ACCEPTED", title: "Waiting for the buyer" },
-  { has: ({ status }) => status === "REFUNDED" || status === "REFUSED" || status === "WITHDRAWN", title: "Done" }
+  { has: isWithUs, title: "Velabro is deciding" },
+  { has: (one) => (one.status === "REFUNDED" || one.status === "REFUSED" || one.status === "WITHDRAWN") && !isWithUs(one), title: "Done" }
 ];
 
 export function SellerReturns() {
@@ -95,7 +96,7 @@ export function SellerReturns() {
   return (
     <>
       <PageHead title="Returns">
-        <p>Buyers can return something for {RETURN_DAYS} days after it arrives. You have 3 days to answer, and then Velabro looks at it.</p>
+        <p>Buyers can return something for {RETURN_DAYS} days after it arrives. They can also say that something never came. You have 3 days to answer. After that, Velabro looks at it, and reads what you and the buyer wrote to each other about the order.</p>
       </PageHead>
       {error ? <Notice className="mt-6">{error}</Notice> : null}
       {news ? (
