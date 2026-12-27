@@ -11,6 +11,7 @@ import { reportedChat } from "../chats/whose-chat";
 import { unsentPayout } from "../payouts/admin-payouts.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { stuckRefund } from "../refunds/what-is-left";
+import { stuckWithoutOrder } from "../refunds/without-order";
 import { needsMarketplace } from "../returns/what-can-come-back";
 import { reported } from "../reviews/what-to-review";
 
@@ -27,6 +28,7 @@ export class AdminDashboardService {
       paidRevenueByCurrency,
       pendingSellerApplications,
       stuckRefunds,
+      stuckPayments,
       waitingReturns,
       reportedReviews,
       reportedChats,
@@ -50,7 +52,8 @@ export class AdminDashboardService {
       }),
       this.prisma.payment.groupBy({
         by: ["currency"],
-        where: { status: PaymentStatus.PAID },
+        // What someone paid for an order that couldn't be made goes back to them.
+        where: { status: PaymentStatus.PAID, refundReason: null },
         _sum: { amountCents: true },
         _count: { _all: true },
         orderBy: { currency: "asc" }
@@ -59,6 +62,7 @@ export class AdminDashboardService {
         where: { status: SellerApplicationStatus.PENDING }
       }),
       this.prisma.refund.count({ where: stuckRefund }),
+      this.prisma.payment.count({ where: stuckWithoutOrder() }),
       this.prisma.orderReturn.count({ where: needsMarketplace() }),
       this.prisma.review.count({ where: reported }),
       this.prisma.chat.count({ where: reportedChat }),
@@ -125,6 +129,7 @@ export class AdminDashboardService {
         byCurrency: revenueByCurrency
       },
       stuckRefunds,
+      stuckPayments,
       waitingReturns,
       reportedReviews,
       reportedChats,

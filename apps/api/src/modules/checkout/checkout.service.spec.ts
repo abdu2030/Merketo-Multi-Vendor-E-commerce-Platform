@@ -234,7 +234,8 @@ describe("CheckoutService webhook order handling", () => {
           buyerId: "buyer_1",
           cart: { userId: "buyer_1" },
           buyer: { id: "buyer_1", email: "buyer@example.com", fullName: "Buyer One" }
-        })
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 })
       }
     };
     const service = createService(prisma, {}, { enqueue });
