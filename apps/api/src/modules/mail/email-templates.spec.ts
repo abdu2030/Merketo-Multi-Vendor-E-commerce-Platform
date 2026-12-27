@@ -214,13 +214,14 @@ describe("email templates", () => {
     expect(text).toContain("\nAnswer the buyer: https://marketo.example/returns\n");
   });
 
-  it("tells the stall that something never came, and that it did after all", () => {
-    const textOf = (news: "ASKED" | "WITHDRAWN", stillMissing?: string[]) => renderSellerOrderReturnEmail({ kind: "seller-order-return", news, to: "seller@marketo.example", recipientName: "Seller", orderId: "order", orderNumber: "ORD-1", storeName: "Fern",
+  it("tells the stall that something never came, that it did after all, and that the buyer wants us to decide", () => {
+    const textOf = (news: "ASKED" | "WITHDRAWN" | "HELP_ASKED", stillMissing?: string[]) => renderSellerOrderReturnEmail({ kind: "seller-order-return", news, to: "seller@marketo.example", recipientName: "Seller", orderId: "order", orderNumber: "ORD-1", storeName: "Fern",
       items: ["1 × Mug"], why: "it hasn’t arrived", note: "The courier lost it", isMissing: true, stillMissing, stallPays: true, returnsUrl: "https://marketo.example/returns" }).text;
 
     expect(textOf("ASKED")).toContain("\nThe buyer says that this never came:\n1 × Mug\nIn their words: The courier lost it\nPlease find out where it is, and answer within 3 days.");
     expect(textOf("WITHDRAWN")).toContain("\nThe buyer has this now:\n1 × Mug\nYou don’t have to do anything.");
     expect(textOf("WITHDRAWN", ["1 × Bowl"])).toContain("\nThe buyer has this now:\n1 × Mug\nThis hasn’t arrived yet, so the buyer still waits for it:\n1 × Bowl\n");
+    expect(textOf("HELP_ASKED")).toContain("\nThe buyer doesn’t agree with what you answered about this:\n1 × Mug\nWe’re going to look at it, and read what you wrote to each other about this order.");
   });
 
   it("tells the stall what the marketplace decided", () => {

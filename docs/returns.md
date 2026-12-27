@@ -44,7 +44,7 @@ An administrator looks at a return when:
 - The stall didn't answer within 3 days (`ANSWER_DAYS`).
 - It has been on its way back for 10 days, and the buyer has no money yet.
 
-While they look at it, the stall can still give what is missing. An administrator can give the same answers as the stall, and a stall can't undo what an administrator decided. Only when the buyer doesn't send it within those 14 days, the stall can say no after all. Both the buyer and the stall get an email about it.
+While they look at it, the stall can still give what is missing. The stall gets an email when the buyer asks for help. An administrator can give the same answers as the stall, and a stall can't undo what an administrator decided. Only when the buyer doesn't send it within those 14 days, the stall can say no after all. Both the buyer and the stall get an email about it.
 
 ## The money
 

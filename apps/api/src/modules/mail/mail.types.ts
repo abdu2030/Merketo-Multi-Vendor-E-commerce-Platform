@@ -126,8 +126,8 @@ export type QueuedEmailJob = EmailRecipient & (
     })
   | (ReturnNews & {
       kind: "seller-order-return";
-      /** The last three are what the marketplace decided. */
-      news: "ASKED" | "SENT" | "WITHDRAWN" | "ACCEPTED" | "REFUSED" | "NO_MORE";
+      /** HELP_ASKED: the buyer wants the marketplace to decide. The last three are what it decided. */
+      news: "ASKED" | "SENT" | "WITHDRAWN" | "HELP_ASKED" | "ACCEPTED" | "REFUSED" | "NO_MORE";
       /** Why, in our words, and then in the buyer's. */
       why: string;
       note?: string;
