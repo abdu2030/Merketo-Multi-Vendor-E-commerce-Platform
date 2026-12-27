@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { AnswerReturnDialog } from "@/components/orders/answer-return-dialog";
 import { GiveBackDialog, RefundableThing } from "@/components/orders/give-back-dialog";
 import { ReturnCard, ReturnedThing } from "@/components/orders/return-card";
@@ -11,6 +11,7 @@ import { isMissing, isOpen, isWithUs, type ReturnAnswer, type StaffReturn } from
 /** A return for the seller or an administrator, with the dialogs to answer it and to give the money back. */
 export function StaffReturn({
   about,
+  children,
   currency,
   left,
   one,
@@ -22,6 +23,8 @@ export function StaffReturn({
 }: {
   /** Which order it is from, when the page doesn't say so already. */
   about?: string;
+  /** What else helps to decide, above the buttons. */
+  children?: ReactNode;
   currency: string;
   /** What the buyer still can get back from this stall for the whole order. */
   left?: MoneyLeft;
@@ -86,6 +89,7 @@ export function StaffReturn({
         ) : null}
         {isWithUs(one) && !stall ? <p>We read what you wrote to each other about this order. If there is more that we should know, write it to the buyer there.</p> : null}
       </div>
+      {children}
       {answers.length ? (
         <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
           {isComingBack || !answers.some((way) => way !== "GIVE_BACK") ? (

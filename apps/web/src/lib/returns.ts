@@ -1,4 +1,5 @@
 import { apiRequest } from "./api";
+import type { ChatMessages } from "./chats";
 import { changeOrder, OrderAccess } from "./orders";
 import type { MoneyLeft } from "./refunds";
 
@@ -126,6 +127,11 @@ export type ReturnAnswer = {
 };
 
 export const getSellerReturns = (token: string) => apiRequest<SellerReturns>("/seller/returns", { token });
+
+/** What the buyer and the stall wrote about the order, while an administrator has to decide. */
+export function readDisputeMessages(token: string, returnId: string, before?: string) {
+  return apiRequest<ChatMessages>(`/admin/returns/${returnId}/messages${before ? `?before=${before}` : ""}`, { token });
+}
 
 export function answerReturn(by: "seller" | "admin", token: string, returnId: string, answer: ReturnAnswer) {
   return apiRequest<void>(`/${by}/returns/${returnId}/answer`, { method: "POST", token, body: JSON.stringify(answer) });
