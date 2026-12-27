@@ -62,6 +62,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /orders/:orderId/returns/:returnId/arrived`, and the same for visitors | `ArrivedDto` | Things in that return, each once, and how many |
 | `POST /orders/:orderId/returns/:returnId/help`, and the same for visitors | `AskForHelpDto` | A note that only administrators read |
 | `POST /seller/returns/:returnId/answer`, `POST /admin/returns/:returnId/answer` | `AnswerReturnDto` + `ParseCuidPipe` | One of two answers, and a text without links |
+| `GET /admin/returns/:returnId/messages` | `ReadChatDto` + `ParseCuidPipe` | The id of the oldest message that is on the page already |
 | `POST /orders/:id/cancel`, `POST /visitor-orders/:linkKey/cancel` | `CancelOrderDto` | The amount is only compared, never paid out |
 | `POST /seller/orders/:orderId/refunds` | `GiveBackDto` + `ParseCuidPipe` | Whole cents, checked against what is left; a reason without links; a return of the same order and stall, or none |
 | `PATCH /notifications/read-all` | No body | Owner-scoped notification update |

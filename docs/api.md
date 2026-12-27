@@ -369,6 +369,7 @@ Admin routes require an authenticated `ADMIN` user.
 | GET | `/admin/chats/:chatId` | The messages of one that was reported or closed. Others answer 404, and the audit log keeps who read it |
 | POST | `/admin/chats/:chatId/decision` | `KEEP`, `CLOSE` with a `reason` for both sides, or `OPEN`. Answers 409 when it was already decided |
 | POST | `/admin/returns/:returnId/answer` | The same as for a stall, and also after the stall has answered |
+| GET | `/admin/returns/:returnId/messages` | What the buyer and the stall wrote about that order, 30 at a time (`before`). Answers 404 when the return doesn't wait for an administrator, and the audit log keeps who read it |
 | POST | `/admin/orders/:orderId/refunds` | Give money back for one stall's part (`storeId`) of an order |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | When a refund didn't get through: send it `AGAIN` after a bank refused it, or note that the buyer got it `ANOTHER_WAY` |
 | GET | `/admin/stuck-payments` | Payments that never became an order, and whose refund doesn't get to the buyer, 20 on a `page` |

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from "@nestjs/common";
 import { RefundDecider, Role } from "@prisma/client";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -7,7 +7,9 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { PhotoDto } from "../../common/validation/photo.dto";
+import { ReadChatDto } from "../chats/dto/chat.dto";
 import { OrdersService } from "../orders/orders.service";
+import { DisputeMessagesService } from "./dispute-messages.service";
 import { AnswerReturnDto, ArrivedDto, AskForHelpDto, AskForReturnDto, SendBackDto } from "./dto/return.dto";
 import { ReturnsService } from "./returns.service";
 
@@ -154,7 +156,15 @@ export class SellerReturnsController {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.ADMIN)
 export class AdminReturnsController {
-  constructor(private readonly returns: ReturnsService) {}
+  constructor(
+    private readonly returns: ReturnsService,
+    private readonly messages: DisputeMessagesService
+  ) {}
+
+  @Get(":returnId/messages")
+  readMessages(@CurrentUser() user: AuthenticatedUser, @Param("returnId", ParseCuidPipe) returnId: string, @Query() { before }: ReadChatDto) {
+    return this.messages.read(user.id, returnId, before);
+  }
 
   @Post(":returnId/answer")
   @HttpCode(204)
