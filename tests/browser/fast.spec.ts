@@ -21,6 +21,7 @@ test.afterAll(async () => {
   await db.$disconnect();
 });
 
+const product = `/products/fast-jug-0-${run}`;
 
 /** Stands in for Cloudinary, and says what was asked for. */
 async function keepPhotos(page: Page) {
@@ -31,6 +32,38 @@ async function keepPhotos(page: Page) {
   });
   return asked;
 }
+
+test("the list of countries comes after the page, and keeps the choice", async ({ page, request }) => {
+  const html = await (await request.get(product, { headers: { Cookie: "deliver-to=CD" } })).text();
+  expect(html.match(/<option/g)).toHaveLength(1);
+
+  await keepPhotos(page);
+  await page.context().addCookies([{ name: "deliver-to", value: "CD", url: "http://127.0.0.1:15130" }]);
+  await page.goto(product);
+  const countries = page.getByRole("main").getByLabel("Deliver to");
+  await expect.poll(() => countries.locator("option").count()).toBeGreaterThan(200);
+  await expect(countries).toHaveValue("CD");
+  await expect(countries.locator("option:checked")).toHaveText("Congo (Democratic Republic)");
+  await countries.selectOption("ET");
+  await expect(page.getByText("$4.00 delivery from Fast Pots")).toBeVisible();
+  await expect(page.getByRole("banner").getByLabel("Deliver to")).toHaveValue("ET");
+
+  // Without the list, the page still says where it delivers to.
+  let refused = 0;
+  await page.route("**/_next/static/chunks/*.js", async (route) => {
+    const answer = await route.fetch();
+    if (!(await answer.text()).includes("Bosnia and Herzegovina")) return route.fulfill({ response: answer });
+    refused++;
+    return route.abort();
+  });
+  await page.goto(product);
+  // The page asks once more by itself.
+  await expect.poll(() => refused).toBeGreaterThan(1);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("banner").getByLabel("Deliver to").locator("option")).toHaveText(["Ethiopia"]);
+  await expect(countries.locator("option")).toHaveText(["Ethiopia"]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
 
 test("when a page breaks, it says so in the shop's own frame, and trying again works", async ({ page }) => {
   await keepPhotos(page);

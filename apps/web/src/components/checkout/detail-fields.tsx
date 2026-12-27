@@ -1,5 +1,5 @@
 import type { DetailName, DetailsForm } from "@/components/checkout/details";
-import { CountryOptions } from "@/components/shop/deliver-to";
+import { CountryOptions } from "@/components/shop/country-options";
 import { Field } from "@/components/ui/field";
 
 /** One thing to type, with anything that is wrong with it right below. */
