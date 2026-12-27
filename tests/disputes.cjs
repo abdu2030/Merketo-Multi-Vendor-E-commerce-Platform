@@ -119,6 +119,23 @@ test("the stall pays for what is lost, and the rest can still come", async () =>
   assert.deepEqual(returnable[0].items.map(({ itemId }) => itemId), [bowl]);
 });
 
+test("nobody pays for something that arrived while their page was open", async () => {
+  const stall = await createStall();
+  const { ask, id, items: [mug, bowl], seen } = await sell(stall, { expected: -3, things: 2 });
+  await ask("NOT_ARRIVED", 4600, mug, bowl);
+  const [{ id: missingId }] = (await seen()).returns;
+  const before = await everything(id, missingId);
+  await returns.arrived({ id, buyerId }, missingId, [{ itemId: mug, quantity: 1 }]);
+  await assert.rejects(refunds.giveBackAsSeller(stall.userId, id, before), { status: 409, message: /return has just changed/ });
+  assert.equal(await db.refund.count({ where: { orderId: id } }), 0);
+
+  // The page shows what is still missing now.
+  const now = await everything(id, missingId);
+  assert.equal(now.endsReturn.missingCents, 2000);
+  await refunds.giveBackAsSeller(stall.userId, id, { ...now, items: now.items.filter(({ itemId }) => itemId === bowl), deliveryCents: 0 });
+  assert.deepEqual((await seen()).items.map(({ sellerFulfillmentStatus }) => sellerFulfillmentStatus).sort(), ["REFUNDED", "SHIPPED"]);
+});
+
 test("a claim ends when the stall has paid for what is still missing", async () => {
   for (const status of ["ASKED", "REFUSED"]) {
     const stall = await createStall();
@@ -221,14 +238,14 @@ async function sell(stall, { expected, things = 1 }) {
 
 /** Everything that the buyer paid goes back, for this return. */
 async function everything(orderId, returnId) {
-  const { items, parts: [{ left }] } = await new AdminOrdersService(prisma).getOne(orderId);
+  const { items, parts: [{ left }], returns: claims } = await new AdminOrdersService(prisma).getOne(orderId);
 
   return {
     items: left.items.map(({ amountCents, itemId }) => ({ itemId, amountCents, status: items.find(({ id }) => id === itemId).sellerFulfillmentStatus })),
     deliveryCents: left.deliveryCents,
     leftCents: left.totalCents,
     reason: "It never came.",
-    endsReturn: { returnId, restock: false }
+    endsReturn: { returnId, missingCents: claims.find(({ id }) => id === returnId).missing.totalCents, restock: false }
   };
 }
 

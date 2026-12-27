@@ -133,7 +133,7 @@ export function GiveBackDialog({
         deliveryCents: chosen.filter((row) => row.id === DELIVERY).reduce((_, row) => cents(row), 0),
         leftCents: left.totalCents,
         reason: reason.trim(),
-        endsReturn: forReturn && { returnId: forReturn.id, restock }
+        endsReturn: forReturn && { returnId: forReturn.id, missingCents: forReturn.missing.totalCents, restock }
       });
     } catch (caught) {
       const aboutReason = caught instanceof ApiError ? caught.fields.find(({ field }) => field === "reason") : undefined;

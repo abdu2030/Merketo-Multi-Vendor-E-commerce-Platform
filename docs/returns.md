@@ -60,7 +60,7 @@ While they look at it, the stall can still give what is missing. The stall gets 
 
 ## The money
 
-The stall gives the money back in the same way as always ([refunds.md](refunds.md)), and says which return it is for (`endsReturn`). The refund, the return and the stock change together, or not at all.
+The stall gives the money back in the same way as always ([refunds.md](refunds.md)), and says which return it is for (`endsReturn`), with what the page showed that the buyer still waits for (`missingCents`). When that has changed, because something turned up, nobody gets money and the API answers 409. The refund, the return and the stock change together, or not at all.
 
 - Before the buyer sends it, a stall can give the money back and let them keep it.
 - What came back goes in the shop again only when the stall says so (`restock`), and never while the buyer still has it.

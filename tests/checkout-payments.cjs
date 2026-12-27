@@ -2006,7 +2006,7 @@ test("a buyer who keeps it while the stall pays gets one or the other", async ()
     const { id, itemId, theirs, wish } = await arrive(product);
     await returns.ask(theirs, wish);
     const { id: returnId } = await db.orderReturn.findFirstOrThrow({ where: { orderId: id } });
-    const steps = [() => returns.withdraw(theirs, returnId), () => giveBack(product, id, { items: [{ itemId, amountCents: 2000, status: "DELIVERED" }], leftCents: 2000, endsReturn: { returnId, restock: false } })];
+    const steps = [() => returns.withdraw(theirs, returnId), () => giveBack(product, id, { items: [{ itemId, amountCents: 2000, status: "DELIVERED" }], leftCents: 2000, endsReturn: { returnId, missingCents: 2000, restock: false } })];
     const results = await Promise.allSettled((run % 2 ? steps.reverse() : steps).map((step) => step()));
 
     assert.deepEqual(results.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
@@ -2094,7 +2094,7 @@ test("the marketplace adds what a stall kept, or says that it was enough", async
       await returns.answer("ADMIN", { actorUserId: admin.id }, returnId, { how: "REFUSE", status: "REFUNDED", text: "It came back used" });
       assert.deepEqual(emails.map(({ kind, news }) => [kind, news]), [["order-return", "NO_MORE"], ["seller-order-return", "NO_MORE"]]);
     } else {
-      const giveBackAsAdmin = (choice) => refunds.giveBack("ADMIN", { orderId: id, storeId: product.storeId, actorUserId: admin.id }, choice);
+      const giveBackAsAdmin = async (choice) => refunds.giveBack("ADMIN", { orderId: id, storeId: product.storeId, actorUserId: admin.id }, await asShown(id, choice));
       // The stall already decided whether it goes on sale again.
       await db.orderReturn.update({ where: { id: returnId }, data: { sentAt: new Date() } });
       await assert.rejects(giveBackAsAdmin({ ...pay(1500, 1500), endsReturn: { returnId, restock: true } }), { status: 409 });
@@ -2172,7 +2172,7 @@ test("once a buyer keeps something, a return that only waited for the delivery e
 
     if (from === "PAID BY THE MARKETPLACE") {
       await refunds.giveBack("ADMIN", { orderId: id, storeId: bowl.storeId, actorUserId: admin.id },
-        { items: [{ itemId: mugId, amountCents: 2000, status: "DELIVERED" }], deliveryCents: 600, leftCents: 4600, reason: "It was broken", endsReturn: { returnId: second.id, restock: false } });
+        { items: [{ itemId: mugId, amountCents: 2000, status: "DELIVERED" }], deliveryCents: 600, leftCents: 4600, reason: "It was broken", endsReturn: { returnId: second.id, missingCents: 2600, restock: false } });
       await returns.withdraw(theirs, first.id);
       // Nothing was missing, so it stays a decision of the marketplace.
       assert.deepEqual((await seen()).map(({ answeredBy, status }) => [status, answeredBy]), [["REFUNDED", "ADMIN"]]);
@@ -2396,7 +2396,13 @@ const sellerOf = async ({ storeId }) =>
   (await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } })).sellerProfile.userId;
 /** The seller of this product gives money back. */
 const giveBack = async (product, orderId, choice) =>
-  refunds.giveBackAsSeller(await sellerOf(product), orderId, { items: [], deliveryCents: 0, reason: "We ran out", ...choice });
+  refunds.giveBackAsSeller(await sellerOf(product), orderId, { items: [], deliveryCents: 0, reason: "We ran out", ...(await asShown(orderId, choice)) });
+/** Adds what the page showed that the buyer still waits for in this return. */
+async function asShown(orderId, { endsReturn, ...choice }) {
+  const one = endsReturn && !("missingCents" in endsReturn) && (await new AdminOrdersService(prisma).getOne(orderId)).returns.find(({ id }) => id === endsReturn.returnId);
+
+  return { ...choice, endsReturn: one ? { ...endsReturn, missingCents: one.missing.totalCents } : endsReturn };
+}
 /** Someone bought one of these, it has arrived, and this is how they ask to return it. */
 async function arrive(product, reason = "CHANGED_MIND") {
   const buyer = await createBuyer([[product, 1]]);

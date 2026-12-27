@@ -34,6 +34,11 @@ export class EndedReturnDto {
   @IsCuid()
   returnId!: string;
 
+  /** What the page said the buyer still waits for in it. */
+  @IsInt()
+  @Min(0)
+  missingCents!: number;
+
   /** It is back at the stall, and good enough to sell again. */
   @IsBoolean()
   restock!: boolean;
