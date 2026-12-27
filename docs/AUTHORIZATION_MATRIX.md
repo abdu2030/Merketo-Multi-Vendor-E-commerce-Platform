@@ -112,6 +112,7 @@ Principles applied:
 | GET | `/categories` | No | Public | Public categories | Public category data |
 | GET | `/categories/tree` | No | Public | Public category tree | Public category data |
 | GET | `/admin/dashboard/stats` | Yes | ADMIN | Admin role gate | Platform aggregate data |
+| GET | `/admin/work` | Yes | ADMIN | Admin role gate | What waits for a decision, with the names of buyers and stalls |
 | GET | `/admin/orders` | Yes | ADMIN | Admin role gate | Admin order list with buyer contact/payment status |
 | GET | `/admin/orders/:id` | Yes | ADMIN | Admin role gate; 404 if missing | Admin order detail, includes provider ref |
 | PATCH | `/admin/orders/:id/status` | Yes | ADMIN | Admin role gate; actor from `user.id` | Admin order detail |

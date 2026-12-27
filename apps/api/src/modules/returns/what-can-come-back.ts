@@ -185,15 +185,15 @@ export const lastAddressOf = (storeId: string) =>
     select: { answer: true }
   }) as const satisfies Prisma.OrderReturnFindFirstArgs;
 
-/** Returns that the marketplace has to look at: the buyer asked it to, or the stall keeps them waiting. */
-export function needsMarketplace(now = new Date()) {
+/** Why the marketplace has to look at a return: the buyer asked it to, or the stall keeps them waiting. A return is never in two of these. */
+export function whyLookAtReturn(now = new Date()) {
   const ago = (days: number) => new Date(now.getTime() - days * DAY);
 
   return {
-    OR: [
-      { answeredBy: RefundDecider.SELLER, helpAskedAt: { not: null }, status: { in: [ReturnStatus.REFUSED, ReturnStatus.REFUNDED] } },
-      { status: ReturnStatus.ASKED, createdAt: { lt: ago(ANSWER_DAYS) } },
-      { status: ReturnStatus.SENT, sentAt: { lt: ago(DAYS_ON_THE_WAY_BACK) } }
-    ]
-  } satisfies Prisma.OrderReturnWhereInput;
+    ASKED_US: { answeredBy: RefundDecider.SELLER, helpAskedAt: { not: null }, status: { in: [ReturnStatus.REFUSED, ReturnStatus.REFUNDED] } },
+    NO_ANSWER: { status: ReturnStatus.ASKED, createdAt: { lt: ago(ANSWER_DAYS) } },
+    NO_MONEY: { status: ReturnStatus.SENT, sentAt: { lt: ago(DAYS_ON_THE_WAY_BACK) } }
+  } satisfies Record<string, Prisma.OrderReturnWhereInput>;
 }
+
+export const needsMarketplace = (now?: Date) => ({ OR: Object.values(whyLookAtReturn(now)) }) satisfies Prisma.OrderReturnWhereInput;
