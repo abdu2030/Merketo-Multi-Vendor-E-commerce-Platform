@@ -683,6 +683,7 @@ model Order {
   @@index([buyerId])
   @@index([contactEmail])
   @@index([status])
+  @@index([placedAt])
   @@map("orders")
 }
 
