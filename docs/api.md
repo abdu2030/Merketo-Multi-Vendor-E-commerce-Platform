@@ -337,7 +337,7 @@ Admin routes require an authenticated `ADMIN` user.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/admin/dashboard/stats` | Admin stats and analytics |
-| GET | `/admin/work` | Everything that waits for an administrator, whoever has waited longest first, 20 on a `page`. `show` keeps one group: `stalls`, `products`, `returns` or `reports`. |
+| GET | `/admin/work` | Everything that waits for an administrator, whoever has waited longest first, 20 on a `page`. `show` keeps one group: `stalls`, `products`, `returns`, `reports` or `money`. |
 | GET | `/admin/seller-applications/pending` | Pending seller applications |
 | PATCH | `/admin/seller-applications/:id/approve` | Approve seller |
 | PATCH | `/admin/seller-applications/:id/reject` | Reject seller |

@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import {
   OrderStatus,
   PaymentStatus,
+  PayoutStatus,
   ProductStatus,
   Role,
   SellerApplicationStatus,
@@ -32,7 +33,7 @@ export class AdminDashboardService {
       waitingReturns,
       reportedReviews,
       reportedChats,
-      unsentPayouts
+      payoutsByDay
     ] = await Promise.all([
       this.prisma.user.groupBy({
         by: ["role"],
@@ -66,7 +67,7 @@ export class AdminDashboardService {
       this.prisma.orderReturn.count({ where: needsMarketplace() }),
       this.prisma.review.count({ where: reported }),
       this.prisma.chat.count({ where: reportedChat }),
-      this.prisma.payout.count({ where: unsentPayout })
+      this.prisma.payout.groupBy({ by: ["status", "dueOn", "currency"], where: unsentPayout, _count: { _all: true } })
     ]);
     // A payment that went back completely isn't counted at all.
     const givenBack = await Promise.all(
@@ -133,7 +134,9 @@ export class AdminDashboardService {
       waitingReturns,
       reportedReviews,
       reportedChats,
-      unsentPayouts,
+      unsentPayouts: payoutsByDay.reduce((total, { _count }) => total + _count._all, 0),
+      // Someone sends all of a Friday at once, and looks at each one that came back.
+      payoutTasks: payoutsByDay.reduce((total, { _count, status }) => total + (status === PayoutStatus.FAILED ? _count._all : 1), 0),
       pendingApprovals: {
         sellerApplications: pendingSellerApplications,
         products: productCounts.PENDING_REVIEW,
