@@ -16,6 +16,7 @@ export function KeepFocus() {
     let pause: ReturnType<typeof setTimeout> | undefined;
 
     const remember = ({ target }: FocusEvent) => {
+      clearTimeout(pause);
       last = target as HTMLElement;
       around = partsAround(last).filter((part) => part.matches("li, article"));
       page = window.location.pathname;
