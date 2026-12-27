@@ -39,7 +39,8 @@ test.afterAll(async () => {
 
 const main = (page: Page) => page.getByRole("main");
 const parcels = (page: Page) => page.getByRole("region", { name: "Parcel from Tracked Pots" });
-const mailTo = async (address: string, kind: string) => (await emails.getJobs(undefined, 0, -1, true)).filter(({ data }) => data.to === address && data.kind === kind).map(({ data }) => data);
+// The queue lists what it sent last, or tries again last, at the end. We want them in the order in which they came in.
+const mailTo = async (address: string, kind: string) => (await emails.getJobs()).filter(({ data }) => data.to === address && data.kind === kind).sort((a, b) => a.timestamp - b.timestamp).map(({ data }) => data);
 
 async function expectToFit(page: Page) {
   await page.setViewportSize({ width: 390, height: 900 });
