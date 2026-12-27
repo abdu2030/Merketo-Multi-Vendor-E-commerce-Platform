@@ -16,6 +16,9 @@ import { SessionRetry } from "./session-retry";
 // Anyone signed in can open these two. The rest of /dashboard/seller is for approved stalls.
 const OPEN_SELLER_PAGES = ["/dashboard/seller/apply", "/dashboard/seller/status"];
 
+// What support staff can open. The rest of /dashboard/admin is for administrators.
+const SUPPORT_PAGES = /^\/dashboard\/admin\/(messages|orders)(\/|$)/;
+
 export function ProtectedDashboardLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -56,6 +59,26 @@ export function ProtectedDashboardLayout({ children }: { children: ReactNode }) 
     return children;
   }
 
+  if (user.role === "SUPPORT" && pathname.startsWith("/dashboard/admin")) {
+    return (
+      <AdminShell>
+        {SUPPORT_PAGES.test(pathname) ? (
+          children
+        ) : (
+          <Empty
+            action={
+              <Link className="btn" href="/dashboard/admin/orders">
+                See the orders
+              </Link>
+            }
+            isPage
+            title="This page is for administrators"
+          />
+        )}
+      </AdminShell>
+    );
+  }
+
   if (pathname.startsWith("/dashboard/admin")) {
     return user.role === "ADMIN" ? (
       <AdminShell>{children}</AdminShell>
@@ -70,6 +93,24 @@ export function ProtectedDashboardLayout({ children }: { children: ReactNode }) 
           isPage
           title="This page is for the marketplace team"
         />
+      </AccountShell>
+    );
+  }
+
+  if (user.role === "SUPPORT" && pathname.startsWith("/dashboard/seller")) {
+    return (
+      <AccountShell>
+        <Empty
+          action={
+            <Link className="btn" href="/dashboard/admin/orders">
+              See the orders
+            </Link>
+          }
+          isPage
+          title="This account can’t have a stall"
+        >
+          You help buyers, and see every stall’s orders. To sell here, use another account.
+        </Empty>
       </AccountShell>
     );
   }

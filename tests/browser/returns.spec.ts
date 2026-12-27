@@ -323,7 +323,7 @@ test("an administrator finds a return where the two don't agree, and decides", a
   const id = await askInDatabase("HELP", "NOT_AS_SHOWN");
   await signIn(page, adminId + "@example.invalid");
   await page.goto("/dashboard/admin/orders?returns=waiting&search=HELP-" + run);
-  await expect(page.getByRole("heading", { name: "No return needs you" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No return needs us" })).toBeVisible();
   await answer("HELP", { status: "REFUSED", answeredBy: "SELLER", answeredAt: new Date(), answer: "They were green on the page too.", helpAskedAt: daysAgo(400), helpNote: "The page says blue." });
 
   await page.reload();
@@ -355,7 +355,7 @@ test("an administrator finds a return where the two don't agree, and decides", a
   await answer("HELP", { status: "SENT", sentAt: daysAgo(12) });
   await page.goto("/dashboard/admin/orders?returns=waiting&search=HELP-" + run);
   await main(page).getByRole("link", { name: "HELP-" + run }).click();
-  await expect(card.getByText("The buyer still waits for the money. Find out whether Return Pots has it.")).toBeVisible();
+  await expect(card.getByText("The buyer still waits for the money. We have to find out whether Return Pots has it.")).toBeVisible();
   await card.getByRole("button", { name: "Give money back" }).click();
   await page.getByRole("dialog").getByLabel("Put it back in the shop").uncheck();
   await page.getByRole("dialog").getByRole("button", { name: "Give back $36.00" }).click();

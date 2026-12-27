@@ -163,9 +163,13 @@ export function ShopHeader({ active, categories: initialCategories, searchText }
             <MenuLink href={account.href}>{account.label}</MenuLink>
             <MenuLink href="/saved">Saved</MenuLink>
             {user ? <MenuLink href="/dashboard/orders">Orders</MenuLink> : <MenuLink href="/track">Track an order</MenuLink>}
-            <MenuLink href={user?.role === "SELLER" ? "/dashboard/seller" : "/dashboard/seller/apply"}>
-              {user?.role === "SELLER" ? "Your stall" : "Open a stall"}
-            </MenuLink>
+            {user?.role === "SUPPORT" ? (
+              <MenuLink href="/dashboard/admin/orders">Help buyers</MenuLink>
+            ) : (
+              <MenuLink href={user?.role === "SELLER" ? "/dashboard/seller" : "/dashboard/seller/apply"}>
+                {user?.role === "SELLER" ? "Your stall" : "Open a stall"}
+              </MenuLink>
+            )}
             {country ? (
               <li className="flex min-h-11 items-center gap-1.5">
                 Deliver to <DeliverTo className="h-11" country={country} />

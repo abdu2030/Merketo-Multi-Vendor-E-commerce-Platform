@@ -42,7 +42,7 @@ const decisions: Record<ChatDecision, { action: string; done: string; label: str
 
 /** What a buyer and a stall wrote to each other, after one of them reported it. */
 export function AdminChat({ id }: { id: string }) {
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const { refresh } = useAdmin();
   const { change, data: chat, error, isLoading, reload } = useOwnData(
     useCallback((token: string) => readReportedChat(token, id), [id]),
@@ -129,13 +129,15 @@ export function AdminChat({ id }: { id: string }) {
             {problem ? <Notice className="mb-4">{problem}</Notice> : null}
             <MessageList messages={chat.messages} names={{ BUYER: chat.buyerName, STALL: chat.stall.name }} />
           </div>
-          <div className="mt-8 flex flex-wrap gap-3 border-t border-line pt-6">
-            {(chat.closedFor === null ? (["KEEP", "CLOSE"] as const) : (["OPEN"] as const)).map((decision) => (
-              <button className="btn btn-outline btn-small" key={decision} onClick={() => setOpen(decision)} type="button">
-                {decisions[decision].label}
-              </button>
-            ))}
-          </div>
+          {user?.role === "ADMIN" ? (
+            <div className="mt-8 flex flex-wrap gap-3 border-t border-line pt-6">
+              {(chat.closedFor === null ? (["KEEP", "CLOSE"] as const) : (["OPEN"] as const)).map((decision) => (
+                <button className="btn btn-outline btn-small" key={decision} onClick={() => setOpen(decision)} type="button">
+                  {decisions[decision].label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       )}
       {open ? <DecisionDialog {...decisions[open]} onClose={() => setOpen(null)} onDecide={decide} /> : null}

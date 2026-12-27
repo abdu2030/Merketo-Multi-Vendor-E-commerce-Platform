@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { WorkShell } from "@/components/work/work-shell";
+import { WorkLink, WorkShell } from "@/components/work/work-shell";
 import { AdminDashboardStats, getAdminDashboardStats } from "@/lib/admin-dashboard";
 import { messageFrom } from "@/lib/format";
 
@@ -11,16 +11,23 @@ type AdminState = { error: string; isLoading: boolean; refresh: () => Promise<vo
 
 const AdminContext = createContext<AdminState | null>(null);
 
+/** Support staff look things up, and get no numbers about what waits for a decision. */
+const supportLinks: WorkLink[] = [
+  { href: "/dashboard/admin/orders", label: "Orders" },
+  { href: "/dashboard/admin/messages", label: "Messages" }
+];
+
 /** Loads the marketplace's numbers, for the menu and the front page. */
 export function AdminShell({ children }: { children: ReactNode }) {
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
+  const isAdmin = user?.role === "ADMIN";
   const pathname = usePathname();
   const [stats, setStats] = useState<AdminDashboardStats | null>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    if (!accessToken) {
+    if (!accessToken || !isAdmin) {
       return;
     }
 
@@ -34,7 +41,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     } finally {
       setIsLoading(false);
     }
-  }, [accessToken]);
+  }, [accessToken, isAdmin]);
 
   useEffect(() => {
     // The menu stays while the pages change, and each page shows what is new. The counts beside it can't stay behind.
@@ -45,8 +52,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
     <AdminContext.Provider value={{ error, isLoading, refresh, stats }}>
       <WorkShell
         awning="INK"
-        label="Marketplace"
-        links={[
+        label={isAdmin ? "Marketplace" : "Support"}
+        links={isAdmin ? [
           { href: "/dashboard/admin", label: "Today" },
           { count: stats ? stats.stuckRefunds + stats.waitingReturns : undefined, href: "/dashboard/admin/orders", label: "Orders" },
           { count: stats?.unsentPayouts, href: "/dashboard/admin/payouts", label: "Payouts" },
@@ -60,8 +67,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
           { href: "/dashboard/admin/discounts", label: "Discount codes" },
           { href: "/dashboard/admin/tax", label: "Tax" },
           { href: "/dashboard/admin/home", label: "Home page" }
-        ]}
-        title="Marketplace"
+        ] : supportLinks}
+        title={isAdmin ? "Marketplace" : "Support"}
         viewLink={{ href: "/", label: "View the shop" }}
       >
         {children}
