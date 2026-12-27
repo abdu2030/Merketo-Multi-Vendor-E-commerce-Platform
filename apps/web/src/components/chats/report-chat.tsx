@@ -28,7 +28,7 @@ export function ReportChat({ access, id, name }: { access: ChatAccess; id: strin
           reasons={chatReportReasons}
           title="What is wrong with this conversation?"
         >
-          We only read what you and {name} wrote after one of you reports it. When it breaks our rules, we close the conversation.
+          We only read what you and {name} wrote after one of you reports it, or when we have to decide about a return or a missing parcel. When it breaks our rules, we close the conversation.
         </ReportDialog>
       ) : null}
     </>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAdmin } from "@/components/admin/admin-shell";
 import { DecisionDialog } from "@/components/admin/decision-dialog";
+import { DisputeMessages } from "@/components/admin/dispute-messages";
 import { useAuth } from "@/components/auth/auth-provider";
 import { GiveBackDialog } from "@/components/orders/give-back-dialog";
 import { OrderView } from "@/components/orders/order-view";
@@ -191,7 +192,9 @@ export function AdminOrder({ orderId }: { orderId: string }) {
                     sendBackTo={one.sendBackTo}
                     stall={store.name}
                     things={thingsFrom(store.id)}
-                  />
+                  >
+                    {one.needsUs ? <DisputeMessages names={{ BUYER: order.buyer.fullName, STALL: store.name }} returnId={one.id} /> : null}
+                  </StaffReturn>
                 );
               })}
             </div>

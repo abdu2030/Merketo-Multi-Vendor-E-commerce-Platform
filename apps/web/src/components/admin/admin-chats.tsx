@@ -22,7 +22,7 @@ export function AdminChats() {
   return (
     <>
       <PageHead title="Messages">
-        <p>You can only read a conversation that the buyer or the stall reported. We keep a record of who opens one.</p>
+        <p>You can only read a conversation that the buyer or the stall reported. What belongs to a return that waits for us is on its order. We keep a record of who reads what.</p>
       </PageHead>
       <div className="mt-6 flex flex-wrap gap-2">
         {[false, true].map((closed) => (
