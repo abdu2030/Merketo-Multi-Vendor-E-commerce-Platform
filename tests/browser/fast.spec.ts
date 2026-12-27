@@ -32,7 +32,7 @@ async function keepPhotos(page: Page) {
   return asked;
 }
 
-test("when a page breaks, it says so, and trying again works", async ({ page }) => {
+test("when a page breaks, it says so in the shop's own frame, and trying again works", async ({ page }) => {
   await keepPhotos(page);
   const slug = `fast-jug-5-${run}`;
   // No currency is called this, so the page can't write the price.
@@ -40,6 +40,18 @@ test("when a page breaks, it says so, and trying again works", async ({ page }) 
   try {
     await page.goto("/products/" + slug);
     await expect(page.getByRole("heading", { level: 1, name: "We couldn’t load this page" })).toBeVisible();
+    await expect(page.getByRole("banner").getByRole("link", { name: "Cart", exact: true })).toBeVisible();
+
+    // The message matters more than the header, so it is there without it too.
+    await page.route("**/_next/static/chunks/*.js", async (route) => {
+      const answer = await route.fetch();
+      return (await answer.text()).includes("Prices in US dollars") ? route.abort() : route.fulfill({ response: answer });
+    });
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "We couldn’t load this page" })).toBeVisible();
+    await expect(page.getByRole("banner")).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
+    await keepPhotos(page);
   } finally {
     await db.product.update({ where: { slug }, data: { currency: "USD" } });
   }
