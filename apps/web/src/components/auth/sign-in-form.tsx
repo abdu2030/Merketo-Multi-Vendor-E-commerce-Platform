@@ -2,7 +2,7 @@
 
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SignInFrame } from "@/components/auth/sign-in-frame";
 import { Field } from "@/components/ui/field";
@@ -21,6 +21,7 @@ const codeFrom: Record<string, "app" | "email"> = {
 export function SignInForm({ backTo }: { backTo?: Place }) {
   const router = useRouter();
   const { hasSessionEnded, isLoading, signIn } = useAuth();
+  const form = useRef<HTMLFormElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
@@ -38,6 +39,7 @@ export function SignInForm({ backTo }: { backTo?: Place }) {
 
     if (!email.trim() || !password) {
       setError("Enter your email and password.");
+      form.current?.querySelector<HTMLElement>(email.trim() ? "[name=password]" : "[name=email]")?.focus();
       return;
     }
 
@@ -71,7 +73,7 @@ export function SignInForm({ backTo }: { backTo?: Place }) {
         </Link>
       </p>
       {hasSessionEnded ? <Notice className="mt-6">You’ve been signed out. Sign in again to carry on.</Notice> : null}
-      <form className="mt-8 grid gap-5" onSubmit={handleSubmit}>
+      <form className="mt-8 grid gap-5" onSubmit={handleSubmit} ref={form}>
         <Field label="Email">
           <input
             autoComplete="email"

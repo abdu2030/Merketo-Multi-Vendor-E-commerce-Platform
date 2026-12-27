@@ -140,7 +140,7 @@ export function StockList() {
           ) : (
             <p className="mt-6 border-y border-line py-10 text-muted">{words ? "No product has that in its name." : filter === "none" ? "Nothing is sold out." : "Nothing is running low."}</p>
           )}
-          <div className="sticky bottom-0 z-10 -mx-4 grid gap-3 border-line bg-paper px-4 py-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+          <div className="bottom-bar sticky bottom-0 z-10 -mx-4 grid gap-3 border-line bg-paper px-4 py-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
             {error || loadError ? <Notice>{error || loadError}</Notice> : null}
             {success ? <Notice tone="good">{success}</Notice> : null}
             <div className="flex items-center gap-6">

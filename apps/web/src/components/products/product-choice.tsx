@@ -73,14 +73,32 @@ export function useProductChoice() {
 export function ProductPhotos({ photos, title }: { photos: PublicProductImage[]; title: string }) {
   const { photoId } = useProductChoice();
   const strip = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
   const ordered = [...photos].sort((a, b) => Number(b.id === photoId) - Number(a.id === photoId));
 
   useEffect(() => {
     strip.current?.scrollTo({ left: 0 });
   }, [photoId]);
 
+  useEffect(() => {
+    // On a wide screen the photos are below each other, and there is nothing to scroll.
+    const watcher = new ResizeObserver(([{ target }]) => setScrolls(target.scrollWidth > target.clientWidth));
+
+    if (strip.current) {
+      watcher.observe(strip.current);
+    }
+
+    return () => watcher.disconnect();
+  }, []);
+
   return (
-    <div className="-mx-4 flex snap-x snap-mandatory gap-1 overflow-x-auto sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-3.5 sm:overflow-visible" ref={strip}>
+    <div
+      aria-label={scrolls ? "Photos" : undefined}
+      className="-mx-4 flex snap-x snap-mandatory gap-1 overflow-x-auto sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-3.5 sm:overflow-visible"
+      ref={strip}
+      role={scrolls ? "group" : undefined}
+      tabIndex={scrolls ? 0 : undefined}
+    >
       {ordered.length ? (
         ordered.map((photo, index) => (
           <Photo

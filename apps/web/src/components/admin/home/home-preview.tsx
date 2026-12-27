@@ -76,7 +76,7 @@ export function HomePreview({ slug }: { slug?: string }) {
           </div>
         )}
       </ShopFrame>
-      <aside aria-label="Preview" className="sticky bottom-0 z-10 border-t border-line bg-paper shadow-menu">
+      <aside aria-label="Preview" className="bottom-bar sticky bottom-0 z-10 border-t border-line bg-paper shadow-menu">
         <div className="page py-3.5">
           {error ? (
             <Notice className="mb-3.5">

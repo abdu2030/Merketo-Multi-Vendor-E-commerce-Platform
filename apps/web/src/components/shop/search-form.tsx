@@ -49,6 +49,11 @@ export function SearchForm({ className = "", searchText = "" }: { className?: st
     };
   }, [isOpen, text]);
 
+  useEffect(() => {
+    // A long list scrolls inside its own box.
+    document.getElementById(`${listId}-${highlighted}`)?.scrollIntoView({ block: "nearest" });
+  }, [highlighted, listId]);
+
   function handleKeyDown(event: KeyboardEvent) {
     if (event.key === "Escape" && showsList) {
       // The first press only closes the list. The browser empties the box on the next one.

@@ -7,6 +7,11 @@
     scroll-padding-top: 1rem;
   }
 
+  /* Whatever the keyboard goes to stops above a bar that stays at the bottom of the screen, not behind it. */
+  html:has(.bottom-bar) {
+    scroll-padding-bottom: 9rem;
+  }
+
   body {
     @apply bg-paper font-sans text-base text-ink antialiased;
     font-variant-numeric: tabular-nums;
@@ -54,11 +59,11 @@
   }
 
   .btn {
-    @apply inline-flex h-[52px] items-center justify-center gap-2 whitespace-nowrap rounded bg-green px-6 font-semibold text-paper transition-colors hover:bg-ink disabled:cursor-not-allowed disabled:bg-line disabled:text-muted;
+    @apply inline-flex h-[52px] items-center justify-center gap-2 whitespace-nowrap rounded bg-green px-6 font-semibold text-paper transition-colors hover:bg-ink disabled:cursor-not-allowed disabled:bg-line disabled:text-muted aria-disabled:cursor-not-allowed aria-disabled:bg-line aria-disabled:text-muted;
   }
 
   .btn-outline {
-    @apply border-[1.5px] border-ink bg-paper text-ink hover:bg-linen disabled:border-edge disabled:bg-paper;
+    @apply border-[1.5px] border-ink bg-paper text-ink hover:bg-linen disabled:border-edge disabled:bg-paper aria-disabled:border-edge aria-disabled:bg-paper;
   }
 
   .btn-marigold {
@@ -171,6 +176,28 @@
   .awning-large {
     --stripe: 26px;
     --drop: 40px;
+  }
+}
+
+/* With very large letters, or a phone on its side, a bar that stays would hide most of the page. */
+@media (max-height: 30rem) {
+  .bottom-bar {
+    position: static;
+  }
+
+  html:has(.bottom-bar) {
+    scroll-padding-bottom: 0;
+  }
+}
+
+/* Windows can replace every colour, and then only a border would tell which choice is chosen. */
+@media (forced-colors: active) {
+  .chip[aria-current="page"],
+  .chip[aria-pressed="true"],
+  .chip-choice:has(:checked) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
   }
 }
 
