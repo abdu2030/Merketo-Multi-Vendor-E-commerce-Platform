@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { DecisionDialog } from "@/components/admin/decision-dialog";
+import { ArrivedDialog } from "@/components/orders/arrived-dialog";
 import { ReturnCard } from "@/components/orders/return-card";
 import { SendBackDialog } from "@/components/orders/send-back-dialog";
 import { formatDays, formatMoney } from "@/lib/format";
 import { BuyerOrderDetail, changeOrder, OrderAccess } from "@/lib/orders";
-import type { OrderReturn } from "@/lib/returns";
+import { isMissing, isWithUs, nameReturns, OrderReturn } from "@/lib/returns";
 
-type Step = "help" | "sent" | "withdraw";
+type Step = "arrived" | "help" | "sent" | "withdraw";
 
 /** What the buyer gives back, and what they can do about it now. */
 export function BuyerReturns({ access, onChange, order }: { access: OrderAccess; onChange: (request: Promise<BuyerOrderDetail>, text: string) => Promise<void>; order: BuyerOrderDetail }) {
@@ -31,7 +32,7 @@ export function BuyerReturns({ access, onChange, order }: { access: OrderAccess;
   return (
     <section aria-labelledby="returns" className="mt-7">
       <h2 className="text-2xl" id="returns">
-        Returns
+        {nameReturns(order.returns)}
       </h2>
       <div className="mt-3 grid gap-5">
         {order.returns.map((one) => {
@@ -73,6 +74,14 @@ export function BuyerReturns({ access, onChange, order }: { access: OrderAccess;
           title="Keep it after all?"
         />
       ) : null}
+      {open?.step === "arrived" ? (
+        <ArrivedDialog
+          onArrived={(items) => take("arrived", { items }, "Good. If something is wrong with it, you can return it.")}
+          onClose={() => setOpen(null)}
+          stall={nameOf(open.one)}
+          things={open.one.items.filter(({ itemId }) => open.one.mayStillCome.includes(itemId)).map(({ itemId, quantity }) => ({ ...order.items.find(({ id }) => id === itemId)!, quantity }))}
+        />
+      ) : null}
       {open?.step === "help" ? (
         <DecisionDialog
           action="Ask Velabro"
@@ -80,7 +89,7 @@ export function BuyerReturns({ access, onChange, order }: { access: OrderAccess;
           onClose={() => setOpen(null)}
           onDecide={(note) => take("help", { note }, "We’re going to look at it. You get an email when we’ve decided.")}
           reasonLabel="What should we know?"
-          text={`We read what you and ${nameOf(open.one)} wrote, and then we decide. ${nameOf(open.one)} doesn’t see what you write here. You can ask us once.`}
+          text={`We read what you and ${nameOf(open.one)} wrote to each other about this order, and then we decide. ${nameOf(open.one)} doesn’t see what you write here. You can ask us once.`}
           title="Ask Velabro to look at it"
         />
       ) : null}
@@ -88,10 +97,12 @@ export function BuyerReturns({ access, onChange, order }: { access: OrderAccess;
   );
 }
 
-function titleOf({ answeredBy, refundCents, status }: OrderReturn, stall: string, money: (cents: number) => string) {
+function titleOf(one: OrderReturn, stall: string, money: (cents: number) => string) {
+  const { answeredBy, refundCents, status } = one;
+
   switch (status) {
     case "ASKED":
-      return `We asked ${stall} about your return`;
+      return isMissing(one) ? `We asked ${stall} where it is` : `We asked ${stall} about your return`;
     case "ACCEPTED":
       return `Send it back to ${stall}`;
     case "SENT":
@@ -99,27 +110,32 @@ function titleOf({ answeredBy, refundCents, status }: OrderReturn, stall: string
     case "REFUNDED":
       return refundCents ? `You got ${money(refundCents)} back` : "You got your money back";
     default:
+      if (isMissing(one)) return `${answeredBy === "ADMIN" ? "Velabro" : stall} doesn’t give you money back for this`;
+
       return answeredBy === "ADMIN" ? "You can’t return this" : `${stall} doesn’t take it back`;
   }
 }
 
-function stepsFor({ canAskForHelp, status }: OrderReturn): { isMain?: boolean; label: string; step: Step }[] {
+function stepsFor(one: OrderReturn): { isMain?: boolean; label: string; step: Step }[] {
+  const { canAskForHelp, mayStillCome, status } = one;
   const keep = { label: "Keep it after all", step: "withdraw" } as const;
+  const help = canAskForHelp ? [{ label: "Ask Velabro to look at it", step: "help" } as const] : [];
 
+  if (isMissing(one)) return [...help, ...(mayStillCome.length ? [{ label: "It’s here now", step: "arrived" } as const] : [])];
   if (status === "ASKED") return [keep];
   if (status === "ACCEPTED") return [{ isMain: true, label: "I’ve sent it", step: "sent" }, keep];
   if (status === "SENT") return [{ label: "Change the tracking number", step: "sent" }];
 
-  return canAskForHelp ? [{ label: "Ask Velabro to look at it", step: "help" }] : [];
+  return help;
 }
 
 function Explanation({ money, one, stall }: { money: (cents: number) => string; one: OrderReturn; stall: string }) {
-  const { amountCents, answer, answerBy, answeredBy, courier, helpAskedAt, sendBy, stallPays, status, trackingNumber, trackingPage } = one;
+  const { amountCents, answer, answerBy, answeredBy, courier, sendBy, stallPays, status, trackingNumber, trackingPage } = one;
   const isDecided = answeredBy === "ADMIN";
 
   return (
     <div className="mt-3 grid max-w-2xl gap-2">
-      {status === "ASKED" && answerBy ? <p>They have until {formatDays(answerBy, answerBy)} to answer. After that, we look at it ourselves.</p> : null}
+      {status === "ASKED" && answerBy ? <p>They have until {formatDays(answerBy, answerBy)} to answer. After that, we look at it ourselves, and read what you wrote to each other about this order.</p> : null}
       {status === "ACCEPTED" ? (
         <>
           <p>
@@ -153,9 +169,10 @@ function Explanation({ money, one, stall }: { money: (cents: number) => string; 
           {isDecided ? "Velabro" : stall}: {answer}
         </p>
       ) : null}
-      {helpAskedAt && !isDecided && (status === "REFUSED" || status === "REFUNDED") ? (
+      {isWithUs(one) ? (
         <p className="font-semibold">We’re looking at it for you. You get an email when we’ve decided.</p>
       ) : null}
+      {one.mayStillCome.length && status !== "ASKED" ? <p>If it comes after all, tell us here. Then you can still return it when something is wrong with it.</p> : null}
     </div>
   );
 }
