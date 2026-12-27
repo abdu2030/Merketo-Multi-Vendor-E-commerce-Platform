@@ -291,6 +291,70 @@ test("a refund already made by hand in Stripe is recorded, not repeated", async 
   assert.equal((await paymentOf(session)).status, "REFUNDED");
 });
 
+test("when a bank refuses the refund of a payment without an order, the buyer isn't told that they have it", async () => {
+  const [session, buyer] = await payForNothing();
+  const seen = async () => [(await paymentOf(session)).status, (await checkout.getCheckoutStatus({ userId: buyer.id }, session.sessionId)).status, await isStuck(session)];
+  assert.deepEqual(await seen(), ["REFUNDED", "refunded", false]);
+
+  await refuseLast(stripe);
+  // The buyer doesn't have it after all, however often Stripe says so.
+  await notifyAbout("refund.updated", stripe.sent.at(-1));
+  assert.deepEqual(await seen(), ["PAID", "refunding", true]);
+  // Trying again by ourselves could pay twice, now that a person has it in hand.
+  await checkout.settleOverdueCheckouts();
+  assert.equal(stripe.sent.length, 1);
+});
+
+test("a refund without an order that the bank refuses at once is a person's work, and not tried again", async () => {
+  stripe.refundStatus = "failed";
+  const [session] = await payForNothing();
+  stripe.refundStatus = "succeeded";
+  await checkout.settleOverdueCheckouts();
+  await notifyAbout("refund.failed", stripe.sent[0]);
+
+  const { refundRef, status } = await paymentOf(session);
+  assert.deepEqual([status, refundRef, stripe.sent.length, emails.length, await isStuck(session)], ["PAID", stripe.sent[0].id, 1, 0, true]);
+});
+
+test("news from the bank counts when it comes before our own note, and doesn't undo a later refund", async () => {
+  // The bank says no while Stripe's answer is still on its way to us.
+  const create = stripe.refunds.create;
+  stripe.refunds.create = async (...asked) => {
+    const refund = { ...(await create(...asked)) };
+    await refuseLast(stripe);
+    return refund;
+  };
+  const [early] = await payForNothing();
+  assert.deepEqual([(await paymentOf(early)).status, await isStuck(early)], ["PAID", true]);
+  assert.equal(emails.length, 0);
+
+  // We never heard that Stripe took the first try. The bank refuses it while the second one gets through.
+  stripe.refunds.create = create;
+  stripe.answerLost = true;
+  const [late] = await payForNothing();
+  const refused = stripe.sent.at(-1);
+  stripe.answerLost = false;
+  stripe.refunds.create = async (...asked) => {
+    await refuseLast(stripe);
+    return create(...asked);
+  };
+  await checkout.settleOverdueCheckouts();
+  assert.deepEqual([(await paymentOf(late)).status, (await paymentOf(late)).refundRef, await isStuck(late)], ["REFUNDED", stripe.sent.at(-1).id, false]);
+  await notifyAbout("refund.updated", refused);
+  assert.equal((await paymentOf(late)).status, "REFUNDED");
+
+  // Here Stripe still says that the money went back, just before the bank refuses it.
+  stripe.answerLost = true;
+  stripe.refunds.create = create;
+  const [last] = await payForNothing();
+  stripe.refunds.create = (...asked) => create(...asked).catch(async (error) => {
+    await refuseLast(stripe);
+    throw error;
+  });
+  await checkout.settleOverdueCheckouts();
+  assert.deepEqual([(await paymentOf(last)).status, (await paymentOf(last)).refundRef, await isStuck(last)], ["PAID", stripe.sent.at(-1).id, true]);
+});
+
 test("a payment message interrupted by a restart is processed when Stripe sends it again", async () => {
   const product = await createProduct({ stock: 5 });
   const buyer = await createBuyer([[product, 1]]);
@@ -2257,6 +2321,19 @@ function payAndNotify(session) {
   stripe.pay(session.sessionId);
   return notify("checkout.session.completed", session.sessionId);
 }
+
+/** Someone pays for a thing whose stall was closed in the meantime, so the money goes back. */
+async function payForNothing() {
+  const product = await createProduct({ priceCents: 3300, stock: 2 });
+  const buyer = await createBuyer([[product, 1]]);
+  const session = await startCheckout(buyer);
+  await db.store.update({ where: { id: product.storeId }, data: { status: "SUSPENDED" } });
+  await payAndNotify(session).catch(() => {});
+  return [session, buyer];
+}
+
+/** The bank refused it, so a person has to pay the buyer. */
+const isStuck = async (session) => (await db.payment.count({ where: { providerRef: session.sessionId, status: "PAID", refundRef: { not: null } } })) === 1;
 
 const sellerOf = async ({ storeId }) =>
   (await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } })).sellerProfile.userId;

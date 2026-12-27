@@ -4,6 +4,7 @@ import { Prisma, RefundStatus } from "@prisma/client";
 import Stripe from "stripe";
 import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { markRefused } from "./without-order";
 
 // Someone is waiting for the page to answer. Whatever takes longer is sent by the next round.
 const LONGEST_ANSWER_MS = 8_000;
@@ -133,13 +134,16 @@ export const isDue = () => ({ OR: [{ attemptedAt: null }, { attemptedAt: { lt: n
 
 /** Stripe can say days later that a bank refused the money. It is back with us then, and a person has to decide what to do. */
 export async function recordRefusedRefund(prisma: PrismaService, refund: Stripe.Refund) {
-  const refundId = refund.metadata?.refundId;
+  // The second is for a payment that never became an order.
+  const { paymentId, refundId } = refund.metadata ?? {};
 
-  if (!refundId || !isRefused(refund)) {
+  if (!isRefused(refund)) {
     return { action: "ignored" as const };
   }
 
-  return { action: (await failRefund(prisma, refundId, refund.id)) ? ("refund_failed" as const) : ("ignored" as const) };
+  const isNews = refundId ? await failRefund(prisma, refundId, refund.id) : paymentId ? await markRefused(prisma, paymentId, refund.id) : false;
+
+  return { action: isNews ? ("refund_failed" as const) : ("ignored" as const) };
 }
 
 // A late message about an earlier try must not undo the one after it.
