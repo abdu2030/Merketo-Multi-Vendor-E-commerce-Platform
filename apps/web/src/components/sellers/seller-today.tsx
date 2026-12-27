@@ -3,7 +3,6 @@
 import { ReactNode, useCallback, useState } from "react";
 import { useOwnData } from "@/components/auth/use-own-data";
 import { DueDay } from "@/components/sellers/due-day";
-import { SalesByDay } from "@/components/sellers/sales-by-day";
 import { useSeller } from "@/components/sellers/seller-shell";
 import { PauseButton, PauseNotice } from "@/components/sellers/stall-pause";
 import { StallSetup } from "@/components/sellers/stall-setup";
@@ -11,6 +10,7 @@ import Link from "@/components/ui/link";
 import { Photo } from "@/components/ui/photo";
 import { Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
 import { useOnReturn } from "@/components/ui/use-on-return";
+import { SalesChart } from "@/components/work/sales-chart";
 import { formatCount, formatDate, formatDays, formatMoney, plural } from "@/lib/format";
 import { getSellerToday, LowProduct, OrderToSend } from "@/lib/seller-dashboard";
 
@@ -153,7 +153,13 @@ export function SellerToday() {
       </div>
 
       <div className="grid gap-12 xl:grid-cols-[minmax(0,1fr)_300px] xl:gap-[52px]">
-        <SalesByDay currency={sales.currency} sales={sales.days} />
+        <SalesChart
+          currency={sales.currency}
+          empty={`No sales in the last ${sales.days.length} days.`}
+          note="After your discounts and refunds, without delivery and tax"
+          parts={sales.days.map(({ cents, day }) => ({ cents, from: day, to: day }))}
+          title="Sales by day"
+        />
         <section>
           <h2 className="text-[1.375rem]">Running low</h2>
           {runningLow.count ? (
