@@ -24,6 +24,8 @@ export type Report = Period & {
   searches: { count: number; words: { text: string; count: number; lastDay: string }[] };
 };
 
+export type ReportFile = "days" | "orders" | "searches" | "stalls";
+
 const usualPeriods = {
   "30-days": () => ({ from: dayFromNow(-29), to: dayFromNow() }),
   "this-month": () => ({ from: firstOf(dayFromNow(), 7), to: dayFromNow() }),
@@ -45,6 +47,11 @@ export const daysOf = (name: UsualPeriod): Period => usualPeriods[name]();
 
 export function getReport(accessToken: string, period: Period) {
   return apiRequest<Report>(`/admin/reports?${toQuery(period)}`, { token: accessToken });
+}
+
+/** The text of a file with everything, for a spreadsheet. */
+export async function getReportFile(accessToken: string, file: ReportFile, period: Period) {
+  return (await apiRequest<{ text: string }>(`/admin/reports/files/${file}?${toQuery(period)}`, { token: accessToken })).text;
 }
 
 /** Days begin and end where the administrator is. */

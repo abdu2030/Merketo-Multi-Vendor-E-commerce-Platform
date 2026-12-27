@@ -1,5 +1,6 @@
 import { test, expect, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { TOTP } from "otpauth";
@@ -69,7 +70,7 @@ async function expectToFit(page: Page) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
-test("an administrator sees how some days went", async ({ page }) => {
+test("an administrator sees how some days went, and saves them as files", async ({ page }) => {
   await signIn(page);
   await page.route(api + "/admin/reports?**", (route) => route.abort());
   await page.goto("/dashboard/admin");
@@ -113,6 +114,24 @@ test("an administrator sees how some days went", async ({ page }) => {
   await expect(stalls.getByRole("link")).toHaveText([pots]);
   await expect(main(page).getByRole("region", { name: "Searches without results" }).getByRole("listitem")).toHaveText(["ሻማLast on 11 June5 times", "door bellLast on 10 JuneOnce"]);
   await expectToFit(page);
+
+  const save = async (label: string) => {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download " + label }).click()]);
+    await expect(main(page).getByRole("status").last()).toContainText(download.suggestedFilename());
+
+    return { name: download.suggestedFilename(), rows: (await readFile(await download.path(), "utf8")).split("\r\n") };
+  };
+  const orders = await save("Orders");
+  expect([orders.name, orders.rows.length]).toEqual(["orders-2031-06-10-to-2031-06-11.csv", 5]);
+  expect(orders.rows[0]).toMatch(/^\uFEFFOrder,Day,Status,/);
+  expect(orders.rows[2]).toMatch(/^REP-0-[^,]+,2031-06-11,Paid,ET,/);
+  expect((await save("Stalls")).rows[2]).toContain(`'${rugs},/stalls/`);
+  expect((await save("Sales by day")).rows.slice(1, 3)).toEqual(["2031-06-10,1,1250.00", "2031-06-11,2,100.00"]);
+  expect((await save("Searches without results")).rows[1]).toBe("ሻማ,5,2031-06-11");
+
+  await page.route(api + "/admin/reports/files/**", (route) => route.abort());
+  await page.getByRole("button", { name: "Download Orders" }).click();
+  await expect(main(page).getByRole("alert")).toBeVisible();
 
   await first.fill("2031-07-01");
   await last.fill("2031-07-01");
