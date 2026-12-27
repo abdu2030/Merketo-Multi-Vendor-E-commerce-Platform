@@ -8,7 +8,7 @@ import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { PhotoDto } from "../../common/validation/photo.dto";
 import { OrdersService } from "../orders/orders.service";
-import { AnswerReturnDto, AskForHelpDto, AskForReturnDto, SendBackDto } from "./dto/return.dto";
+import { AnswerReturnDto, ArrivedDto, AskForHelpDto, AskForReturnDto, SendBackDto } from "./dto/return.dto";
 import { ReturnsService } from "./returns.service";
 
 @Controller("orders/:orderId/returns")
@@ -48,6 +48,19 @@ export class BuyerReturnsController {
   @HttpCode(200)
   async withdraw(@CurrentUser() { id: buyerId }: AuthenticatedUser, @Param("orderId", ParseCuidPipe) id: string, @Param("returnId", ParseCuidPipe) returnId: string) {
     await this.returns.withdraw({ id, buyerId }, returnId);
+
+    return this.orders.getBuyerOrder(buyerId, id);
+  }
+
+  @Post(":returnId/arrived")
+  @HttpCode(200)
+  async arrived(
+    @CurrentUser() { id: buyerId }: AuthenticatedUser,
+    @Param("orderId", ParseCuidPipe) id: string,
+    @Param("returnId", ParseCuidPipe) returnId: string,
+    @Body() { items }: ArrivedDto
+  ) {
+    await this.returns.arrived({ id, buyerId }, returnId, items);
 
     return this.orders.getBuyerOrder(buyerId, id);
   }
@@ -98,6 +111,14 @@ export class VisitorReturnsController {
   @HttpCode(200)
   async withdraw(@Param("linkKey") linkKey: string, @Param("returnId", ParseCuidPipe) returnId: string) {
     await this.returns.withdraw({ linkKey }, returnId);
+
+    return this.orders.getVisitorOrder(linkKey);
+  }
+
+  @Post(":returnId/arrived")
+  @HttpCode(200)
+  async arrived(@Param("linkKey") linkKey: string, @Param("returnId", ParseCuidPipe) returnId: string, @Body() { items }: ArrivedDto) {
+    await this.returns.arrived({ linkKey }, returnId, items);
 
     return this.orders.getVisitorOrder(linkKey);
   }

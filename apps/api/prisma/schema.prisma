@@ -82,6 +82,8 @@ enum ReturnReason {
   WRONG_THING
   DOES_NOT_FIT
   CHANGED_MIND
+  /// There is nothing to send back.
+  NOT_ARRIVED
 }
 
 enum ReturnStatus {
@@ -705,6 +707,8 @@ model OrderItem {
   packingAt               DateTime?
   sentAt                  DateTime?
   deliveredAt             DateTime?
+  /// The buyer said that it never came, and then that they have it.
+  buyerGotItAt            DateTime?
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
   order                   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)

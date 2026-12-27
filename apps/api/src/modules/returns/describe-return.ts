@@ -2,7 +2,7 @@ import { ReturnReason, ReturnStatus } from "@prisma/client";
 import { toDay } from "../delivery/delivery";
 import { trackingPage } from "../orders/couriers";
 import { leftWithStall, RefundableOrder } from "../refunds/what-is-left";
-import { ANSWER_DAYS, canAskForHelp, isStallsFault, refundedCents, ReturnRecord, sendUntil, whatIsMissing } from "./what-can-come-back";
+import { ANSWER_DAYS, canAskForHelp, isStallsFault, mayStillCome, refundedCents, ReturnRecord, sendUntil, whatIsMissing } from "./what-can-come-back";
 
 /** For emails to the stall. The web app has its own words. */
 export const whyWords: Record<ReturnReason, string> = {
@@ -10,7 +10,8 @@ export const whyWords: Record<ReturnReason, string> = {
   NOT_AS_SHOWN: "it’s not what the page showed",
   WRONG_THING: "they got the wrong thing",
   DOES_NOT_FIT: "it doesn’t fit",
-  CHANGED_MIND: "they changed their mind"
+  CHANGED_MIND: "they changed their mind",
+  NOT_ARRIVED: "it hasn’t arrived"
 };
 
 /** A return, for everyone who may see its order. */
@@ -38,6 +39,8 @@ export function describeReturn(one: ReturnRecord, order: RefundableOrder, buyers
     stallPays: isStallsFault(reason),
     answerBy: status === ReturnStatus.ASKED ? toDay(new Date(createdAt.getTime() + ANSWER_DAYS * 86_400_000)) : null,
     sendBy: status === ReturnStatus.ACCEPTED && answeredAt ? toDay(sendUntil(answeredAt)) : null,
-    canAskForHelp: canAskForHelp(one, left)
+    canAskForHelp: canAskForHelp(one, left),
+    /** What the buyer can say has come after all. */
+    mayStillCome: mayStillCome(one, left)
   };
 }

@@ -7,10 +7,10 @@ type Order = Parameters<typeof returnableAt>[0];
 const day = (value: string) => new Date(value + "T12:00:00Z");
 const now = day("2026-12-24");
 const thing = (id: string, changed: Partial<Order["items"][number]> = {}): Order["items"][number] => ({
-  id, storeId: "clay", quantity: 1, totalCents: 5000, paidCents: 4500, sellerFulfillmentStatus: OrderStatus.DELIVERED, sentAt: day("2026-12-08"), deliveredAt: day("2026-12-10"), ...changed
+  id, storeId: "clay", quantity: 1, totalCents: 5000, paidCents: 4500, sellerFulfillmentStatus: OrderStatus.DELIVERED, sentAt: day("2026-12-08"), deliveredAt: day("2026-12-10"), buyerGotItAt: null, ...changed
 });
 const orderOf = (items: Order["items"], more: Partial<Order> = {}): Order => ({
-  placedAt: day("2026-12-01"), items, refunds: [], returns: [], deliveries: [{ storeId: "clay", priceCents: 600, paidCents: 690, arrivesTo: day("2026-12-12") }], ...more
+  placedAt: day("2026-12-01"), items, refunds: [], returns: [], deliveries: [{ storeId: "clay", priceCents: 600, paidCents: 690, sendBy: day("2026-12-08"), arrivesFrom: day("2026-12-10"), arrivesTo: day("2026-12-12") }], ...more
 });
 const asked = (orderItemId: string, quantity: number, status: ReturnStatus = "ASKED", deliveryCents = 0, amountCents = 1) => ({ storeId: "clay", status, deliveryCents, items: [{ orderItemId, quantity, amountCents }] });
 const itemsLeft = (order: Order) => returnableAt(order, "clay", now)?.items.map(({ itemId }) => itemId);
@@ -66,6 +66,29 @@ describe("what a buyer can return", () => {
     expect(price(orderOf([thing("pot"), thing("vase")], { returns: [asked("vase", 1, "REFUSED")] }), "FAULTY", ["pot", 1])).toMatchObject({ deliveryCents: 0 });
   });
 
+  it("may never have come once its last day is over, or when the stall says that it is there", () => {
+    const sent = (sentAt: string | null) => thing("pot", { sellerFulfillmentStatus: "SHIPPED", sentAt: sentAt ? day(sentAt) : null, deliveredAt: null });
+    const canBeMissing = (item: Order["items"][number], on: string, more: Partial<Order> = {}) => returnableAt(orderOf([item], more), "clay", day(on))?.items[0].canBeMissing;
+
+    expect(["2026-12-12", "2026-12-13"].map((on) => canBeMissing(sent("2026-12-08"), on))).toEqual([false, true]);
+    // It left 4 working days late.
+    expect(["2026-12-17", "2026-12-18"].map((on) => canBeMissing(sent("2026-12-14"), on))).toEqual([false, true]);
+    // The stall promised no days, and an older order doesn't say when it left.
+    expect(["2026-12-22", "2026-12-23"].map((on) => canBeMissing(sent("2026-12-08"), on, { deliveries: [] }))).toEqual([false, true]);
+    expect(["2026-12-15", "2026-12-16"].map((on) => canBeMissing(sent(null), on, { deliveries: [] }))).toEqual([false, true]);
+    expect(canBeMissing(thing("pot"), "2026-12-10")).toBe(true);
+  });
+
+  it("isn't missing again once the buyer has it, and can come back for 30 days from then", () => {
+    const later = thing("pot", { sellerFulfillmentStatus: "SHIPPED", deliveredAt: null, buyerGotItAt: day("2026-12-20") });
+    const offer = returnableAt(orderOf([later, thing("vase")]), "clay", now)!;
+    const price = (reason: ReturnReason, ...itemIds: string[]) => priceReturn(offer, itemIds.map((itemId) => ({ itemId, quantity: 1 })), reason)?.amountCents;
+
+    expect(offer.items.map(({ canBeMissing, itemId, until }) => [itemId, until, canBeMissing])).toEqual([["pot", "2027-01-19", false], ["vase", "2027-01-09", true]]);
+    expect([price("NOT_ARRIVED", "pot"), price("NOT_ARRIVED", "pot", "vase"), price("NOT_ARRIVED", "vase"), price("FAULTY", "pot", "vase")]).toEqual([undefined, undefined, 4500, 9690]);
+    expect(itemsLeft(orderOf([{ ...later, buyerGotItAt: day("2026-11-23") }]))).toBeUndefined();
+  });
+
   it("has no price for what isn't on offer", () => {
     const offer = returnableAt(orderOf([thing("cup", { quantity: 2 })]), "clay", now)!;
 
@@ -77,8 +100,9 @@ describe("what a buyer can return", () => {
 
 it("lets the marketplace have the last word", () => {
   const answers = (status: ReturnStatus, answeredBy: "SELLER" | "ADMIN" | null = null, helpAskedAt: Date | null = null) =>
-    (["SELLER", "ADMIN"] as const).map((by) => answersFor(by, { answeredAt, answeredBy, helpAskedAt, status }, now).join());
+    (["SELLER", "ADMIN"] as const).map((by) => answersFor(by, { answeredAt, answeredBy, helpAskedAt, reason, status }, now).join());
   let answeredAt = day("2026-12-10");
+  let reason: ReturnReason = "FAULTY";
 
   expect(answers("ASKED")).toEqual(["SEND_BACK,GIVE_BACK,REFUSE", "SEND_BACK,GIVE_BACK,REFUSE"]);
   expect(answers("ACCEPTED", "SELLER")).toEqual(["GIVE_BACK,REFUSE", "GIVE_BACK,REFUSE"]);
@@ -93,6 +117,10 @@ it("lets the marketplace have the last word", () => {
   expect(answers("REFUNDED", "SELLER", now)).toEqual(["GIVE_BACK", "GIVE_BACK,REFUSE"]);
   expect(answers("REFUNDED", "ADMIN", now)).toEqual(["", ""]);
   expect(answers("WITHDRAWN")).toEqual(["", ""]);
+  // Nobody can send back what never came.
+  reason = "NOT_ARRIVED";
+  expect(answers("ASKED")).toEqual(["GIVE_BACK,REFUSE", "GIVE_BACK,REFUSE"]);
+  expect(answers("REFUSED", "SELLER", now)).toEqual(["GIVE_BACK", "GIVE_BACK,REFUSE"]);
 });
 
 it("lets a buyer ask the marketplace once, when the stall said no or gave back less than promised", () => {

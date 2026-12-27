@@ -25,7 +25,7 @@ export const lastFriday = (now: Date) => fridayFrom(toDay(new Date(now.getTime()
 export const waitingSelect = (storeId: string) =>
   ({
     placedAt: true,
-    items: { where: { storeId }, select: { sellerFulfillmentStatus: true, sentAt: true, deliveredAt: true } },
+    items: { where: { storeId }, select: { sellerFulfillmentStatus: true, sentAt: true, deliveredAt: true, buyerGotItAt: true } },
     deliveries: { where: { storeId }, select: { sendBy: true, arrivesFrom: true, arrivesTo: true } },
     returns: { where: { storeId }, select: { answeredBy: true, helpAskedAt: true, status: true } },
     balanceLines: { where: { storeId }, orderBy: { createdAt: "asc" }, select: { id: true, itemsCents: true, deliveryCents: true, feeCents: true, payoutId: true } }
@@ -53,12 +53,16 @@ export function readyFrom({ balanceLines, deliveries: [delivery], items, placedA
     return { waitsFor: "SENDING" };
   }
 
-  const arrivals = open.map(({ deliveredAt, sellerFulfillmentStatus, sentAt }) => {
+  const arrivals = open.map(({ buyerGotItAt, deliveredAt, sellerFulfillmentStatus, sentAt }) => {
     const { from, to } = expectArrival(sentAt ?? placedAt, delivery);
     const isThere = sellerFulfillmentStatus === OrderStatus.DELIVERED && deliveredAt;
 
     // The stall itself says when it arrived, so that can't be before the first day that it can be there.
-    return isThere ? Math.max(deliveredAt.getTime(), from.getTime()) : to.getTime();
+    // When nobody told us that it arrived, the buyer can say after the last day that it never came.
+    const arrivedBy = isThere ? Math.max(deliveredAt.getTime(), from.getTime()) : to.getTime();
+
+    // The buyer missed it, and then had it. They have as long as anyone else to say that something is wrong with it.
+    return Math.max(arrivedBy, buyerGotItAt?.getTime() ?? 0);
   });
 
   return { day: toDay(new Date(Math.max(...arrivals) + DAYS_AFTER_ARRIVAL * DAY)) };

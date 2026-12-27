@@ -266,11 +266,12 @@ Opening this URL in a browser returns 404 because browser requests use GET. Stri
 | GET | `/visitor-orders/:linkKey` | Whoever has the link | Order that was paid for without an account |
 | POST | `/visitor-orders/:linkKey/cancel` | Whoever has the link | The same, without an account |
 | POST | `/orders/:orderId/returns/photos` | Buyer | Add a photo (`file`, as a data address) to use in a return |
-| POST | `/orders/:orderId/returns` | Buyer | Ask one stall (`storeId`) to take things back. Answers 409 when `amountCents` isn't what the buyer would get back, or when it is too late. See [returns.md](returns.md) |
+| POST | `/orders/:orderId/returns` | Buyer | Ask one stall (`storeId`) to take things back. Answers 409 when `amountCents` isn't what the buyer would get back, or when it is too late. With the reason `NOT_ARRIVED`, it says that they never came. See [returns.md](returns.md) |
 | POST | `/orders/:orderId/returns/:returnId/sent` | Buyer | It is on its way back, with or without a courier and a number. Again corrects those |
 | POST | `/orders/:orderId/returns/:returnId/withdraw` | Buyer | Keep it after all, before it is sent |
+| POST | `/orders/:orderId/returns/:returnId/arrived` | Buyer | Some of what never came (`items`, with how many) is here after all. Answers 409 when that isn't in the return's `mayStillCome` |
 | POST | `/orders/:orderId/returns/:returnId/help` | Buyer | Ask an administrator to look at it, once, after the stall said no or gave back less than promised |
-| POST | `/visitor-orders/:linkKey/returns`, and the others | Whoever has the link | The same five, without an account |
+| POST | `/visitor-orders/:linkKey/returns`, and the others | Whoever has the link | The same six, without an account |
 | POST | `/visitor-orders/links` | Anyone | Email someone the links to what they bought without an account. The answer never says whether there are any |
 | GET | `/seller/orders` | Seller | Seller order items |
 | GET | `/seller/orders/:itemId` | Seller | Seller order item detail |
