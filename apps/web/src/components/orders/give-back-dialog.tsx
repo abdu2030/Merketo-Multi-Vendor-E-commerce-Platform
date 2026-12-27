@@ -8,7 +8,7 @@ import { Notice } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
 import { formatMoney, messageFrom, toCents } from "@/lib/format";
 import type { GiveBackChoice, MoneyLeft } from "@/lib/refunds";
-import type { OrderReturn } from "@/lib/returns";
+import { isMissing, OrderReturn } from "@/lib/returns";
 
 const DELIVERY = "delivery";
 const SHORTEST_REASON = 5;
@@ -25,24 +25,24 @@ const wasSent = (status?: string) => status === "SHIPPED" || status === "DELIVER
  * It keeps what it opened with. When a lost answer makes someone press again, the API can tell that it was already done.
  */
 export function GiveBackDialog({
+  answerFirst,
   currency,
   forReturn: returnNow,
   left: leftNow,
   onClose,
   onGiveBack,
-  returnsHref,
   startWith,
   things: thingsNow,
   title
 }: {
+  /** The return that the buyer waits for, and where to answer it, when this isn't about that one. */
+  answerFirst?: { href: string; one: OrderReturn };
   currency: string;
   /** What the buyer gives back for it. It then starts with what they were promised. */
   forReturn?: OrderReturn;
   left: MoneyLeft;
   onClose: () => void;
   onGiveBack: (choice: GiveBackChoice) => Promise<void>;
-  /** Where to answer the return that the buyer waits for, when this isn't about one. */
-  returnsHref?: string;
   /** The thing whose button opened this. Everything when it was a button for the whole parcel. */
   startWith?: string;
   things: RefundableThing[];
@@ -69,7 +69,7 @@ export function GiveBackDialog({
     return followWithDelivery({}, Object.fromEntries(starts.map((row) => [row.id, inDollars(row.leftCents)])));
   });
   const [restock, setRestock] = useState(canRestock && Boolean(forReturn?.sentAt) && forReturn?.reason !== "FAULTY");
-  const [reason, setReason] = useState(forReturn ? "For your return." : "");
+  const [reason, setReason] = useState(forReturn ? (isMissing(forReturn) ? "It never arrived." : "For your return.") : "");
   const [showsProblems, setShowsProblems] = useState(false);
   const [error, setError] = useState("");
   /** What the API said about the reason, until someone changes it. */
@@ -152,11 +152,11 @@ export function GiveBackDialog({
   return (
     <Dialog isBusy={isSaving} onClose={onClose} title={title}>
       <form className="mt-4 grid gap-5" noValidate onSubmit={submit}>
-        {returnsHref ? (
+        {answerFirst ? (
           <p className="border-l-[3px] border-marigold bg-linen px-4 py-3">
-            The buyer is returning something from this order. Give the money for that{" "}
-            <Link className="link" href={returnsHref} onClick={onClose}>
-              from the return
+            {isMissing(answerFirst.one) ? "The buyer says that something in this order never arrived." : "The buyer is returning something from this order."} Give the money for that{" "}
+            <Link className="link" href={answerFirst.href} onClick={onClose}>
+              {isMissing(answerFirst.one) ? "in your answer" : "from the return"}
             </Link>
             , so that it isn’t paid twice.
           </p>
@@ -243,7 +243,7 @@ export function GiveBackDialog({
     if (row.id === DELIVERY || isClosed(row.status) || cents === undefined) return "";
     if (cents < row.leftCents) return "It stays in the order.";
 
-    if (canRestock) return "It’s marked as refunded.";
+    if (canRestock || (forReturn && isMissing(forReturn))) return "It’s marked as refunded.";
 
     return wasSent(row.status) ? "It’s marked as refunded, and stays with the buyer." : "It’s cancelled and goes back in the shop, so don’t send it.";
   }

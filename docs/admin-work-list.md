@@ -8,7 +8,7 @@ The front page for administrators lists every single thing that waits for a deci
 | --- | --- | --- |
 | Stall application | Nobody has answered it | They applied |
 | Product | A stall sent it to us to check | The stall last changed it |
-| Return | The buyer asked us to decide, or the stall hasn't answered for 3 days, or the money isn't back 10 days after the buyer sent it. See [returns.md](returns.md) | The buyer asked us, asked the stall, or sent it |
+| Return, or missing parcel | The buyer asked us to decide, or the stall hasn't answered for 3 days, or the money isn't back 10 days after the buyer sent it. See [returns.md](returns.md) | The buyer asked us, asked the stall, or sent it |
 | Reported review or conversation | Nobody has decided about the reports | The first report |
 | Refund of an order | A bank refused it, or Stripe refused it three times. See [refunds.md](refunds.md) | Someone decided to give the money back |
 | Stuck payment | Someone paid, their order couldn't be made, and the refund doesn't get to them | They paid |

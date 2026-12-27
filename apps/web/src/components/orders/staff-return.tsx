@@ -6,7 +6,7 @@ import { GiveBackDialog, RefundableThing } from "@/components/orders/give-back-d
 import { ReturnCard, ReturnedThing } from "@/components/orders/return-card";
 import { formatDate, formatDays, formatMoney } from "@/lib/format";
 import type { GiveBackChoice, MoneyLeft } from "@/lib/refunds";
-import { isOpen, type ReturnAnswer, type StaffReturn } from "@/lib/returns";
+import { isMissing, isOpen, isWithUs, type ReturnAnswer, type StaffReturn } from "@/lib/returns";
 
 /** A return for the seller or an administrator, with the dialogs to answer it and to give the money back. */
 export function StaffReturn({
@@ -35,10 +35,11 @@ export function StaffReturn({
 }) {
   const [open, setOpen] = useState<"answer" | "money" | "refuse" | null>(null);
   const money = (cents: number) => formatMoney(cents, currency);
-  const { answer, answeredBy, answers, courier, helpAskedAt, helpNote, status, trackingNumber, trackingPage } = one;
+  const { answer, answeredBy, answers, courier, helpNote, status, trackingNumber, trackingPage } = one;
   const isDecided = answeredBy === "ADMIN";
   const isComingBack = status === "ACCEPTED" || status === "SENT";
   // The stall answers first. An administrator steps in when it doesn't, or when the buyer doesn't agree.
+  const neverCame = isMissing(one);
   const isUrgent = stall ? Boolean(one.needsUs) : status === "ASKED";
   const close = () => setOpen(null);
 
@@ -48,7 +49,13 @@ export function StaffReturn({
         {isOpen(one) ? (
           <p>
             The buyer expects {money(one.amountCents)} back{one.missing.deliveryCents ? ", with what they paid for delivery" : ""}.{" "}
-            {one.stallPays ? `${stall ? `${stall} pays` : "You pay"} the postage.` : "They pay the postage."}{" "}
+            {neverCame
+              ? stall
+                ? ""
+                : "Find out where it is. If you can’t, give the money back."
+              : one.stallPays
+                ? `${stall ? `${stall} pays` : "You pay"} the postage.`
+                : "They pay the postage."}{" "}
             {one.sendBy ? `They have until ${formatDays(one.sendBy, one.sendBy)} to send it.` : ""}
           </p>
         ) : null}
@@ -74,9 +81,10 @@ export function StaffReturn({
             {isDecided ? "Velabro" : (stall ?? "You")}: {answer}
           </p>
         ) : null}
-        {helpAskedAt && !isOpen(one) && !isDecided ? (
+        {isWithUs(one) ? (
           <p className="break-words font-semibold [overflow-wrap:anywhere]">The buyer asked Velabro to look at it{helpNote ? `: “${helpNote}”` : "."}</p>
         ) : null}
+        {isWithUs(one) && !stall ? <p>We read what you wrote to each other about this order. If there is more that we should know, write it to the buyer there.</p> : null}
       </div>
       {answers.length ? (
         <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -111,13 +119,15 @@ export function StaffReturn({
         />
       ) : null}
       {open === "money" && left ? (
-        <GiveBackDialog currency={currency} forReturn={one} left={left} onClose={close} onGiveBack={(choice) => onGiveBack(choice).then(close)} things={things} title="Give money back for this return" />
+        <GiveBackDialog currency={currency} forReturn={one} left={left} onClose={close} onGiveBack={(choice) => onGiveBack(choice).then(close)} things={things} title={neverCame ? "Give money back" : "Give money back for this return"} />
       ) : null}
     </ReturnCard>
   );
 }
 
-function titleOf({ answerBy, answeredBy, refundCents, status }: StaffReturn, stall: string | null, money: (cents: number) => string) {
+function titleOf(one: StaffReturn, stall: string | null, money: (cents: number) => string) {
+  const { answerBy, answeredBy, refundCents, status } = one;
+
   switch (status) {
     case "ASKED": {
       const day = answerBy ? formatDays(answerBy, answerBy) : "";
@@ -136,6 +146,6 @@ function titleOf({ answerBy, answeredBy, refundCents, status }: StaffReturn, sta
     case "REFUSED":
       return answeredBy === "ADMIN" ? "Velabro said no" : `${stall ?? "You"} said no`;
     default:
-      return "The buyer is keeping it";
+      return isMissing(one) ? "It arrived after all" : "The buyer is keeping it";
   }
 }

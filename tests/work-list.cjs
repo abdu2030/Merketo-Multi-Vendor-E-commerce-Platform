@@ -51,7 +51,7 @@ test("everything that waits is in one list, and whoever waits longest is first",
   const application = await apply({ storeName: "Kiln", createdAt: day(3) });
   const [asked, unanswered, unpaid] = [
     await createReturn({ status: "REFUSED", answeredBy: "SELLER", helpAskedAt: day(9), createdAt: day(1) }),
-    await createReturn({ status: "ASKED", createdAt: day(2) }),
+    await createReturn({ status: "ASKED", createdAt: day(2), reason: "NOT_ARRIVED" }),
     await createReturn({ status: "SENT", sentAt: day(10), createdAt: day(1) })
   ];
   const review = await createReview("Mug", [day(11), day(5)]);
@@ -67,7 +67,7 @@ test("everything that waits is in one list, and whoever waits longest is first",
   const order = (of) => ({ orderId: of.orderId, orderNumber: of.order.orderNumber, person: "Bethel Buyer" });
 
   assert.deepEqual(items.slice(0, 12), [
-    { kind: "RETURN", id: unanswered.id, since: day(2), why: "NO_ANSWER", stall: "Harar Weaves", ...order(unanswered) },
+    { kind: "RETURN", id: unanswered.id, since: day(2), why: "NO_ANSWER", isMissing: true, stall: "Harar Weaves", ...order(unanswered) },
     { kind: "APPLICATION", id: application.id, since: day(3), stall: "Kiln", person: "Bethel Buyer" },
     { kind: "CHAT", id: chat.id, since: day(4), stall: "Harar Weaves", person: "Bethel Buyer" },
     // Since the first report, however new the last one is.
@@ -75,8 +75,8 @@ test("everything that waits is in one list, and whoever waits longest is first",
     { kind: "REFUND", id: refund.id, since: day(6), amountCents: 2000, currency: "USD", isRefused: true, ...order(refund) },
     { kind: "PAYMENT", id: payment.id, since: day(7), amountCents: 3300, currency: "USD", isRefused: true, person: "Vera Visitor" },
     { kind: "PRODUCT", id: vase.id, since: day(8), title: "Vase", stall: "Harar Weaves" },
-    { kind: "RETURN", id: asked.id, since: day(9), why: "ASKED_US", stall: "Harar Weaves", ...order(asked) },
-    { kind: "RETURN", id: unpaid.id, since: day(10), why: "NO_MONEY", stall: "Harar Weaves", ...order(unpaid) },
+    { kind: "RETURN", id: asked.id, since: day(9), why: "ASKED_US", isMissing: false, stall: "Harar Weaves", ...order(asked) },
+    { kind: "RETURN", id: unpaid.id, since: day(10), why: "NO_MONEY", isMissing: false, stall: "Harar Weaves", ...order(unpaid) },
     { kind: "REFUND", id: often.id, since: day(12), amountCents: 2000, currency: "USD", isRefused: false, ...order(often) },
     { kind: "RETURNED_PAYOUT", id: back.id, since: day(19), amountCents: 700, currency: "USD", stall: "Harar Weaves" },
     // Whoever goes to the bank sends a whole Friday at once.

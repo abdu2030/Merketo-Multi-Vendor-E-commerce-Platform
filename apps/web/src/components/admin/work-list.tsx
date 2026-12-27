@@ -91,6 +91,12 @@ const whyReturn = {
   NO_MONEY: "The buyer sent it back, and doesn’t have their money yet."
 };
 
+const whyMissing = {
+  ...whyReturn,
+  ASKED_US: "Something never arrived, they don’t agree about it, and the buyer asked you to decide.",
+  NO_ANSWER: "Something never arrived, and the stall hasn’t answered the buyer yet."
+};
+
 /** What it is about, in words, and where someone decides. */
 function describe(thing: WorkThing): { detail: string; href: string; kind: string; order?: string; title: string } {
   const amount = "amountCents" in thing ? formatMoney(thing.amountCents, thing.currency) : "";
@@ -101,7 +107,13 @@ function describe(thing: WorkThing): { detail: string; href: string; kind: strin
     case "PRODUCT":
       return { kind: "Product", title: thing.title, detail: `From ${thing.stall}. Shoppers can’t see it until you approve it.`, href: `${PATH}/products?open=${thing.id}` };
     case "RETURN":
-      return { kind: "Return", title: `${nameOf(thing.person)} and ${thing.stall}`, detail: whyReturn[thing.why], order: thing.orderNumber, href: `${PATH}/orders/${thing.orderId}#returns` };
+      return {
+        kind: thing.isMissing ? "Missing parcel" : "Return",
+        title: `${nameOf(thing.person)} and ${thing.stall}`,
+        detail: (thing.isMissing ? whyMissing : whyReturn)[thing.why],
+        order: thing.orderNumber,
+        href: `${PATH}/orders/${thing.orderId}#returns`
+      };
     case "REVIEW":
       return { kind: "Reported review", title: thing.title, detail: `From ${thing.stall}. Everyone can still read this review.`, href: `${PATH}/reviews?only=${thing.id}` };
     case "CHAT":

@@ -6,7 +6,7 @@ import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
 import { ApiError } from "@/lib/api";
 import { messageFrom } from "@/lib/format";
-import type { Answer, ReturnAnswer, StaffReturn } from "@/lib/returns";
+import { type Answer, isMissing, type ReturnAnswer, type StaffReturn } from "@/lib/returns";
 
 const SHORTEST_TEXT = 5;
 
@@ -40,12 +40,13 @@ export function AnswerReturnDialog({
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const gotLess = status === "REFUNDED";
+  const neverCame = isMissing(one);
   const words: Record<Answer, { label: string; note: string }> = {
     SEND_BACK: { label: "Let them send it back", note: "They get their money when it’s back." },
     GIVE_BACK: gotLess
       ? { label: "Give back more", note: "You choose the amount next." }
-      : { label: "Give the money back now", note: one.sentAt ? "You choose the amount next." : "They keep it. You choose the amount next." },
-    REFUSE: gotLess ? { label: "Leave it as it is", note: "They don’t get more money back." } : { label: "Say no", note: "They keep it, and don’t get any money back." }
+      : { label: "Give the money back now", note: one.sentAt || neverCame ? "You choose the amount next." : "They keep it. You choose the amount next." },
+    REFUSE: gotLess ? { label: "Leave it as it is", note: "They don’t get more money back." } : { label: "Say no", note: neverCame ? "They don’t get any money back. Tell them where it is." : "They keep it, and don’t get any money back." }
   };
   const text = how === "SEND_BACK" || how === "REFUSE" ? texts[how] : "";
   const problem =
@@ -96,7 +97,7 @@ export function AnswerReturnDialog({
   }
 
   return (
-    <Dialog isBusy={isSaving} onClose={onClose} title={answers.length === 1 ? words[answers[0]].label : "Answer this return"}>
+    <Dialog isBusy={isSaving} onClose={onClose} title={answers.length === 1 ? words[answers[0]].label : neverCame ? "Answer the buyer" : "Answer this return"}>
       <form className="mt-4 grid gap-5" noValidate onSubmit={submit}>
         {answers.length > 1 ? (
           <fieldset>
