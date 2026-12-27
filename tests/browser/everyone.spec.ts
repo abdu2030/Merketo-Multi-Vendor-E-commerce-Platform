@@ -89,3 +89,23 @@ test("taking things out of the cart leaves the keyboard on what comes next", asy
   await remove(await names.innerText()).click();
   await expect(page.getByRole("heading", { name: "Your cart is empty" })).toBeFocused();
 });
+
+test("the arrow keys can pass every way to sort before one is used", async ({ page }) => {
+  await page.goto("/products?q=" + word);
+  const sort = page.getByRole("combobox", { name: "Sort by" });
+  await sort.focus();
+  for (const value of ["newest", "rating_desc", "price_asc", "price_desc"]) {
+    await page.keyboard.press("ArrowDown");
+    await expect(sort).toHaveValue(value);
+  }
+  await expect(sort).toBeFocused();
+  await expect(page).not.toHaveURL(/sort=/);
+  await goTo(page, page.getByRole("button", { name: "Sort", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/sort=price_desc/);
+  await expect(page.getByRole("button", { name: "Sort", exact: true })).toHaveCount(0);
+
+  // With a mouse or a finger, choosing is enough.
+  await sort.selectOption("price_asc");
+  await expect(page).toHaveURL(/sort=price_asc/);
+});

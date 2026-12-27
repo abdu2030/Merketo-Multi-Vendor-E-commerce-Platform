@@ -228,7 +228,7 @@ export default async function ProductsPage({ searchParams }: Props) {
                     </Link>
                   ) : null}
                 </div>
-                <SortSelect form={FILTER_FORM} options={sortOptions} value={sort} />
+                <SortSelect form={FILTER_FORM} key={sort} options={sortOptions} value={sort} />
               </div>
             ) : null}
 
