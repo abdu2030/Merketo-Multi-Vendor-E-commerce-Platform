@@ -121,6 +121,7 @@ Principles applied:
 | GET | `/admin/chats`, `/admin/chats/:chatId` | Yes | ADMIN | Admin role gate; messages only of a conversation that was reported or closed, 404 otherwise; reading is logged | The reports, and the messages of that one |
 | POST | `/admin/chats/:chatId/decision` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/returns/:returnId/answer` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
+| GET | `/admin/returns/:returnId/messages` | Yes | ADMIN | Admin role gate; only while the return waits for an administrator, otherwise 404; every look is in the audit log | What the buyer and the stall wrote about that order |
 | POST | `/admin/orders/:orderId/refunds` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | Yes | ADMIN | Admin role gate; `Refund.id + orderId`; only when it didn't get through | None |
 | GET | `/admin/stuck-payments` | Yes | ADMIN | Admin role gate | Payments without an order, with the buyer's name and email address and the provider ref |

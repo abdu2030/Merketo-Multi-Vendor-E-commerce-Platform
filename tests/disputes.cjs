@@ -7,9 +7,11 @@ const { PrismaClient } = require("@prisma/client");
 
 const { AdminOrdersService } = require("../apps/api/dist/modules/admin-orders/admin-orders.service");
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
+const { ReportedChatsService } = require("../apps/api/dist/modules/chats/reported-chats.service");
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { RefundsService } = require("../apps/api/dist/modules/refunds/refunds.service");
+const { DisputeMessagesService } = require("../apps/api/dist/modules/returns/dispute-messages.service");
 const { ReturnsService } = require("../apps/api/dist/modules/returns/returns.service");
 const { database } = require("./browser/fixture.cjs");
 
@@ -19,6 +21,7 @@ const auditLogs = new AuditLogsService(prisma, { log: () => {} });
 const emailQueue = { enqueue: async (_id, job) => emails.push(job) };
 const returns = new ReturnsService(prisma, auditLogs, {}, emailQueue);
 const refunds = new RefundsService(prisma, auditLogs, emailQueue, { send: async () => {} });
+const messages = new DisputeMessagesService(prisma, auditLogs);
 const orders = new OrdersService(prisma);
 const daysAgo = (days) => new Date(Date.now() - days * 86_400_000);
 
@@ -96,10 +99,12 @@ test("one of two things comes after all, and everyone goes on with the other", a
   await assert.rejects(arrived(missingId, mug), { status: 409 });
   await ask("FAULTY", 2000, mug);
   assert.deepEqual((await seen()).returns.map(({ reason, status }) => [reason, status]), [["NOT_ARRIVED", "REFUSED"], ["FAULTY", "ASKED"]]);
+  assert.deepEqual(await messages.read(adminId, missingId), { messages: [], hasEarlier: false });
 
   await arrived(missingId, bowl);
   assert.equal(emails.at(-1).stillMissing, undefined);
   assert.deepEqual((await seen()).returns.map(({ reason }) => reason), ["FAULTY"]);
+  await assert.rejects(messages.read(adminId, missingId), { status: 404 });
 });
 
 test("the stall pays for what is lost, and the rest can still come", async () => {
@@ -211,6 +216,50 @@ test("when it arrives while the stall pays, only one of them counts", async () =
   }
 });
 
+test("an administrator reads what they wrote to each other, but only while someone waits for a decision", async () => {
+  const stall = await createStall();
+  const { ask, id, seen } = await sell(stall, { expected: -3 });
+  const other = await sell(stall, { expected: -3 });
+  const chat = await write(id, stall.id, ["Where is it?", "It’s with the courier."]);
+  await write(other.id, stall.id, ["Something else"]);
+  const read = (returnId, before) => messages.read(adminId, returnId, before);
+  const looks = () => db.auditLog.findMany({ where: { action: "ADMIN_CHAT_READ", entityId: chat.id }, select: { actorUserId: true, metadata: true } });
+  await ask("NOT_ARRIVED", 2600);
+  const [{ id: returnId }] = (await seen()).returns;
+
+  // The stall still has time to answer, so it is between the two of them.
+  await assert.rejects(read(returnId), { status: 404 });
+  await db.orderReturn.update({ where: { id: returnId }, data: { createdAt: daysAgo(3.1) } });
+  assert.deepEqual((await read(returnId)).messages.map(({ side, text }) => [side, text]), [["BUYER", "Where is it?"], ["STALL", "It’s with the courier."]]);
+
+  // Saying no gives the stall's answer to the buyer, and ends it for us until the buyer asks.
+  await returns.answerAsSeller(stall.userId, returnId, { how: "REFUSE", status: "ASKED", text: "It’s with the courier." });
+  await assert.rejects(read(returnId), { status: 404 });
+  await returns.askForHelp({ id, buyerId }, returnId, "They don’t answer me any more.");
+  assert.equal((await read(returnId)).messages.length, 2);
+  assert.deepEqual(await looks(), [{ actorUserId: adminId, metadata: { returnId } }, { actorUserId: adminId, metadata: { returnId } }]);
+  // This opens nothing else, because nobody reported them.
+  await assert.rejects(new ReportedChatsService(prisma, auditLogs, emailQueue).read(adminId, chat.id), { status: 404 });
+
+  await refunds.giveBack("ADMIN", { orderId: id, storeId: stall.id, actorUserId: adminId }, await everything(id, returnId));
+  await assert.rejects(read(returnId), { status: 404 });
+  assert.equal((await looks()).length, 2);
+});
+
+test("a long conversation comes in parts, and there may be none", async () => {
+  const stall = await createStall();
+  const { ask, id, seen } = await sell(stall, { expected: -3 });
+  await ask("NOT_ARRIVED", 2600);
+  const [{ id: returnId }] = (await seen()).returns;
+  await db.orderReturn.update({ where: { id: returnId }, data: { createdAt: daysAgo(4) } });
+  assert.deepEqual(await messages.read(adminId, returnId), { messages: [], hasEarlier: false });
+
+  await write(id, stall.id, Array.from({ length: 35 }, (_, index) => `Message ${index}`));
+  const last = await messages.read(adminId, returnId);
+  const first = await messages.read(adminId, returnId, last.messages[0].id);
+  assert.deepEqual([last.messages.length, last.hasEarlier, first.messages.map(({ text }) => text), first.hasEarlier], [30, true, ["Message 0", "Message 1", "Message 2", "Message 3", "Message 4"], false]);
+});
+
 /** Things for $20.00 each, and $6.00 for delivery. It was on the road for 3 days at most, and should have been there so many days from now. */
 async function sell(stall, { expected, things = 1 }) {
   const product = await db.product.create({ data: { title: "Thing", slug: randomUUID(), description: "Fixture", priceCents: 2000, stockQuantity: 5, status: "APPROVED", categoryId, storeId: stall.id } });
@@ -248,6 +297,10 @@ async function everything(orderId, returnId) {
     endsReturn: { returnId, missingCents: claims.find(({ id }) => id === returnId).missing.totalCents, restock: false }
   };
 }
+
+/** The buyer begins, and then they take turns. */
+const write = (orderId, storeId, texts) =>
+  db.chat.create({ data: { orderId, storeId, buyerId, messages: { create: texts.map((text, index) => ({ side: index % 2 ? "STALL" : "BUYER", text, createdAt: new Date(Date.now() - (texts.length - index) * 1000) })) } } });
 
 const createUser = (fullName, role = "BUYER") => db.user.create({ data: { email: `${randomUUID()}@example.invalid`, fullName, passwordHash: "unused", role } });
 

@@ -58,6 +58,8 @@ An administrator looks at a return when:
 
 While they look at it, the stall can still give what is missing. The stall gets an email when the buyer asks for help. An administrator can give the same answers as the stall, and a stall can't undo what an administrator decided. Only when the buyer doesn't send it within those 14 days, the stall can say no after all. Both the buyer and the stall get an email about it.
 
+The administrator sees everything on the page of the order: which days were promised and when it was sent, the photos, the stall's answer, what the buyer told us, and what the two wrote to each other about that order. The messages open with a button, and only while the return waits for an administrator. Every look is written in the audit log (`ADMIN_CHAT_READ`, with the `returnId`). Messages about a product, from before the order, stay closed. The pages say so where a buyer asks for help, and where a seller answers.
+
 ## The money
 
 The stall gives the money back in the same way as always ([refunds.md](refunds.md)), and says which return it is for (`endsReturn`), with what the page showed that the buyer still waits for (`missingCents`). When that has changed, because something turned up, nobody gets money and the API answers 409. The refund, the return and the stock change together, or not at all.
