@@ -2,7 +2,8 @@
 
 import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SessionRetryCard } from "@/components/auth/session-retry";
 import { StallDelivery } from "@/components/checkout/stall-delivery";
@@ -12,6 +13,7 @@ import { Price } from "@/components/products/price";
 import { DeliverTo, useDeliverTo } from "@/components/shop/deliver-to";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { Awning, stallColor } from "@/components/ui/awning";
+import { moveOnTo } from "@/components/ui/move-to";
 import { Photo } from "@/components/ui/photo";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
 import { signInPath } from "@/lib/after-sign-in";
@@ -34,6 +36,8 @@ function CartPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingItemId, setPendingItemId] = useState<string | null>(null);
+  const [removed, setRemoved] = useState("");
+  const list = useRef<HTMLDivElement>(null);
   const country = useDeliverTo();
   const quote = useCartDelivery(accessToken, cart, country);
 
@@ -83,16 +87,27 @@ function CartPage() {
     }
   };
 
-  const removeItem = async (itemId: string) => {
+  const removeItem = async (item: CartItem) => {
     if (pendingItemId) {
       return;
     }
 
-    setPendingItemId(itemId);
+    const names = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-line]") ?? [])];
+    const place = names().findIndex(({ dataset }) => dataset.line === item.id);
+
+    setPendingItemId(item.id);
     setError(null);
+    setRemoved("");
 
     try {
-      setCart(await removeCartItem(accessToken, itemId));
+      const next = await removeCartItem(accessToken, item.id);
+
+      flushSync(() => {
+        setCart(next);
+        setRemoved(`${nameOf(item)} is out of your cart.`);
+      });
+      // The button they pressed is gone, so go to whatever took its place.
+      moveOnTo(names()[Math.min(place, names().length - 1)] ?? list.current?.querySelector("h2"));
     } catch (caught) {
       setError(messageFrom(caught, "We couldn’t remove that. Please try again."));
     } finally {
@@ -160,7 +175,7 @@ function CartPage() {
 
   if (!cart.items.length) {
     return (
-      <CartFrame>
+      <CartFrame news={removed} ref={list}>
         <Empty
           action={
             <>
@@ -186,7 +201,7 @@ function CartPage() {
   const total = totalWith(cart, quote);
 
   return (
-    <CartFrame>
+    <CartFrame news={removed} ref={list}>
       {error ? <Notice className="mb-6">{error}</Notice> : null}
       <div className="grid gap-8 pb-20 lg:grid-cols-[1fr_380px] lg:items-start lg:gap-14 lg:pb-0">
         <div className="grid min-w-0 gap-5">
@@ -203,7 +218,7 @@ function CartPage() {
                     isPending={pendingItemId === item.id}
                     item={item}
                     key={item.id}
-                    onRemove={() => void removeItem(item.id)}
+                    onRemove={() => void removeItem(item)}
                     onUpdateQuantity={(quantity) => void updateQuantity(item, quantity)}
                   />
                 ))}
@@ -253,15 +268,27 @@ function CartPage() {
   );
 }
 
-function CartFrame({ children }: { children: React.ReactNode }) {
+function CartFrame({ children, news, ref }: { children: React.ReactNode; news?: string; ref?: React.Ref<HTMLDivElement> }) {
   return (
     <ShopFrame>
       <div className="page pt-7 lg:pt-10">
         <PageHead title="Cart" />
-        <div className="mt-6 lg:mt-8">{children}</div>
+        <p className="sr-only" role="status">
+          {news}
+        </p>
+        <div className="mt-6 lg:mt-8" ref={ref}>
+          {children}
+        </div>
       </div>
     </ShopFrame>
   );
+}
+
+const step = "grid h-full w-10 place-items-center text-lg hover:bg-linen disabled:cursor-not-allowed disabled:text-edge";
+const stepIsOff = "cursor-not-allowed text-edge hover:bg-transparent";
+
+function nameOf({ optionLabel, product }: CartItem) {
+  return optionLabel ? `${product.title}, ${optionLabel}` : product.title;
 }
 
 function CartLine({
@@ -276,18 +303,19 @@ function CartLine({
   onUpdateQuantity: (quantity: number) => void;
 }) {
   const { optionLabel, pricing, product, quantity, stock, validation } = item;
-  const name = optionLabel ? `${product.title}, ${optionLabel}` : product.title;
-  const mostAllowed = Math.max(1, stock.availableQuantity);
+  const name = nameOf(item);
+  const isFewest = quantity <= 1;
+  const isMost = quantity >= Math.max(1, stock.availableQuantity) || Boolean(product.store.pause);
   // The stall says it once, above everything that comes from there.
   const issues = validation.issues.filter(({ code }) => code !== "STALL_PAUSED");
 
   return (
     <article className="flex gap-3.5 border-t border-line py-4 first-of-type:border-t-0 sm:gap-5">
-      <Link className="flex-none" href={`/products/${product.slug}`} tabIndex={-1}>
+      <Link aria-hidden="true" className="flex-none" href={`/products/${product.slug}`} tabIndex={-1}>
         <Photo alt="" className="h-[84px] w-[84px] sm:h-28 sm:w-28" src={product.image?.url} />
       </Link>
       <div className="min-w-0 flex-1">
-        <Link className="inline-block break-words py-0.5 font-medium underline-offset-4 hover:underline" href={`/products/${product.slug}`}>
+        <Link className="inline-block break-words py-0.5 font-medium underline-offset-4 hover:underline" data-line={item.id} href={`/products/${product.slug}`}>
           {product.title}
         </Link>
         {optionLabel ? <p className="break-words text-sm text-muted">{optionLabel}</p> : null}
@@ -300,11 +328,13 @@ function CartLine({
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-5">
             <div className="flex h-11 items-center rounded border border-edge font-semibold sm:h-[38px]">
+              {/* A button that has gone as far as it can isn't switched off, or the keyboard would lose its place on it. */}
               <button
+                aria-disabled={isFewest}
                 aria-label={`One fewer ${name}`}
-                className="grid h-full w-10 place-items-center text-lg hover:bg-linen disabled:cursor-not-allowed disabled:text-edge"
-                disabled={isPending || quantity <= 1}
-                onClick={() => onUpdateQuantity(quantity - 1)}
+                className={`${step} ${isFewest ? stepIsOff : ""}`}
+                disabled={isPending}
+                onClick={() => (isFewest ? undefined : onUpdateQuantity(quantity - 1))}
                 type="button"
               >
                 −
@@ -313,10 +343,11 @@ function CartLine({
                 {quantity}
               </span>
               <button
+                aria-disabled={isMost}
                 aria-label={`One more ${name}`}
-                className="grid h-full w-10 place-items-center text-lg hover:bg-linen disabled:cursor-not-allowed disabled:text-edge"
-                disabled={isPending || quantity >= mostAllowed || Boolean(product.store.pause)}
-                onClick={() => onUpdateQuantity(quantity + 1)}
+                className={`${step} ${isMost ? stepIsOff : ""}`}
+                disabled={isPending}
+                onClick={() => (isMost ? undefined : onUpdateQuantity(quantity + 1))}
                 type="button"
               >
                 +
