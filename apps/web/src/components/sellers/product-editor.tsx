@@ -16,6 +16,7 @@ import Link from "@/components/ui/link";
 import { Loading, Notice } from "@/components/ui/states";
 import { StatusText } from "@/components/ui/status";
 import { Category, getCategories } from "@/lib/categories";
+import { Fees, getFees } from "@/lib/fees";
 import { formatDays, formatMoney, messageFrom } from "@/lib/format";
 import { findProblems, isDraft, listMissing, type ProductForm } from "@/lib/product-form";
 import { afterSaving, deleteProductDraft, getSellerProduct, type ProductStatus, type SellerProductDetail } from "@/lib/seller-products";
@@ -41,7 +42,7 @@ function tellSaved(before: ProductStatus, now: ProductStatus, isOpen: boolean) {
 }
 
 export function ProductEditor({ productId }: { productId: string }) {
-  const get = useCallback((token: string) => Promise.all([afterSaving().then(() => getSellerProduct(productId, token)), getCategories()]), [productId]);
+  const get = useCallback((token: string) => Promise.all([afterSaving().then(() => getSellerProduct(productId, token)), getCategories(), getFees().catch(() => null)]), [productId]);
   const { data, error, reload } = useOwnData(get, "We couldn’t open that product. Please try again.");
 
   return (
@@ -50,7 +51,7 @@ export function ProductEditor({ productId }: { productId: string }) {
         Your products
       </Link>
       {data ? (
-        <Editor categories={data[1]} key={productId} product={data[0]} />
+        <Editor categories={data[1]} fees={data[2]} key={productId} product={data[0]} />
       ) : error ? (
         <Notice className="mt-6">
           {error}{" "}
@@ -65,7 +66,7 @@ export function ProductEditor({ productId }: { productId: string }) {
   );
 }
 
-function Editor({ categories, product }: { categories: Category[]; product: SellerProductDetail }) {
+function Editor({ categories, fees, product }: { categories: Category[]; fees: Fees | null; product: SellerProductDetail }) {
   const { edit, form, hasUnsavable, isChanged, isSaving, pause, problem, resume, save, saved, setProblem } = useProductForm(product);
   const [dialog, setDialog] = useState<"delete" | "preview" | null>(null);
   const [message, setMessage] = useState("");
@@ -169,6 +170,7 @@ function Editor({ categories, product }: { categories: Category[]; product: Sell
             )}
             <CategoryField
               categories={isKnown ? categories : [...categories, { ...product.category, description: null, hasSale: false, parentId: null }]}
+              fees={fees}
               onChange={(categoryId) => (categoryId ? change({ categoryId }) : undefined)}
               value={form.categoryId}
             />
