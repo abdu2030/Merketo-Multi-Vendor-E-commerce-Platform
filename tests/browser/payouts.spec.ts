@@ -14,6 +14,8 @@ const adminId = process.env.MARKETO_E2E_ADMIN_ID!;
 const adminEmail = adminId + "@example.invalid";
 const stall = "Paid Pots " + run.slice(0, 8);
 const ago = (days: number) => new Date(Date.now() - days * DAY);
+/** More of the account number +251 91 234 5678 than its last four digits. Long enough that a random order number hardly ever looks like it. */
+const accountNumber = /91\s?234|\d\s?5678/;
 let storeId: string;
 let productId: string;
 let payoutId: string;
@@ -110,7 +112,7 @@ test("a seller sees what they get and when, and says where to send it", async ({
   await expect(main(page).getByText("Telebirr, to the account of Selam Seller that ends in 5678.")).toBeVisible();
   await expect(main(page).getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Change it" })).toBeVisible();
-  await expect(main(page)).not.toContainText("234");
+  await expect(main(page)).not.toContainText(accountNumber);
   await expectToFit(page);
 });
 
@@ -131,7 +133,7 @@ test("the money is sent, comes back and is sent again, and the seller can follow
   await expect(row).toHaveCount(0);
   await admin.getByRole("button", { name: "Sent", exact: true }).click();
   await expect(row).toContainText("To Telebirr, Selam Seller, ends in 5678, reference FT-42");
-  await expect(row).not.toContainText("234");
+  await expect(row).not.toContainText(accountNumber);
 
   await theirs.reload();
   await expect(figure(theirs, "Sent to you so far")).toContainText("$59.00");
