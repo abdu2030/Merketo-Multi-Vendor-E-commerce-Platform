@@ -93,6 +93,7 @@ export function ProfileDetails() {
           findProblems={(details) => problemsWith(details, ["fullName", "phone"])}
           onClose={() => setIsChanging(false)}
           onSave={async ({ fullName, phone }) => {
+            setIsSaved(false);
             const saved = await updateProfile(accessToken, { fullName, phone });
             setProfile(saved);
             keepUser(saved);
