@@ -13,6 +13,7 @@ const adminEmail = adminId + "@example.invalid";
 const seller = `fees-seller-${run}@example.invalid`;
 const newcomer = `fees-newcomer-${run}@example.invalid`;
 const [jewellery, rings, books] = ["Jewellery", "Rings", "Books"].map((name) => `${name} ${short}`);
+let productId: string;
 let ringsId: string;
 
 // Sellers read what the administrator sets in the first test.
@@ -24,8 +25,11 @@ test.beforeAll(async () => {
   ringsId = (await db.category.create({ data: { name: rings, slug: "rings-" + run, parentId } })).id;
   await db.category.create({ data: { name: books, slug: "books-" + run } });
   await db.user.create({ data: { email: newcomer, fullName: "Nardos Newcomer", passwordHash, role: "BUYER" } });
-  await db.user.create({ data: { email: seller, fullName: "Fana Seller", passwordHash, role: "SELLER", sellerProfile: { create: { status: "APPROVED",
-    store: { create: { name: "Fee stall", slug: "fees-" + run, description: "Fixture stall for tests.", status: "APPROVED" } } } } } });
+  const { sellerProfile } = await db.user.create({ data: { email: seller, fullName: "Fana Seller", passwordHash, role: "SELLER", sellerProfile: { create: { status: "APPROVED",
+    store: { create: { name: "Fee stall", slug: "fees-" + run, description: "Fixture stall for tests.", status: "APPROVED",
+      products: { create: { title: "Silver ring", slug: "silver-ring-" + run, description: "Fixture", priceCents: 2000, stockQuantity: 9, categoryId: ringsId } } } } } } },
+    include: { sellerProfile: { include: { store: { include: { products: true } } } } } });
+  productId = sellerProfile!.store!.products[0].id;
   await db.user.upsert({ where: { id: adminId }, update: { passwordHash, role: "ADMIN", adminTotpLastStep: null },
     create: { id: adminId, email: adminEmail, fullName: "Fixture Administrator", passwordHash, role: "ADMIN" } });
   await db.feeRate.deleteMany();
@@ -127,18 +131,38 @@ test("an administrator sets the usual fee, and other ones for categories", async
   await expect(page.getByText("Someone else changed")).toHaveCount(0);
 });
 
-test("a seller reads the fees where the money is", async ({ page }) => {
+test("a seller reads the fees where the money and the category are", async ({ page }) => {
   await signIn(page, seller);
   await page.goto("/dashboard/seller/payouts");
   await expect(main(page)).toContainText("We keep 8.5% of the price when something sells, and nothing of what buyers pay for delivery.");
   await expect(main(page)).toContainText(`It’s 12.25% for ${jewellery} and 5% for ${rings} (in ${jewellery}).`);
   await expectToFit(page);
 
-  // Someone can still see their money when the fees don't load.
+  await page.goto("/dashboard/seller/products/" + productId);
+  const category = page.getByLabel("Category");
+  await expect(category).toHaveAccessibleDescription("We keep 5% of the price when it sells.");
+  await category.selectOption({ label: jewellery });
+  await expect(category).toHaveAccessibleDescription("We keep 12.25% of the price when it sells.");
+  await category.selectOption({ label: books });
+  await expect(category).toHaveAccessibleDescription("We keep 8.5% of the price when it sells.");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  // Someone can still work, and see their money, when the fees don't load.
   await page.route(api + "/fees", (route) => route.abort());
-  await page.reload();
+  await page.goto("/dashboard/seller/products/new");
+  await category.selectOption({ label: books });
+  await expect(page.getByText(/^We keep/)).toHaveCount(0);
+  await page.goto("/dashboard/seller/products/" + productId);
+  await expect(category).toHaveAccessibleDescription("");
+  await expect(category.getByRole("option", { name: books })).toBeAttached();
+  await page.goto("/dashboard/seller/payouts");
   await expect(page.getByText("Sent to you so far")).toBeVisible();
   await expect(main(page)).not.toContainText("% of the price");
+  await page.unroute(api + "/fees");
+  await page.goto("/dashboard/seller/products/new");
+  await expect(category).toHaveAccessibleDescription("");
+  await category.selectOption({ label: inside });
+  await expect(category).toHaveAccessibleDescription("We keep 5% of the price when it sells.");
 });
 
 test("someone who wants to open a stall reads the fees first", async ({ page }) => {
