@@ -50,7 +50,7 @@ export function CollectionView({ collection: { photo, products, text, title } }:
       {products.length ? (
         <>
           <p className="mb-5 mt-8 text-muted">{plural(products.length, "product")}</p>
-          <ProductGrid products={products} />
+          <ProductGrid heading="h2" products={products} />
         </>
       ) : (
         <div className="mt-8">

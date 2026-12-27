@@ -109,7 +109,7 @@ export default async function StallPage({ params, searchParams }: Props) {
               Check your connection, wait a minute, then try again.
             </Empty>
           ) : products.items.length ? (
-            <ProductGrid className="sm:grid-cols-3 lg:grid-cols-4" products={products.items} />
+            <ProductGrid className="sm:grid-cols-3 lg:grid-cols-4" heading="h2" products={products.items} />
           ) : (
             <Empty
               action={

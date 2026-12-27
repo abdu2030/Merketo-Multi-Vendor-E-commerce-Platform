@@ -40,7 +40,7 @@ export function ShopFooter() {
           </Link>
         </div>
         {columns.map(({ links, title }) => (
-          <nav aria-label={title} key={title}>
+          <nav aria-label={`${title} links`} key={title}>
             <h3 className="font-sans text-base font-semibold tracking-normal">{title}</h3>
             <ul className="mt-1">
               {links.map(({ href, label }) => (

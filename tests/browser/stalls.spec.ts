@@ -45,7 +45,7 @@ async function signIn(page: Page, who: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 }
-const pieces = (page: Page) => page.getByRole("region", { name: "Products", exact: true }).getByRole("heading", { level: 3 });
+const pieces = (page: Page) => page.getByRole("region", { name: "Products", exact: true }).getByRole("heading", { level: 2 });
 
 test("a visitor finds a stall's words, pieces and reviews on its own page", async ({ page }) => {
   await page.goto("/products/speckled-tumbler-" + run);
@@ -120,7 +120,7 @@ test("a shopper follows a stall, finds it in their account and stops again", asy
 
   await page.getByRole("link", { name: "See all you follow" }).click();
   await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
-  await page.getByRole("link", { name: "Visit " + name }).click();
+  await page.getByRole("link", { name: new RegExp("^Visit stall ?, " + name) }).click();
   await page.getByRole("button", { name: "Stop following" }).click();
   await expect(page.getByRole("button", { name: "Follow stall" })).toBeVisible();
   // Someone else who follows it still does.

@@ -38,7 +38,7 @@ async function signIn(page: Page, who: string) {
   await expect(page).toHaveURL(/\/dashboard$/);
 }
 const heart = (page: Page, title: string) => page.getByRole("button", { name: "Save " + title, exact: true });
-const cards = (page: Page) => page.getByRole("main").getByRole("heading", { level: 3 });
+const cards = (page: Page) => page.getByRole("main").getByRole("listitem").getByRole("heading", { level: 2 });
 const savedBy = async (who: string) => (await db.savedProduct.findMany({ where: { user: { email: email(who) } }, orderBy: { createdAt: "desc" }, include: { product: true } })).map(({ product }) => product.title);
 
 test("a visitor saves without an account, and signing in keeps the list", async ({ page }) => {
