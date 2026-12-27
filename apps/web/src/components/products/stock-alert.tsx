@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
+import { moveOnTo } from "@/components/ui/move-to";
 import { messageFrom } from "@/lib/format";
 import { askForStockAlert } from "@/lib/stock-alerts";
 
@@ -41,7 +42,7 @@ export function StockAlert({ name, productId, variantId }: { name: string; produ
 
   if (askedFor) {
     return (
-      <p className="break-words text-sm" role="status">
+      <p className="break-words text-sm outline-none" ref={moveOnTo} role="status">
         We’ll email {askedFor} once, when it’s back.
       </p>
     );
