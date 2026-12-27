@@ -372,6 +372,9 @@ Admin routes require an authenticated `ADMIN` user.
 | GET | `/admin/returns/:returnId/messages` | What the buyer and the stall wrote about that order, 30 at a time (`before`). Answers 404 when the return doesn't wait for an administrator, and the audit log keeps who read it |
 | POST | `/admin/orders/:orderId/refunds` | Give money back for one stall's part (`storeId`) of an order |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | When a refund didn't get through: send it `AGAIN` after a bank refused it, or note that the buyer got it `ANOTHER_WAY` |
+| GET | `/admin/team` | Administrators and support staff |
+| POST | `/admin/team` | Make the account with this `email` one of the support staff. Answers 404 when there is no account, and 409 when they can't join, with the reason |
+| DELETE | `/admin/team/:userId` | Take someone off the support staff. They stay a buyer |
 | GET | `/admin/stuck-payments` | Payments that never became an order, and whose refund doesn't get to the buyer, 20 on a `page` |
 | POST | `/admin/stuck-payments/:id/settle` | Note that the buyer got the money another way, so that we stop trying. Answers 409 during a try, and when it was already settled |
 

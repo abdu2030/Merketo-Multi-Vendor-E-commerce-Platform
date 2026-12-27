@@ -66,7 +66,7 @@ Principles applied:
 | POST | `/chats/products/:productId`, `/chats/orders/:orderId` | Yes | Any authenticated user | A product in the shop, or `Order.id + buyerId` with a stall that is in it; never their own stall | The message |
 | POST | `/chats/:chatId/messages`, `/chats/:chatId/read`, `/chats/:chatId/reports` | Yes | Any authenticated user | `Chat.id + buyerId`; 404 if not owned; 409 after an administrator closed it | The message, or none |
 | GET, POST | `/visitor-orders/:linkKey/chats`, and the others | No | Whoever has the link | The key of one order; only conversations about that order | What the buyer and the stall wrote |
-| POST | `/seller-applications` | Yes | Any authenticated user | Application created for `user.id` | Own application data |
+| POST | `/seller-applications` | Yes | Any authenticated user but the marketplace team | Application created for `user.id` | Own application data |
 | GET | `/seller-applications/me` | Yes | Any authenticated user | Application lookup by `user.id` | Own seller application |
 | GET | `/seller/dashboard` | Yes | SELLER | Store resolved by `sellerProfile.userId = user.id` | Own store metrics only |
 | GET | `/seller/today` | Yes | SELLER | Approved store resolved by `user.id` | Own orders to send with the city, without the buyer's name or address; own sales, rating and stock |
@@ -153,6 +153,9 @@ Principles applied:
 | PATCH | `/admin/seller-applications/:id/approve` | Yes | ADMIN | Admin role gate; actor from `user.id` | Reviewed seller application |
 | PATCH | `/admin/seller-applications/:id/reject` | Yes | ADMIN | Admin role gate; actor from `user.id` | Reviewed seller application |
 | PATCH | `/admin/seller-applications/:id/suspend` | Yes | ADMIN | Admin role gate; actor from `user.id` | Suspended seller account/store |
+| GET | `/admin/team` | Yes | ADMIN | Admin role gate | Names and email addresses of the team |
+| POST | `/admin/team` | Yes | ADMIN | Admin role gate; actor from `user.id`; only a buyer with a confirmed email address and no stall; signs them out everywhere | None |
+| DELETE | `/admin/team/:userId` | Yes | ADMIN | Admin role gate; actor from `user.id`; only support staff, never an administrator; signs them out everywhere | None |
 | GET, PUT | `/admin/tax` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 if someone else changed it first | The tax for each country |
 
 ## Areas Without Current Public Endpoints

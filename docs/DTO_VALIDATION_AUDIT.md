@@ -20,6 +20,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /auth/refresh` | `RefreshTokenDto` or HTTP-only cookie | Explicit refresh-session rotation fields inside transaction |
 | `POST /auth/logout` | `RefreshTokenDto` or HTTP-only cookie | Explicit `revokedAt` update for the token family found by hash |
 | `PUT /users/profile` | `UpdateProfileDto` | Name without links, and phone number; explicit fields, with the user from the token |
+| `POST /admin/team` | `AddToTeamDto` | Only an email address, to find the account. The role never comes from the request |
 | `POST /users/addresses` | `AddressDto` | Explicit address field mapping with `userId` from token |
 | `PUT /users/addresses/:addressId` | `AddressDto` + `ParseCuidPipe` | Explicit address field mapping, only where the id and the user from the token match |
 | `DELETE /users/addresses/:addressId` | `ParseCuidPipe` route param | Owner-scoped delete by address id and user id |

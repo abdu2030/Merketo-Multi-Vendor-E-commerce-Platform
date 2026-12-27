@@ -93,7 +93,7 @@ describe("Authorization and ownership controls", () => {
   it("prevents a normal user from accessing admin endpoints", () => {
     const guard = new RolesGuard({
       getAllAndOverride: jest.fn().mockReturnValue([Role.ADMIN])
-    } as unknown as Reflector);
+    } as unknown as Reflector, {} as PrismaService);
     const request = buildRequest({ id: "user_1", role: Role.BUYER });
 
     expect(() => guard.canActivate(buildHttpContext(request))).toThrow(ForbiddenException);

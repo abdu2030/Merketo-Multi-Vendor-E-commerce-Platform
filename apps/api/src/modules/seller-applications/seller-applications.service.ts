@@ -43,15 +43,19 @@ export class SellerApplicationsService {
         select: sellerApplicationSelect
       });
 
-      await tx.user.updateMany({
+      const { count } = await tx.user.updateMany({
         where: {
           id: userId,
-          role: Role.BUYER
+          role: { in: [Role.BUYER, Role.PENDING_SELLER] }
         },
         data: {
           role: Role.PENDING_SELLER
         }
       });
+
+      if (!count) {
+        throw new ConflictException("The marketplace team sees every stall’s orders, so this account can’t open one.");
+      }
 
       return application;
     });
