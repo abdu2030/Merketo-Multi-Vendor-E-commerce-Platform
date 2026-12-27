@@ -72,6 +72,18 @@ export class AdminOrdersService {
     return { ...detail, returns, stuckRefundIds: stuck.map(({ id }) => id) };
   }
 
+  /** Support staff look things up. They don't decide anything, and don't need the payment company's number. */
+  async getOneForSupport(orderId: string) {
+    const { payment, returns, ...order } = await this.getOne(orderId);
+
+    return {
+      ...order,
+      payment: payment && { ...payment, providerRef: undefined },
+      returns: returns.map((one) => ({ ...one, answers: [], sendBackTo: null })),
+      stuckRefundIds: []
+    };
+  }
+
   async updateStatus(orderId: string, adminUserId: string, dto: UpdateAdminOrderStatusDto) {
     const nextStatus = normalizeOptionalStatus(dto.status);
 

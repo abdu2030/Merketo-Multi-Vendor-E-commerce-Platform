@@ -162,6 +162,7 @@ export class AdminReturnsController {
   ) {}
 
   @Get(":returnId/messages")
+  @Roles(Role.ADMIN, Role.SUPPORT)
   readMessages(@CurrentUser() user: AuthenticatedUser, @Param("returnId", ParseCuidPipe) returnId: string, @Query() { before }: ReadChatDto) {
     return this.messages.read(user.id, returnId, before);
   }

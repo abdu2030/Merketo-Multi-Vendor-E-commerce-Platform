@@ -13,7 +13,7 @@ import { chatsOf, lockChat, Party, reportedChat } from "./whose-chat";
 const CHATS_ON_A_PAGE = 20;
 const closed = { closedAt: { not: null } } satisfies Prisma.ChatWhereInput;
 
-/** Conversations where one side found something wrong. An administrator can read these, and no others. */
+/** Conversations where one side found something wrong. Administrators and support staff can read these, and no others. */
 @Injectable()
 export class ReportedChatsService {
   constructor(
@@ -54,14 +54,14 @@ export class ReportedChatsService {
   }
 
   /** The log says who read what people wrote to each other. */
-  async read(adminId: string, id: string, before?: string) {
+  async read(readerId: string, id: string, before?: string) {
     const chat = await this.prisma.chat.findFirst({ where: { id, OR: [reportedChat, closed] }, select: withReports });
 
     if (!chat) {
       throw new NotFoundException("Nobody has reported this conversation, or it was decided already.");
     }
 
-    await this.auditLogs.create({ actorUserId: adminId, action: "ADMIN_CHAT_READ", entity: "Chat", entityId: id });
+    await this.auditLogs.create({ actorUserId: readerId, action: "ADMIN_CHAT_READ", entity: "Chat", entityId: id });
 
     return { ...describeReported(chat), ...(await readMessages(this.prisma, id, before)) };
   }

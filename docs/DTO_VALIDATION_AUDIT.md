@@ -40,7 +40,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /chats/orders/:orderId`, and the same for visitors | `WriteToStallDto` | A text without links, and a stall that has to be in the order |
 | `POST /chats/products/:productId`, `/chats/:chatId/messages`, `/seller/chats/orders/:orderId`, and the same for visitors and stalls | `WriteDto` + `ParseCuidPipe` | A text without links; who writes and the time come from the server |
 | `POST /chats/:chatId/read`, and the same for visitors and stalls | `MarkReadDto` | A message that has to be in the same conversation |
-| `POST /chats/:chatId/reports`, and the same for visitors and stalls | `ReportChatDto` | One of four reasons, and a note that only administrators read |
+| `POST /chats/:chatId/reports`, and the same for visitors and stalls | `ReportChatDto` | One of four reasons, and a note that only the marketplace team reads |
 | `POST /admin/chats/:chatId/decision` | `DecideChatDto` + `ParseCuidPipe` | One of three decisions; a reason is needed to close one |
 | `POST /seller-applications` | `CreateSellerApplicationDto` | Explicit application fields with `userId` from token |
 | `PATCH /seller/store/settings` | `UpdateStoreSettingsDto` | Explicit seller profile/store update maps; the awning is one of five known colours |
@@ -61,7 +61,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /orders/:orderId/returns/photos`, `POST /visitor-orders/:linkKey/returns/photos` | `PhotoDto` | Only the photo itself, so the API never fetches an address from a buyer |
 | `POST /orders/:orderId/returns/:returnId/sent`, and the same for visitors | `SendBackDto` | A courier's name and a number, both without a web address |
 | `POST /orders/:orderId/returns/:returnId/arrived`, and the same for visitors | `ArrivedDto` | Things in that return, each once, and how many |
-| `POST /orders/:orderId/returns/:returnId/help`, and the same for visitors | `AskForHelpDto` | A note that only administrators read |
+| `POST /orders/:orderId/returns/:returnId/help`, and the same for visitors | `AskForHelpDto` | A note that only the marketplace team reads |
 | `POST /seller/returns/:returnId/answer`, `POST /admin/returns/:returnId/answer` | `AnswerReturnDto` + `ParseCuidPipe` | One of two answers, and a text without links |
 | `GET /admin/returns/:returnId/messages` | `ReadChatDto` + `ParseCuidPipe` | The id of the oldest message that is on the page already |
 | `POST /orders/:id/cancel`, `POST /visitor-orders/:linkKey/cancel` | `CancelOrderDto` | The amount is only compared, never paid out |

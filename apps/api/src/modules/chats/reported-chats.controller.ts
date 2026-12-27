@@ -16,13 +16,15 @@ export class ReportedChatsController {
   constructor(private readonly chats: ReportedChatsService) {}
 
   @Get()
+  @Roles(Role.ADMIN, Role.SUPPORT)
   list(@Query() query: ListReportedChatsDto) {
     return this.chats.list(query);
   }
 
   @Get(":chatId")
-  read(@CurrentUser() { id: adminId }: AuthenticatedUser, @Param("chatId", ParseCuidPipe) id: string, @Query() { before }: ReadChatDto) {
-    return this.chats.read(adminId, id, before);
+  @Roles(Role.ADMIN, Role.SUPPORT)
+  read(@CurrentUser() { id: readerId }: AuthenticatedUser, @Param("chatId", ParseCuidPipe) id: string, @Query() { before }: ReadChatDto) {
+    return this.chats.read(readerId, id, before);
   }
 
   @Post(":chatId/decision")

@@ -4,7 +4,7 @@ import { readMessages } from "../chats/describe-chat";
 import { PrismaService } from "../prisma/prisma.service";
 import { needsMarketplace } from "./what-can-come-back";
 
-/** What a buyer and a stall wrote to each other about an order, for the administrator who has to decide between them. */
+/** What a buyer and a stall wrote to each other about an order, for the administrator who has to decide between them, and for support staff. */
 @Injectable()
 export class DisputeMessagesService {
   constructor(
@@ -13,7 +13,7 @@ export class DisputeMessagesService {
   ) {}
 
   /** Only while a return waits for the marketplace. The log says who read what. */
-  async read(adminId: string, returnId: string, before?: string) {
+  async read(readerId: string, returnId: string, before?: string) {
     const parties = await this.prisma.orderReturn.findFirst({ where: { id: returnId, ...needsMarketplace() }, select: { orderId: true, storeId: true } });
 
     if (!parties) {
@@ -26,7 +26,7 @@ export class DisputeMessagesService {
       return { messages: [], hasEarlier: false };
     }
 
-    await this.auditLogs.create({ actorUserId: adminId, action: "ADMIN_CHAT_READ", entity: "Chat", entityId: chat.id, metadata: { returnId } });
+    await this.auditLogs.create({ actorUserId: readerId, action: "ADMIN_CHAT_READ", entity: "Chat", entityId: chat.id, metadata: { returnId } });
 
     return readMessages(this.prisma, chat.id, before);
   }
