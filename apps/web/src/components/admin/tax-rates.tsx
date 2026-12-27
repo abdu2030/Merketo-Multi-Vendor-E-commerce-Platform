@@ -1,63 +1,35 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { useAuth } from "@/components/auth/auth-provider";
+import { SettingsNotice } from "@/components/admin/settings-notice";
+import { useSettings } from "@/components/admin/use-settings";
 import { Field } from "@/components/ui/field";
 import { Loading, Notice, PageHead } from "@/components/ui/states";
-import { useLeaveWarning } from "@/components/ui/use-leave-warning";
-import { ApiError } from "@/lib/api";
-import { formatMoney, messageFrom } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
+import { readPercentage } from "@/lib/percentage";
 import { countryCodes, placeName } from "@/lib/places";
 import { getTaxRates, saveTaxRates, type TaxRate } from "@/lib/tax";
-
-const HIGHEST_BASIS_POINTS = 5000;
 
 /** Everything as typed, until it is saved. */
 type RateForm = { country: string; percentage: string; onDelivery: boolean };
 
+const settings = {
+  get: async (accessToken: string) => (await getTaxRates(accessToken)).rates,
+  problems: { load: "We couldn’t load the taxes. Please try again.", save: "We couldn’t save the taxes. Please try again." },
+  put: async (accessToken: string, from: TaxRate[], to: TaxRate[]) => (await saveTaxRates(accessToken, from, to)).rates,
+  toForm
+};
+
 export function TaxRates() {
-  const { accessToken } = useAuth();
-  const [saved, setSaved] = useState<TaxRate[] | null>(null);
-  const [rates, setRates] = useState<RateForm[]>([]);
+  const { change: setRates, clear, error, load, save: saveTaxes, shown, state } = useSettings(settings);
   /** The country in the list below, until it is added. */
   const [chosen, setChosen] = useState("");
   const [isChecked, setIsChecked] = useState(false);
-  const [error, setError] = useState("");
-  const [isOutdated, setIsOutdated] = useState(false);
-  const [isDone, setIsDone] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const isSaving = state === "SAVING";
 
-  const show = useCallback((fresh: TaxRate[]) => {
-    setSaved(fresh);
-    setRates(toForm(fresh));
-    setChosen("");
-    setIsChecked(false);
-    setIsOutdated(false);
-  }, []);
-
-  const load = useCallback(async () => {
-    if (!accessToken) {
-      return;
-    }
-
-    setError("");
-
-    try {
-      show((await getTaxRates(accessToken)).rates);
-    } catch (caught) {
-      setError(messageFrom(caught, "We couldn’t load the taxes. Please try again."));
-    }
-  }, [accessToken, show]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  useLeaveWarning(Boolean(saved && JSON.stringify(rates) !== JSON.stringify(toForm(saved))));
-
-  if (!saved) {
+  if (!shown) {
     return (
       <>
         <PageHead title="Tax" />
@@ -75,12 +47,15 @@ export function TaxRates() {
     );
   }
 
+  const { form: rates } = shown;
+  const startOver = () => {
+    setChosen("");
+    setIsChecked(false);
+  };
+
   /** Changes the list, then puts the cursor where someone goes on. */
   const change = (changed: RateForm[], thenFocus?: string) => {
-    flushSync(() => {
-      setIsDone(false);
-      setRates(changed);
-    });
+    flushSync(() => setRates(changed));
 
     if (thenFocus) {
       formRef.current?.querySelector<HTMLElement>(thenFocus)?.focus();
@@ -95,8 +70,7 @@ export function TaxRates() {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setIsDone(false);
-    setError("");
+    clear();
 
     // Someone who chose a country and forgot to press Add still wants it.
     if (chosen) {
@@ -108,21 +82,13 @@ export function TaxRates() {
 
     flushSync(() => setIsChecked(true));
 
-    if (!accessToken || !saved || taxes.some(({ basisPoints }) => !basisPoints)) {
+    if (taxes.some(({ basisPoints }) => !basisPoints)) {
       formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
 
-    setIsSaving(true);
-
-    try {
-      show((await saveTaxRates(accessToken, saved, taxes)).rates);
-      setIsDone(true);
-    } catch (caught) {
-      setIsOutdated(caught instanceof ApiError && caught.status === 409);
-      setError(messageFrom(caught, "We couldn’t save the taxes. Please try again."));
-    } finally {
-      setIsSaving(false);
+    if (await saveTaxes(taxes)) {
+      startOver();
     }
   }
 
@@ -167,21 +133,7 @@ export function TaxRates() {
           </p>
           <p className="mt-2 max-w-xl text-muted">Ask an accountant which countries you have to charge tax for, and how much.</p>
 
-          {error ? (
-            <Notice className="mt-6">
-              {error}{" "}
-              {isOutdated ? (
-                <button className="link" onClick={() => void load()} type="button">
-                  Load them again
-                </button>
-              ) : null}
-            </Notice>
-          ) : null}
-          {isDone ? (
-            <Notice className="mt-6" tone="good">
-              Saved. Shoppers see it right away. Orders already placed don’t change.
-            </Notice>
-          ) : null}
+          <SettingsNotice done="Saved. Shoppers see it right away. Orders already placed don’t change." error={error} onLoad={() => void load().then(startOver)} state={state} />
           <button className="btn mt-6" type="submit">
             {isSaving ? "Saving..." : "Save tax"}
           </button>
@@ -246,12 +198,4 @@ function toForm(rates: TaxRate[]): RateForm[] {
   return rates
     .map(({ basisPoints, country, onDelivery }) => ({ country, percentage: String(basisPoints / 100), onDelivery }))
     .sort((a, b) => placeName(a.country).localeCompare(placeName(b.country), "en"));
-}
-
-/** "15", "7.25", "7,25" and "15%" all work. The answer is in hundredths of a percent, or undefined when we can't use it. */
-function readPercentage(typed: string) {
-  const [, number] = /^(\d{1,3}(?:[.,]\d{1,2})?)\s*%?$/.exec(typed.trim()) ?? [];
-  const basisPoints = number ? Math.round(Number(number.replace(",", ".")) * 100) : 0;
-
-  return basisPoints > 0 && basisPoints <= HIGHEST_BASIS_POINTS ? basisPoints : undefined;
 }
