@@ -107,6 +107,7 @@ jobs:
       - run: node --test tests/disputes.cjs
       - run: node --test tests/team.cjs
       - run: node --test tests/fees.cjs
+      - run: node --test tests/reports.cjs
       - run: node --test tests/checkout-payments.cjs
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
