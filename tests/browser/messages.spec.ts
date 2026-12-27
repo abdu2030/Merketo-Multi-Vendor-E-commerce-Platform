@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { TOTP } from "otpauth";
+const { findBarriers } = require("./axe.cjs");
 const { database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
@@ -89,6 +90,7 @@ test("a shopper asks about a product, and the stall answers", async ({ browser, 
   await expect(page.getByRole("link", { name: "Message mug" })).toHaveAttribute("href", mug);
   await expect(messages(page)).toContainText("Can it go in the oven?");
   await expectToFit(page);
+  expect(await findBarriers(page), "a conversation").toEqual([]);
 
   // The email brings the seller here, also when they have to sign in first.
   const stall = await (await browser.newContext()).newPage();
@@ -123,6 +125,7 @@ test("a shopper asks about a product, and the stall answers", async ({ browser, 
   await menu.getByRole("link", { name: "Messages 1" }).click();
   const row = page.getByRole("main").getByRole("listitem");
   await expect(row).toContainText("Both, up to 200 degrees.New");
+  expect(await findBarriers(page), "the list of messages").toEqual([]);
   await expectToFit(page);
   await row.getByRole("link").click();
   await expect(messages(page)).toContainText("Both, up to 200 degrees.");

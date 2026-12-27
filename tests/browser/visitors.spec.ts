@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import Stripe from "stripe";
+const { findBarriers } = require("./axe.cjs");
 const { api, database, webhookSecret } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
@@ -87,6 +88,7 @@ test("a visitor fills a cart, pays with only an email, and finds the order again
   await confirmPayment(page);
   await expect(page.getByRole("heading", { name: "Your order is placed" })).toBeVisible();
   await expect(cartLink(page)).toHaveAccessibleName("Cart");
+  expect(await findBarriers(page), "after paying").toEqual([]);
 
   const order = await db.order.findFirstOrThrow({ where: { contactEmail: visitor } });
   expect(order).toMatchObject({ buyerId: null, contactName: "Vera Visitor", totalCents: 3750 });
@@ -95,6 +97,7 @@ test("a visitor fills a cart, pays with only an email, and finds the order again
   await expect(page.getByText(order.orderNumber)).toBeVisible();
   await expect(page.getByText("Visitor Street 1")).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  expect(await findBarriers(page), "an order without an account").toEqual([]);
   await expect(page.locator('meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");
   await cartLink(page).click();
   await expect(page.getByRole("heading", { name: "Your cart is empty" })).toBeVisible();

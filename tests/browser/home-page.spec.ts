@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient, Prisma } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { TOTP } from "otpauth";
+const { findBarriers } = require("./axe.cjs");
 const { api, database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
@@ -125,6 +126,7 @@ test("an admin builds the home page, sees it first, and then publishes it", asyn
   await expect(shopper).toHaveURL(/\/collections\/table-things-/);
   // In the order the admin chose.
   await expect(shopper.locator("#content li h2")).toHaveText([bowl, cup]);
+  expect(await findBarriers(shopper), "a collection").toEqual([]);
   expect(await db.auditLog.count({ where: { action: "HOME_PAGE_PUBLISHED", actorUserId: adminId } })).toBeGreaterThan(0);
   await shopper.context().close();
 });
