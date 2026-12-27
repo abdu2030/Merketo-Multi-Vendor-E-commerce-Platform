@@ -2,6 +2,7 @@ import {
   renderBackInStockEmail,
   renderChatEmail,
   renderEmailVerificationEmail,
+  renderJoinedTeamEmail,
   renderNotificationEmail,
   renderOrderConfirmationEmail,
   renderOrderReturnEmail,
@@ -13,6 +14,7 @@ import {
   renderSellerNewOrderEmail,
   renderSellerOrderReturnEmail,
   renderShippingUpdateEmail,
+  renderSignInCodeEmail,
   renderStallOpenEmail,
   renderWelcomeEmail
 } from "./email-templates";
@@ -273,6 +275,17 @@ describe("email templates", () => {
     const closed = renderChatEmail({ ...job, kind: "chat-closed", reason: "Asked for money elsewhere" });
     expect(closed.subject).toBe("We closed your conversation with Sara K. about Mug Bcc: x");
     expect(closed.text).toContain("\nReason: Asked for money elsewhere\n");
+  });
+
+  it("brings support staff their code, and says what to do when they didn't ask for one", () => {
+    const { html, subject, text } = renderSignInCodeEmail({ kind: "sign-in-code", to: "meron@marketo.example", recipientName: "<b>Meron</b>", code: "012345", expiresInMinutes: 10, resetUrl: "https://marketo.example/password-reset" });
+
+    // A code in the subject shows on a locked phone.
+    expect(subject).toBe("Your code to sign in to Velabro");
+    expect(text).toContain("Your code is 012345. It works once, for 10 minutes.");
+    expect(text).toContain("Choose a new password: https://marketo.example/password-reset");
+    expect(html).toContain("Hi &lt;b&gt;Meron&lt;/b&gt;,");
+    expect(renderJoinedTeamEmail({ kind: "joined-team", to: "meron@marketo.example", recipientName: "Meron", signInUrl: "https://marketo.example/login" }).text).toContain("Each time you sign in, we email you a code");
   });
 
   it("tells the buyer what the tax was", () => {

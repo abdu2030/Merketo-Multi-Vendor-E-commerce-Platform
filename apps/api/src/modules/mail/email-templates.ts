@@ -176,6 +176,37 @@ export function renderPasswordResetEmail(input: PasswordResetEmailInput): EmailT
   };
 }
 
+/** Only support staff sign in with one. */
+export function renderSignInCodeEmail(input: Extract<QueuedEmailJob, { kind: "sign-in-code" }> & { resetUrl: string }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const subject = "Your code to sign in to Velabro";
+  const body = [
+    `Your code is ${input.code}. It works once, for ${input.expiresInMinutes} minutes. Nobody at Velabro ever asks you for it.`,
+    "If you aren’t signing in right now, someone else knows your password. Choose a new one."
+  ];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "Choose a new password", input.resetUrl),
+    html: emailLayout({ preheader: body[0], heading: subject, greeting: `Hi ${name},`, body, actionLabel: "Choose a new password", actionUrl: input.resetUrl })
+  };
+}
+
+export function renderJoinedTeamEmail(input: Extract<QueuedEmailJob, { kind: "joined-team" }> & { signInUrl: string }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const subject = "You help buyers at Velabro now";
+  const body = [
+    "You can look up every order, and read the conversations that someone reported or that belong to a return we decide about. We keep a record of who reads which conversation.",
+    "You are signed out everywhere. Each time you sign in, we email you a code to type after your password."
+  ];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "Sign in", input.signInUrl),
+    html: emailLayout({ preheader: body[0], heading: subject, greeting: `Hi ${name},`, body, actionLabel: "Sign in", actionUrl: input.signInUrl })
+  };
+}
+
 export function renderEmailVerificationEmail(input: EmailVerificationEmailInput): EmailTemplate {
   const name = input.recipientName.trim() || "there";
   const subject = "Verify your Velabro email";
