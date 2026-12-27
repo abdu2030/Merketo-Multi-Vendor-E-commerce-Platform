@@ -89,6 +89,8 @@ export type OrderDetail = Omit<BuyerOrderSummary, "previewItems"> & {
     /** When each step began. Null for a step that was skipped, or that hasn't come yet. */
     packingAt: string | null;
     sentAt: string | null;
+    /** When it should be there. Null before it has left, and when the stall promised no days. */
+    expected: { from: string; to: string; isLate: boolean } | null;
     deliveredAt: string | null;
     product: {
       id: string;
