@@ -7,7 +7,7 @@ Principles applied:
 - Role decisions use `RolesGuard` and `@Roles(...)`.
 - Resource ownership is enforced in backend services with scoped queries or explicit owner checks.
 - Cross-owner resource-by-ID lookups return `404` where resource existence should be hidden.
-- Admin-only endpoints require both authentication and `Role.ADMIN`.
+- Admin-only endpoints require both authentication and `Role.ADMIN`. Support staff can only look things up, see `docs/support-staff.md`.
 
 | Method | Route | Auth Required | Allowed Roles | Ownership Check | Returned Sensitive Data |
 | --- | --- | --- | --- | --- | --- |
@@ -113,15 +113,15 @@ Principles applied:
 | GET | `/categories/tree` | No | Public | Public category tree | Public category data |
 | GET | `/admin/dashboard/stats` | Yes | ADMIN | Admin role gate | Platform aggregate data |
 | GET | `/admin/work` | Yes | ADMIN | Admin role gate | What waits for a decision, with the names of buyers and stalls |
-| GET | `/admin/orders` | Yes | ADMIN | Admin role gate | Admin order list with buyer contact/payment status |
-| GET | `/admin/orders/:id` | Yes | ADMIN | Admin role gate; 404 if missing | Admin order detail, includes provider ref |
+| GET | `/admin/orders` | Yes | ADMIN, SUPPORT | Role gate; support staff are looked up in the database each time | Admin order list with buyer contact/payment status |
+| GET | `/admin/orders/:id` | Yes | ADMIN, SUPPORT | The same; 404 if missing | Admin order detail, includes provider ref only for administrators |
 | PATCH | `/admin/orders/:id/status` | Yes | ADMIN | Admin role gate; actor from `user.id` | Admin order detail |
 | GET | `/admin/reviews` | Yes | ADMIN | Admin role gate | Reported reviews with their order id; never who reported them |
 | POST | `/admin/reviews/:reviewId/decision` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
-| GET | `/admin/chats`, `/admin/chats/:chatId` | Yes | ADMIN | Admin role gate; messages only of a conversation that was reported or closed, 404 otherwise; reading is logged | The reports, and the messages of that one |
+| GET | `/admin/chats`, `/admin/chats/:chatId` | Yes | ADMIN, SUPPORT | The same; messages only of a conversation that was reported or closed, 404 otherwise; reading is logged | The reports, and the messages of that one |
 | POST | `/admin/chats/:chatId/decision` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/returns/:returnId/answer` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
-| GET | `/admin/returns/:returnId/messages` | Yes | ADMIN | Admin role gate; only while the return waits for an administrator, otherwise 404; every look is in the audit log | What the buyer and the stall wrote about that order |
+| GET | `/admin/returns/:returnId/messages` | Yes | ADMIN, SUPPORT | The same; only while the return waits for an administrator, otherwise 404; every look is in the audit log | What the buyer and the stall wrote about that order |
 | POST | `/admin/orders/:orderId/refunds` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | Yes | ADMIN | Admin role gate; `Refund.id + orderId`; only when it didn't get through | None |
 | GET | `/admin/stuck-payments` | Yes | ADMIN | Admin role gate | Payments without an order, with the buyer's name and email address and the provider ref |

@@ -40,6 +40,7 @@ Primary user groups:
 | --- | --- | --- | --- |
 | Credential leakage from repository | Full service compromise | `.gitignore`, `.dockerignore`, placeholders, provider secret prompts, env validation | Continue secret scanning before every release. |
 | Account takeover by password or token abuse | Unauthorized buyer/seller/admin access | Password hashing, login rate limiting, reset token expiration/single use, refresh token rotation and reuse detection | Add MFA for admin accounts. |
+| A support account in the wrong hands | Names, addresses and orders of buyers | A code by email at every sign-in, read-only access to five routes, out at once when an administrator takes someone off the team, and a log of who read messages | Someone who controls the helper's mailbox gets in, because the code and a new password both go there. Ask helpers to protect it, and look at who is still in the team now and then. |
 | Broken object-level authorization | Cross-account order/address/product/revenue access | Authorization matrix, `@CurrentUser`, role guards, ownership-scoped queries, tests | Keep matrix updated with every new endpoint. |
 | Client-side price manipulation | Revenue loss/fraud | Backend calculates prices, totals, coupons, commissions, stock | Add provider-backed tax/shipping integrations if introduced. |
 | Fake payment completion | Orders marked paid without real funds | Stripe signature verification and provider status verification | Live Stripe webhook smoke test after deployment. |

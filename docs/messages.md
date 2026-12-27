@@ -34,7 +34,7 @@ The server looks every minute (`ChatMailer`). When messages have waited for 2 mi
 
 Either side can report a conversation, with a reason and a note. It counts once for each side until an administrator decides.
 
-**An administrator can't read a conversation that nobody reported.** The only exception is one about an order with a return that waits for us, and only until it is decided. See [returns.md](returns.md). The list shows what it is about and the reports. The ones that wait longest come first. Every look at the messages is written in the audit log (`ADMIN_CHAT_READ`).
+**An administrator can't read a conversation that nobody reported, and support staff can't either.** The only exception is one about an order with a return that waits for us, and only until it is decided. See [returns.md](returns.md). The list shows what it is about and the reports. The ones that wait longest come first. Every look at the messages is written in the audit log (`ADMIN_CHAT_READ`).
 
 | Decision | What happens |
 | --- | --- |

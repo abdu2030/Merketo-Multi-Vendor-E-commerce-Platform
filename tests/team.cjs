@@ -1,4 +1,4 @@
-// Who is in the team, and how support staff sign in.
+// Who is in the team, how support staff sign in, and what they see.
 // These tests run the compiled code against a real PostgreSQL database.
 const { test, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -7,6 +7,7 @@ const { PrismaClient } = require("@prisma/client");
 const { hash } = require("bcryptjs");
 
 const { RolesGuard } = require("../apps/api/dist/common/guards/roles.guard");
+const { AdminOrdersService } = require("../apps/api/dist/modules/admin-orders/admin-orders.service");
 const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
 const { AuthService } = require("../apps/api/dist/modules/auth/auth.service");
 const { EmailActionRateLimitService } = require("../apps/api/dist/modules/auth/email-action-rate-limit.service");
@@ -27,6 +28,7 @@ const emailQueue = { enqueue: async (_id, job) => emails.push(job) };
 const tokens = new JwtTokenService(config);
 const auth = new AuthService(config, tokens, new PasswordService(), prisma, {}, new LoginRateLimitService(config), emailQueue, new EmailActionRateLimitService());
 const team = new TeamService(prisma, new AuditLogsService(prisma), emailQueue);
+const orders = new AdminOrdersService(prisma);
 const password = "Team-" + randomUUID();
 const askForCode = { status: 401, message: "We emailed you a code. Enter it to sign in." };
 const badCode = { status: 401, message: /^That code is wrong, or too old/ };
@@ -158,4 +160,27 @@ test("someone who leaves the team is out at once", async () => {
   await assert.rejects(auth.refresh(refreshToken), { status: 401, message: "Invalid refresh token." });
   assert.equal((await signIn(helper)).user.role, "BUYER");
   await assert.rejects(team.remove(adminId, helper.id), { status: 409 });
+});
+
+test("support staff see an order without what only administrators need", async () => {
+  const buyer = await createUser();
+  const { sellerProfile } = await db.user.create({ include: { sellerProfile: { include: { store: { include: { products: true } } } } }, data: {
+    email: randomUUID() + "@example.invalid", fullName: "Selam Maker", passwordHash: "fixture", role: "SELLER",
+    sellerProfile: { create: { status: "APPROVED", store: { create: { name: "Team Pots", slug: randomUUID(), description: "Fixture", status: "APPROVED",
+      products: { create: { title: "Mug", slug: randomUUID(), description: "Fixture", priceCents: 2000, stockQuantity: 1, status: "APPROVED", category: { create: { name: "Team", slug: randomUUID() } } } } } } } } } });
+  const { id: storeId, products: [{ id: productId }] } = sellerProfile.store;
+  const { id } = await db.order.create({ data: { orderNumber: "TEAM-" + randomUUID(), buyerId: buyer.id, status: "DELIVERED", subtotalCents: 2000, totalCents: 2000, shippingAddress: { line1: "Test Street 1", city: "Addis Ababa", country: "ET" },
+    items: { create: { productId, storeId, productTitle: "Mug", unitPriceCents: 2000, quantity: 1, totalCents: 2000, paidCents: 2000, sellerFulfillmentStatus: "DELIVERED" } },
+    payment: { create: { providerRef: "cs_team_" + randomUUID(), amountCents: 2000, status: "PAID" } } } });
+  const { items: [{ id: orderItemId }] } = await db.order.findUniqueOrThrow({ where: { id }, include: { items: true } });
+  await db.orderReturn.create({ data: { orderId: id, storeId, reason: "FAULTY", status: "REFUSED", answeredBy: "SELLER", answeredAt: new Date(), answer: "It left here whole.", helpAskedAt: new Date(), helpNote: "They don’t answer.", items: { create: { orderItemId, quantity: 1, amountCents: 2000 } } } });
+  await db.orderReturn.create({ data: { orderId: id, storeId, reason: "FAULTY", status: "ACCEPTED", answeredBy: "SELLER", answeredAt: new Date(), answer: "The potter’s home" } });
+  await db.refund.create({ data: { orderId: id, storeId, amountCents: 100, decidedBy: "SELLER", status: "FAILED", reason: "Late" } });
+
+  const [full, seen] = [await orders.getOne(id), await orders.getOneForSupport(id)];
+  assert.deepEqual([full.stuckRefundIds.length, full.returns[0].answers.length > 0, /^cs_team_/.test(full.payment.providerRef)], [1, true, true]);
+  assert.deepEqual([seen.stuckRefundIds, seen.returns[0].answers, seen.payment.status], [[], [], "PAID"]);
+  assert.deepEqual([full.returns[0].sendBackTo, seen.returns[0].sendBackTo], ["The potter’s home", null]);
+  assert.equal(JSON.stringify(seen).includes("cs_team_"), false);
+  assert.deepEqual([seen.buyer.email, seen.returns[0].helpNote, seen.returns[0].needsUs], [buyer.email, "They don’t answer.", true]);
 });
