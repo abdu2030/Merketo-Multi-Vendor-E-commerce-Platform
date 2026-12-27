@@ -6,7 +6,7 @@ import { formatDay } from "@/lib/format";
 import type { HomeStall } from "@/lib/home-page";
 
 /** A stall with its own photo, or its newest product's, above a few things it sells. */
-export function StallCard({ heading: Heading = "h3", stall }: { heading?: "h2" | "h3"; stall: HomeStall }) {
+export function StallCard({ heading: Heading = "h3", isFirst, stall }: { heading?: "h2" | "h3"; isFirst?: boolean; stall: HomeStall }) {
   const { description, name, pause, photoUrl, products, slug } = stall;
   const [first] = products;
   const more = products.slice(photoUrl ? 0 : 1).slice(0, 2);
@@ -17,6 +17,7 @@ export function StallCard({ heading: Heading = "h3", stall }: { heading?: "h2" |
         <Photo
           alt={photoUrl ? `A photo from ${name}` : (first?.image?.altText ?? first?.title ?? "")}
           className="aspect-[4/3]"
+          isFirst={isFirst}
           sizes="(min-width: 640px) 50vw, 100vw"
           src={photoUrl ?? first?.image?.url}
         />
@@ -45,11 +46,11 @@ export function StallCard({ heading: Heading = "h3", stall }: { heading?: "h2" |
   );
 }
 
-export function StallGrid({ heading, stalls }: { heading?: "h2" | "h3"; stalls: HomeStall[] }) {
+export function StallGrid({ heading, isFirst, stalls }: { heading?: "h2" | "h3"; isFirst?: boolean; stalls: HomeStall[] }) {
   return (
     <div className={`grid gap-x-6 gap-y-12 sm:grid-cols-2 ${stalls.length > 2 ? "lg:grid-cols-3" : ""}`}>
-      {stalls.map((stall) => (
-        <StallCard heading={heading} key={stall.id} stall={stall} />
+      {stalls.map((stall, index) => (
+        <StallCard heading={heading} isFirst={isFirst && index < 2} key={stall.id} stall={stall} />
       ))}
     </div>
   );

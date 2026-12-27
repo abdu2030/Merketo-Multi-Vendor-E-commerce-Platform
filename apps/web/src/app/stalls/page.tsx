@@ -38,7 +38,7 @@ export default async function StallsPage({ searchParams }: Props) {
             Check your connection, wait a minute, then try again.
           </Empty>
         ) : stalls.items.length ? (
-          <StallGrid heading="h2" stalls={stalls.items} />
+          <StallGrid heading="h2" isFirst stalls={stalls.items} />
         ) : (
           <Empty
             action={

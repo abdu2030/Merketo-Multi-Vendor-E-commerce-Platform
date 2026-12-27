@@ -20,7 +20,6 @@ export function SignInFrame({ children }: { children: ReactNode }) {
         <Photo
           alt="A stall owner checking orders at a desk in her studio"
           className="hidden lg:block [&>img]:object-[60%_50%]"
-          eager
           src="/images/seller-studio.webp"
         />
       </div>

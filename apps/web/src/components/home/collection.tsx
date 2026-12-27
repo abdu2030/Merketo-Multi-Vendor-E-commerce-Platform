@@ -9,12 +9,14 @@ import type { Collection } from "@/lib/home-page";
 export function CollectionPanel({
   children,
   className = "",
+  isFirst,
   photo,
   text,
   title
 }: {
   children?: ReactNode;
   className?: string;
+  isFirst?: boolean;
   photo: { url: string; alt: string };
   text: string;
   title: ReactNode;
@@ -28,7 +30,7 @@ export function CollectionPanel({
           {children}
         </div>
       </div>
-      <Photo alt={photo.alt} className="h-[280px] sm:h-[400px] lg:h-[500px]" sizes="(min-width: 1024px) 50vw, 100vw" src={photo.url} />
+      <Photo alt={photo.alt} className="h-[280px] sm:h-[400px] lg:h-[500px]" isFirst={isFirst} sizes="(min-width: 1024px) 50vw, 100vw" src={photo.url} />
     </section>
   );
 }
@@ -40,7 +42,7 @@ export function CollectionView({ collection: { photo, products, text, title } }:
   return (
     <div className="page pt-6 lg:pt-10">
       {photo ? (
-        <CollectionPanel photo={photo} text={text} title={heading} />
+        <CollectionPanel isFirst photo={photo} text={text} title={heading} />
       ) : (
         <>
           {heading}
@@ -50,7 +52,7 @@ export function CollectionView({ collection: { photo, products, text, title } }:
       {products.length ? (
         <>
           <p className="mb-5 mt-8 text-muted">{plural(products.length, "product")}</p>
-          <ProductGrid heading="h2" products={products} />
+          <ProductGrid heading="h2" isFirst={!photo} products={products} />
         </>
       ) : (
         <div className="mt-8">
