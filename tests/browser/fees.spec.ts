@@ -10,14 +10,22 @@ const short = run.slice(0, 8);
 const password = randomUUID();
 const adminId = process.env.MARKETO_E2E_ADMIN_ID!;
 const adminEmail = adminId + "@example.invalid";
+const seller = `fees-seller-${run}@example.invalid`;
+const newcomer = `fees-newcomer-${run}@example.invalid`;
 const [jewellery, rings, books] = ["Jewellery", "Rings", "Books"].map((name) => `${name} ${short}`);
 let ringsId: string;
+
+// Sellers read what the administrator sets in the first test.
+test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   const passwordHash = await hash(password, 8);
   const { id: parentId } = await db.category.create({ data: { name: jewellery, slug: "jewellery-" + run } });
   ringsId = (await db.category.create({ data: { name: rings, slug: "rings-" + run, parentId } })).id;
   await db.category.create({ data: { name: books, slug: "books-" + run } });
+  await db.user.create({ data: { email: newcomer, fullName: "Nardos Newcomer", passwordHash, role: "BUYER" } });
+  await db.user.create({ data: { email: seller, fullName: "Fana Seller", passwordHash, role: "SELLER", sellerProfile: { create: { status: "APPROVED",
+    store: { create: { name: "Fee stall", slug: "fees-" + run, description: "Fixture stall for tests.", status: "APPROVED" } } } } } });
   await db.user.upsert({ where: { id: adminId }, update: { passwordHash, role: "ADMIN", adminTotpLastStep: null },
     create: { id: adminId, email: adminEmail, fullName: "Fixture Administrator", passwordHash, role: "ADMIN" } });
   await db.feeRate.deleteMany();
@@ -117,4 +125,30 @@ test("an administrator sets the usual fee, and other ones for categories", async
   await expect(fee(inside)).toHaveValue("5");
   await expect(usual).toHaveValue("8.5");
   await expect(page.getByText("Someone else changed")).toHaveCount(0);
+});
+
+test("a seller reads the fees where the money is", async ({ page }) => {
+  await signIn(page, seller);
+  await page.goto("/dashboard/seller/payouts");
+  await expect(main(page)).toContainText("We keep 8.5% of the price when something sells, and nothing of what buyers pay for delivery.");
+  await expect(main(page)).toContainText(`It’s 12.25% for ${jewellery} and 5% for ${rings} (in ${jewellery}).`);
+  await expectToFit(page);
+
+  // Someone can still see their money when the fees don't load.
+  await page.route(api + "/fees", (route) => route.abort());
+  await page.reload();
+  await expect(page.getByText("Sent to you so far")).toBeVisible();
+  await expect(main(page)).not.toContainText("% of the price");
+});
+
+test("someone who wants to open a stall reads the fees first", async ({ page }) => {
+  await signIn(page, newcomer);
+  await page.route(api + "/fees", (route) => route.abort());
+  await page.goto("/dashboard/seller/apply");
+  await expect(main(page)).toContainText("Couldn’t reach the marketplace.");
+  await page.unroute(api + "/fees");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(main(page)).toContainText("We keep 8.5% of the price when something sells");
+  await expect(main(page)).toContainText(`It’s 12.25% for ${jewellery} and 5% for ${rings} (in ${jewellery}).`);
+  await expectToFit(page);
 });

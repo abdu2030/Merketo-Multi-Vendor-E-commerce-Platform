@@ -131,7 +131,7 @@ export function SellerToday() {
             label={`Next payout, Friday ${formatDays(nextPayout.day, nextPayout.day, "short")}`}
             note={
               <Link className="link" href="/dashboard/seller/payouts">
-                {nextPayout.hasAccount ? `After our ${nextPayout.feeBasisPoints / 100}% fee` : "Add where to send it"}
+                {nextPayout.hasAccount ? "After our fee" : "Add where to send it"}
               </Link>
             }
             value={formatMoney(Math.max(nextPayout.amountCents, 0), "USD")}

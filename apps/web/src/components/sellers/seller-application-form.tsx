@@ -4,9 +4,11 @@ import Link from "@/components/ui/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { useOwnData } from "@/components/auth/use-own-data";
+import { FeeWords } from "@/components/sellers/fee-words";
 import { Field } from "@/components/ui/field";
 import { Notice, PageHead } from "@/components/ui/states";
-import { FEE_PERCENT } from "@/lib/brand";
+import { getFees } from "@/lib/fees";
 import { messageFrom } from "@/lib/format";
 import { createSellerApplication } from "@/lib/seller-applications";
 
@@ -29,6 +31,7 @@ const initialState: FormState = {
 export function SellerApplicationForm() {
   const router = useRouter();
   const { accessToken } = useAuth();
+  const { data: fees, error: feesError, reload: loadFees } = useOwnData(getFees, "We couldn’t load what we keep of a sale.");
   const [form, setForm] = useState(initialState);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -92,7 +95,20 @@ export function SellerApplicationForm() {
             Check your application
           </Link>
         </p>
-        <p className="mt-2">Once you sell something, we keep {FEE_PERCENT}% of its price, and nothing of what buyers pay for delivery.</p>
+        <p className="mt-2">
+          {fees ? (
+            <FeeWords fees={fees} />
+          ) : feesError ? (
+            <>
+              {feesError}{" "}
+              <button className="link" onClick={() => void loadFees()} type="button">
+                Try again
+              </button>
+            </>
+          ) : (
+            "One moment..."
+          )}
+        </p>
       </PageHead>
       <form className="mt-8 grid max-w-2xl gap-5" onSubmit={handleSubmit}>
         <Field label="Stall name">
