@@ -98,6 +98,33 @@ test("the list of countries comes after the page, and keeps the choice", async (
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+test("nothing jumps while the cart and the checkout load", async ({ browser }) => {
+  const page = await browser.newPage(phone);
+  await page.addInitScript(() => {
+    Object.assign(window, { moved: 0 });
+    new PerformanceObserver((list) => list.getEntries().forEach((entry) => ((window as never as { moved: number }).moved += (entry as never as { value: number }).value))).observe({ type: "layout-shift", buffered: true });
+  });
+  // The answers wait until the page has been seen without them.
+  let answer = () => {};
+  let seen = Promise.resolve();
+  await page.route("**/api/**", async (route) => {
+    await seen;
+    await route.continue();
+  });
+  for (const [path, waiting, ready] of [["/cart", "Loading your cart...", "Your cart is empty"], ["/saved", "Loading your list...", "Nothing saved yet"], ["/checkout", "Loading your checkout...", "Your cart is empty"]]) {
+    seen = new Promise((resolve) => (answer = resolve));
+    await page.goto(path);
+    await expect(page.getByText(waiting)).toBeVisible();
+    // The title is there before the answer.
+    if (path === "/checkout") await expect(page.getByRole("heading", { level: 1, name: "Checkout" })).toBeVisible();
+    answer();
+    await expect(page.getByRole("heading", { name: ready })).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as never as { moved: number }).moved), path).toBeLessThan(0.05);
+  }
+  await page.close();
+});
+
 test("when a page breaks, it says so in the shop's own frame, and trying again works", async ({ page }) => {
   await keepPhotos(page);
   const slug = `fast-jug-5-${run}`;

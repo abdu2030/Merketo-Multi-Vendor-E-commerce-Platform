@@ -245,8 +245,11 @@ function CheckoutPage() {
   if (authLoading || (isLoading && !cart)) {
     return (
       <CheckoutFrame>
-        <div className="page">
-          <Loading>Loading your checkout...</Loading>
+        <div className={columns}>
+          <div className={firstColumn}>
+            {pageTitle}
+            <Loading>Loading your checkout...</Loading>
+          </div>
         </div>
       </CheckoutFrame>
     );
@@ -317,9 +320,9 @@ function CheckoutPage() {
 
   return (
     <CheckoutFrame>
-      <div className="grid flex-1 lg:grid-cols-[1fr_540px]">
-        <div className="min-w-0 px-4 py-8 sm:px-6 lg:py-10 lg:pl-12 lg:pr-[72px] 2xl:pl-[calc((100vw-90rem)/2+3rem)]">
-          <h1 className="text-4xl lg:text-5xl">Checkout</h1>
+      <div className={columns}>
+        <div className={firstColumn}>
+          {pageTitle}
           {hasComeBack ? (
             <Notice className="mt-6" tone="good">
               You haven’t paid. Your cart is still saved, so you can try again.
@@ -420,6 +423,11 @@ function CheckoutPage() {
 function usualOf(addresses: Address[]) {
   return addresses.find(({ isDefault }) => isDefault)?.id ?? addresses[0]?.id ?? "";
 }
+
+// The same while the page loads, so that its title is there at once and stays where it is.
+const columns = "grid flex-1 lg:grid-cols-[1fr_540px]";
+const firstColumn = "min-w-0 px-4 py-8 sm:px-6 lg:py-10 lg:pl-12 lg:pr-[72px] 2xl:pl-[calc((100vw-90rem)/2+3rem)]";
+const pageTitle = <h1 className="text-4xl lg:text-5xl">Checkout</h1>;
 
 function CheckoutFrame({ children }: { children: React.ReactNode }) {
   return (
