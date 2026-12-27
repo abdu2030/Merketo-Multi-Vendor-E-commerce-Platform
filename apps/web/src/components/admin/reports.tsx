@@ -2,13 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useState } from "react";
+import { useAuth } from "@/components/auth/auth-provider";
 import { useOwnData } from "@/components/auth/use-own-data";
 import { Field } from "@/components/ui/field";
 import Link from "@/components/ui/link";
 import { Figure, Figures, Notice, PageHead } from "@/components/ui/states";
 import { SalesChart } from "@/components/work/sales-chart";
-import { formatCount, formatDay, formatDays, formatMoney, plural, problemsFrom } from "@/lib/format";
-import { daysOf, getReport, isUsualPeriod, Period, Report, UsualPeriod } from "@/lib/reports";
+import { formatCount, formatDay, formatDays, formatMoney, messageFrom, plural, problemsFrom } from "@/lib/format";
+import { daysOf, getReport, getReportFile, isUsualPeriod, Period, Report, ReportFile, UsualPeriod } from "@/lib/reports";
+import { saveFile } from "@/lib/save-file";
 
 const PATH = "/dashboard/admin/reports";
 const PROBLEM = "We couldn’t load the report. Please try again.";
@@ -17,6 +19,12 @@ const periods: { label: string; name: UsualPeriod }[] = [
   { label: "This month", name: "this-month" },
   { label: "Last month", name: "last-month" },
   { label: "This year", name: "this-year" }
+];
+const files: { file: ReportFile; label: string; text: string }[] = [
+  { file: "orders", label: "Orders", text: "A line for each order: what was paid, given back and kept as our fee. Without names and addresses." },
+  { file: "stalls", label: "Stalls", text: "Every stall that had an order, with its sales, delivery and our fee." },
+  { file: "days", label: "Sales by day", text: "The orders and sales of each day." },
+  { file: "searches", label: "Searches without results", text: "Everything people looked for in vain, and how often." }
 ];
 
 /** How the marketplace did in some days, which are in the address. Without any, those are the last thirty. */
@@ -129,6 +137,7 @@ function Results({ report }: { report: Report }) {
         <BestStalls stalls={stalls} />
         <EmptySearches searches={searches} />
       </div>
+      <Files days={report} />
     </>
   );
 }
@@ -161,7 +170,7 @@ function BestStalls({ stalls: { best, count } }: { stalls: Report["stalls"] }) {
               </li>
             ))}
           </ol>
-          {count > best.length ? <p className="mt-3 text-sm text-muted">{`${formatCount(count)} stalls sold something.`}</p> : null}
+          {count > best.length ? <p className="mt-3 text-sm text-muted">{`${formatCount(count)} stalls sold something. The file below has all of them.`}</p> : null}
         </>
       ) : (
         <p className="mt-3 text-muted">No stall sold anything in these days.</p>
@@ -194,6 +203,53 @@ function EmptySearches({ searches: { count, words } }: { searches: Report["searc
       ) : (
         <p className="mt-3 text-muted">There are none from these days. We keep them for 400 days.</p>
       )}
+    </section>
+  );
+}
+
+function Files({ days }: { days: Period }) {
+  const { accessToken } = useAuth();
+  const [busy, setBusy] = useState<ReportFile | null>(null);
+  const [news, setNews] = useState<{ text: string; tone: "good" | "problem" } | null>(null);
+
+  async function download(file: ReportFile, label: string) {
+    setBusy(file);
+    setNews(null);
+
+    try {
+      const name = `${label.toLowerCase().replaceAll(" ", "-")}-${days.from}-to-${days.to}.csv`;
+      saveFile(name, await getReportFile(accessToken!, file, days), "text/csv;charset=utf-8");
+      setNews({ text: `Saved as ${name}.`, tone: "good" });
+    } catch (caught) {
+      setNews({ text: messageFrom(caught, "We couldn’t make the file. Please try again."), tone: "problem" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="mt-12 max-w-3xl">
+      <h2 className="text-[1.375rem]">Files for a spreadsheet</h2>
+      <p className="mt-1 text-sm text-muted">For the same days. They open in Excel, Google Sheets and others.</p>
+      <ul className="mt-3 border-b border-line">
+        {files.map(({ file, label, text }) => (
+          <li className="flex items-center justify-between gap-x-6 border-t border-line py-4" key={file}>
+            <div className="min-w-0">
+              <h3 className="font-sans text-base font-medium tracking-normal">{label}</h3>
+              <p className="text-sm text-muted">{text}</p>
+            </div>
+            <button className="btn btn-outline btn-small flex-none" disabled={busy !== null} onClick={() => void download(file, label)} type="button">
+              {busy === file ? "Making it..." : "Download"}
+              <span className="sr-only"> {label}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {news ? (
+        <Notice className="mt-5" tone={news.tone}>
+          {news.text}
+        </Notice>
+      ) : null}
     </section>
   );
 }
