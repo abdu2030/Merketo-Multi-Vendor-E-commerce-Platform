@@ -214,6 +214,15 @@ describe("email templates", () => {
     expect(text).toContain("\nAnswer the buyer: https://marketo.example/returns\n");
   });
 
+  it("tells the stall that something never came, and that it did after all", () => {
+    const textOf = (news: "ASKED" | "WITHDRAWN", stillMissing?: string[]) => renderSellerOrderReturnEmail({ kind: "seller-order-return", news, to: "seller@marketo.example", recipientName: "Seller", orderId: "order", orderNumber: "ORD-1", storeName: "Fern",
+      items: ["1 × Mug"], why: "it hasn’t arrived", note: "The courier lost it", isMissing: true, stillMissing, stallPays: true, returnsUrl: "https://marketo.example/returns" }).text;
+
+    expect(textOf("ASKED")).toContain("\nThe buyer says that this never came:\n1 × Mug\nIn their words: The courier lost it\nPlease find out where it is, and answer within 3 days.");
+    expect(textOf("WITHDRAWN")).toContain("\nThe buyer has this now:\n1 × Mug\nYou don’t have to do anything.");
+    expect(textOf("WITHDRAWN", ["1 × Bowl"])).toContain("\nThe buyer has this now:\n1 × Mug\nThis hasn’t arrived yet, so the buyer still waits for it:\n1 × Bowl\n");
+  });
+
   it("tells the stall what the marketplace decided", () => {
     const textOf = (news: "ACCEPTED" | "REFUSED" | "NO_MORE") => renderSellerOrderReturnEmail({ kind: "seller-order-return", news, to: "seller@marketo.example", recipientName: "Seller", orderId: "order", orderNumber: "ORD-1", storeName: "Fern",
       items: ["1 × Mug"], why: "it doesn’t fit", answer: "Bole Road 14", stallPays: false, returnsUrl: "https://marketo.example/returns" }).text;
@@ -232,6 +241,8 @@ describe("email templates", () => {
     expect(textOf({ stallPays: false })).toContain("\nYou pay the postage.\n");
     expect(textOf({ news: "REFUSED", answer: "It was used" })).toContain("\nFern doesn’t take this back:\n1 × Mug\nReason: It was used\nIf you don’t agree, you can ask us");
     expect(textOf({ news: "REFUSED", by: "ADMIN" })).not.toContain("If you don’t agree");
+    expect(textOf({ news: "REFUSED", answer: "The courier has it", isMissing: true })).toContain("\nFern doesn’t give you money back for this:\n1 × Mug\nReason: The courier has it\nIf you don’t agree");
+    expect(textOf({ news: "REFUSED", by: "ADMIN", isMissing: true })).toContain("\nWe looked at it, and we don’t give you money back for this:\n");
     expect(textOf({ news: "NO_MORE", by: "ADMIN", answer: "It came back used" })).toContain("\nWe looked at your return, and you don’t get more money back for this:\n1 × Mug\nReason: It came back used\n");
   });
 
