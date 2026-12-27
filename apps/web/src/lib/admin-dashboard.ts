@@ -60,6 +60,8 @@ export type AdminDashboardStats = {
   reportedChats: number;
   /** Payouts that a stall doesn't have yet. */
   unsentPayouts: number;
+  /** How many decisions those are: someone sends a whole Friday at once, and looks at each one that came back. */
+  payoutTasks: number;
   pendingApprovals: {
     sellerApplications: number;
     products: number;

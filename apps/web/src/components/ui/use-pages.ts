@@ -6,9 +6,13 @@ import { messageFrom } from "@/lib/format";
 
 type AnyPage = { items: { id: string }[]; hasMore: boolean };
 
-/** The first pages of a long list. It starts again when `getPage` changes, so keep that the same between renders. */
-export function usePages<Page extends AnyPage>(getPage: (page: number) => Promise<Page>, problem: string) {
-  const [shown, setShown] = useState<(Page & { pages: number }) | null>(null);
+/**
+ * The first pages of a long list. It starts again when `getPage` changes, so keep that the same between renders.
+ * With another `name` it is another list, and nothing of the one before it stays on the page.
+ */
+export function usePages<Page extends AnyPage>(getPage: (page: number) => Promise<Page>, problem: string, name = "") {
+  const [latestShown, setShown] = useState<(Page & { name: string; pages: number }) | null>(null);
+  const shown = latestShown?.name === name ? latestShown : null;
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [news, setNews] = useState<{ text: string; tone: "good" | "problem" } | null>(null);
@@ -26,7 +30,7 @@ export function usePages<Page extends AnyPage>(getPage: (page: number) => Promis
 
         if (turn === latest.current) {
           // When a new one came in between, the last of a page is also the first of the next.
-          setShown({ ...all[pages - 1], items: items.filter(({ id }, index) => items.findIndex((other) => other.id === id) === index), pages });
+          setShown({ ...all[pages - 1], items: items.filter(({ id }, index) => items.findIndex((other) => other.id === id) === index), name, pages });
         }
       } catch (caught) {
         if (turn === latest.current) {
@@ -38,7 +42,7 @@ export function usePages<Page extends AnyPage>(getPage: (page: number) => Promis
         }
       }
     },
-    [getPage, problem]
+    [getPage, name, problem]
   );
 
   useEffect(() => {

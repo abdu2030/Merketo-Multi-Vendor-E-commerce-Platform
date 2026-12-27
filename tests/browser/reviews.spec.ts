@@ -199,7 +199,7 @@ test("a visitor reports a review, and an administrator decides about it", async 
 
   await signIn(page, adminId + "@example.invalid");
   await page.goto("/dashboard/admin");
-  await page.getByRole("link", { name: "Review reviews to check" }).click();
+  await page.getByRole("navigation", { name: "Marketplace" }).getByRole("link", { name: /^Reviews/ }).click();
   const review = main(page).getByRole("article").filter({ hasText: words }).filter({ hasText: short });
   await expect(review).toContainText("It’s rude or hateful");
   await expect(review.getByRole("link", { name: "See the order" })).toHaveAttribute("href", "/dashboard/admin/orders/" + orderId);
