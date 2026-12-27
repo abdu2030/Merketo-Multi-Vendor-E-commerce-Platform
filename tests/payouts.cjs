@@ -126,6 +126,19 @@ test("money waits for the parcel, and for a return that isn't settled", async ()
   assert.deepEqual((await payoutsOf(stall)).map(({ amountCents }) => amountCents), [2700]);
 });
 
+test("a parcel that left late gets as long on the road, before the stall gets its money", async () => {
+  const stall = await createStall({ account: true });
+  const late = await sell(stall, { things: [{ soldCents: 1000, sellerFulfillmentStatus: "SHIPPED" }] });
+  // Promised within 3 days for the 1st, and sent on that day.
+  await db.orderDelivery.updateMany({ where: { orderId: late.id }, data: { sendBy: later(-3) } });
+  await db.orderItem.updateMany({ where: { orderId: late.id }, data: { sentAt: FRIDAY } });
+
+  await maker.makeDue(later(7));
+  assert.deepEqual(await payoutsOf(stall), []);
+  await maker.makeDue(later(14));
+  assert.deepEqual((await payoutsOf(stall)).map(({ amountCents }) => amountCents), [900]);
+});
+
 test("what goes back after a payout comes off the next ones, and older payouts stay as they were", async () => {
   const stall = await createStall({ account: true });
   const first = await sell(stall, { arrived: -8, things: [4000], delivery: 500 });
@@ -296,7 +309,7 @@ async function sell(stall, { arrived, delivery = 0, placed = -30, things }) {
     data: {
       orderNumber: randomUUID(), status: "PAID", linkKey: randomUUID(), contactName: "Bethel Buyer", contactEmail: "bethel@example.invalid", placedAt: later(placed),
       subtotalCents, totalCents: subtotalCents + delivery, shippingAddress: {}, items: { create: items },
-      deliveries: { create: { storeId: stall.storeId, priceCents: delivery, paidCents: delivery, earnedCents: delivery, sendBy: later(placed), arrivesFrom: later(placed), arrivesTo: FRIDAY } }
+      deliveries: { create: { storeId: stall.storeId, priceCents: delivery, paidCents: delivery, earnedCents: delivery, sendBy: later(placed + 1), arrivesFrom: later(placed), arrivesTo: FRIDAY } }
     },
     include: { items: true }
   });

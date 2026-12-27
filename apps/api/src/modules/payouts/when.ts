@@ -1,5 +1,6 @@
 import { OrderStatus, Prisma, RefundDecider, ReturnStatus } from "@prisma/client";
 import { toDay } from "../delivery/delivery";
+import { expectArrival } from "../delivery/expect-arrival";
 import { isClosed } from "../orders/order-status";
 import { hasLeftStall } from "../orders/parcel-steps";
 import { isWaiting } from "../returns/what-can-come-back";
@@ -8,8 +9,6 @@ const DAY = 86_400_000;
 const FRIDAY = 5;
 /** Time for the buyer to look at it. What goes back later comes off the next payout. The web app says the same number in lib/payouts.ts. */
 const DAYS_AFTER_ARRIVAL = 7;
-/** For a stall that never said how long its parcels take. */
-const LONGEST_ON_THE_WAY = 14;
 
 /** The first Friday from this day on, both such as "2027-01-01". Every day here is counted in UTC, so that all servers agree. */
 export function fridayFrom(day: string) {
@@ -27,7 +26,7 @@ export const waitingSelect = (storeId: string) =>
   ({
     placedAt: true,
     items: { where: { storeId }, select: { sellerFulfillmentStatus: true, sentAt: true, deliveredAt: true } },
-    deliveries: { where: { storeId }, select: { arrivesFrom: true, arrivesTo: true } },
+    deliveries: { where: { storeId }, select: { sendBy: true, arrivesFrom: true, arrivesTo: true } },
     returns: { where: { storeId }, select: { answeredBy: true, helpAskedAt: true, status: true } },
     balanceLines: { where: { storeId }, orderBy: { createdAt: "asc" }, select: { id: true, itemsCents: true, deliveryCents: true, feeCents: true, payoutId: true } }
   }) as const satisfies Prisma.OrderSelect;
@@ -55,16 +54,11 @@ export function readyFrom({ balanceLines, deliveries: [delivery], items, placedA
   }
 
   const arrivals = open.map(({ deliveredAt, sellerFulfillmentStatus, sentAt }) => {
-    const sent = (sentAt ?? placedAt).getTime();
+    const { from, to } = expectArrival(sentAt ?? placedAt, delivery);
     const isThere = sellerFulfillmentStatus === OrderStatus.DELIVERED && deliveredAt;
 
-    // The stall itself says when it arrived, so that can't be before the first day that the buyer was promised.
-    if (isThere) {
-      return Math.max(deliveredAt.getTime(), delivery?.arrivesFrom.getTime() ?? 0);
-    }
-
-    // Nobody told us that it arrived, so go by the last day that the buyer was promised.
-    return Math.max(sent, delivery?.arrivesTo.getTime() ?? sent + LONGEST_ON_THE_WAY * DAY);
+    // The stall itself says when it arrived, so that can't be before the first day that it can be there.
+    return isThere ? Math.max(deliveredAt.getTime(), from.getTime()) : to.getTime();
   });
 
   return { day: toDay(new Date(Math.max(...arrivals) + DAYS_AFTER_ARRIVAL * DAY)) };
