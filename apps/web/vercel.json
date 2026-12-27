@@ -1,5 +1,6 @@
 {
   "framework": "nextjs",
+  "regions": ["pdx1"],
   "installCommand": "npm install --include=dev",
   "buildCommand": "npm run build"
 }

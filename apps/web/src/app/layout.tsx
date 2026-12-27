@@ -1,9 +1,11 @@
 import "./globals.css";
 import type { Metadata } from "next";
 import { Familjen_Grotesk, Hanken_Grotesk } from "next/font/google";
+import { preconnect } from "react-dom";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { SavedProvider } from "@/components/saved/saved-provider";
 import { KeepFocus } from "@/components/ui/keep-focus";
+import { API_URL } from "@/lib/api";
 import "@/lib/visitor-server";
 import { BRAND } from "@/lib/brand";
 import { describePage, HOME_DESCRIPTION, HOME_TITLE, SITE_URL } from "@/lib/site";
@@ -22,6 +24,9 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // Every page asks the API who is signed in as soon as its code runs, so let browsers get the connection ready before.
+  preconnect(API_URL, { crossOrigin: "use-credentials" });
+
   return (
     <html className={`${display.variable} ${text.variable}`} lang="en">
       <body>

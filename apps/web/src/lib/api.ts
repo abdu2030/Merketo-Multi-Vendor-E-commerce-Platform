@@ -43,7 +43,7 @@ export function setServerHeaders(read: () => Promise<Record<string, string>>) {
   readServerHeaders = read;
 }
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
 
 export type RequestOptions = RequestInit & {
   token?: string | null;
