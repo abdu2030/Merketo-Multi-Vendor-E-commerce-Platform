@@ -37,7 +37,7 @@ const views: Record<View, ViewText> = {
   },
   refunding: {
     heading: "We couldn’t complete your order",
-    text: "We’re returning your payment in full, and we’ll email you when the refund has been sent.",
+    text: "We’re returning your payment in full. If we need anything from you for that, we’ll email you.",
     action: "Back to your cart",
     href: "/cart"
   },

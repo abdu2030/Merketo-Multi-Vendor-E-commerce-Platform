@@ -32,6 +32,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, nameWithOption, priceSelect, withChosenVariant } from "../products/product-options";
 import { takeStock } from "../products/product-stock";
 import { recordRefusedRefund } from "../refunds/refund-sender.service";
+import { ALREADY_REFUNDED, markRefused } from "../refunds/without-order";
 import { findPause, pauseSelect } from "../stalls/stall-pause";
 import { findTaxRate, workOutTax } from "../tax/tax";
 import { AddressFieldsDto } from "../users/dto/address-fields.dto";
@@ -329,7 +330,6 @@ export class CheckoutService {
       select: {
         status: true,
         refundReason: true,
-        refundRef: true,
         order: { select: { id: true, orderNumber: true, linkKey: true } }
       }
     });
@@ -957,7 +957,13 @@ export class CheckoutService {
       "to the card or account you paid with. Banks usually take 5 to 10 business days to show it.";
     const firstToFinish = await this.prisma.$transaction(async (tx) => {
       const finished = await tx.payment.updateMany({
-        where: { id: payment.id, refundRef: null },
+        // News about an earlier try doesn't undo this one. But what the bank already said about this one stands,
+        // and when Stripe only says that there was a refund, it can be the one that the bank refused.
+        where: {
+          id: payment.id,
+          status: PaymentStatus.PAID,
+          OR: [{ refundRef: null }, ...(refundRef === ALREADY_REFUNDED ? [] : [{ refundRef: { not: refundRef } }])]
+        },
         data: { status: PaymentStatus.REFUNDED, refundRef, refundedAt: new Date() }
       });
 
@@ -1003,6 +1009,8 @@ export class CheckoutService {
       });
 
       if (refund.status === "failed" || refund.status === "canceled") {
+        // The bank said no at once. Another try would only bring more of these, so a person has to pay the buyer.
+        await markRefused(this.prisma, paymentId, refund.id);
         throw new Error(`Stripe reported the refund as ${refund.status}.`);
       }
 
@@ -1010,7 +1018,7 @@ export class CheckoutService {
     } catch (error) {
       // Refunded by hand in Stripe, or by an earlier attempt whose answer never reached us.
       if (getStripeErrorCode(error) === "charge_already_refunded") {
-        return "already-refunded";
+        return ALREADY_REFUNDED;
       }
 
       this.securityLogger.log("PAYMENT_REFUND_FAILED", {
@@ -1400,7 +1408,6 @@ async function removePurchasedFromCart(tx: Prisma.TransactionClient, cartId: str
 function describeCheckout(payment: {
   status: PaymentStatus;
   refundReason: string | null;
-  refundRef: string | null;
   order: { id: string } | null;
 }) {
   if (payment.order) {
@@ -1408,7 +1415,7 @@ function describeCheckout(payment: {
   }
 
   if (payment.refundReason) {
-    return payment.refundRef ? ("refunded" as const) : ("refunding" as const);
+    return payment.status === PaymentStatus.REFUNDED ? ("refunded" as const) : ("refunding" as const);
   }
 
   return payment.status === PaymentStatus.EXPIRED || payment.status === PaymentStatus.FAILED

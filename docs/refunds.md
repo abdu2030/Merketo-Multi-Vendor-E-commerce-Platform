@@ -31,4 +31,12 @@ The refund is saved before Stripe is asked, so an outage can delay the money but
 
 Before another try, the API looks in Stripe for a refund with the same `refundId`, so a lost answer never pays someone twice. Refunds that failed, or that Stripe refused three times, are under **Orders, Refunds to check** in the marketplace menu. An administrator who has paid the buyer another way says so there, and the API stops trying.
 
+## When there is no order
+
+Someone can pay for an order that can't be made any more, for example because the last one was just sold. Then the checkout gives everything back, and tries again every 10 minutes until Stripe takes it. That is written down with the payment, because there is no order to keep it with: `refundReason` says why, and `refundRef` what Stripe calls the refund.
+
+When the bank refuses it, we don't try again by ourselves.
+
+## News from the bank
+
 Stripe can report days later that a bank refused the money. It does that with the events `refund.failed` and `refund.updated`, so the webhook has to include both. See [environment-setup.md](environment-setup.md).
