@@ -1,7 +1,11 @@
 import { Injectable } from "@nestjs/common";
-import { Prisma, ProductStatus, ReviewStatus, SellerApplicationStatus } from "@prisma/client";
+import { PayoutStatus, Prisma, ProductStatus, RefundStatus, ReviewStatus, SellerApplicationStatus } from "@prisma/client";
 import { reportedChat } from "../chats/whose-chat";
+import { readCheckoutSnapshot } from "../checkout/checkout-purchase";
+import { toDay } from "../delivery/delivery";
 import { PrismaService } from "../prisma/prisma.service";
+import { stuckRefund } from "../refunds/what-is-left";
+import { stuckWithoutOrder } from "../refunds/without-order";
 import { whyLookAtReturn } from "../returns/what-can-come-back";
 import { LAST_WORK_PAGE, ListWorkDto, WORK_GROUPS, WorkGroup } from "./dto/list-work.dto";
 
@@ -106,9 +110,82 @@ const findChats: Find = async (prisma, take) => {
   return chats.map(({ buyer, id, order, reportedAt, store }) => ({ kind: "CHAT", id, since: reportedAt!, stall: store.name, person: buyer?.fullName ?? order?.contactName ?? null }));
 };
 
+const findPayments: Find = async (prisma, take) => {
+  const payments = await prisma.payment.findMany({
+    where: stuckWithoutOrder(),
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take,
+    select: { id: true, amountCents: true, currency: true, refundRef: true, createdAt: true, checkoutSnapshot: true, buyer: { select: { fullName: true } } }
+  });
+
+  return payments.map(({ amountCents, buyer, checkoutSnapshot, createdAt, currency, id, refundRef }) => ({
+    kind: "PAYMENT",
+    id,
+    since: createdAt,
+    amountCents,
+    currency,
+    isRefused: refundRef !== null,
+    person: buyer?.fullName ?? readCheckoutSnapshot(checkoutSnapshot)?.contact?.fullName ?? null
+  }));
+};
+
+const findRefunds: Find = async (prisma, take) => {
+  const refunds = await prisma.refund.findMany({
+    where: stuckRefund,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take,
+    select: { id: true, amountCents: true, status: true, createdAt: true, order: orderOf }
+  });
+
+  return refunds.map(({ amountCents, createdAt, id, order, status }) => ({
+    kind: "REFUND",
+    id,
+    since: createdAt,
+    amountCents,
+    currency: order.payment?.currency ?? "USD",
+    isRefused: status === RefundStatus.FAILED,
+    ...describeOrder(order)
+  }));
+};
+
+/** The bank sent this money back, so each of them needs a look of its own. */
+const findReturnedPayouts: Find = async (prisma, take) => {
+  const payouts = await prisma.payout.findMany({
+    where: { status: PayoutStatus.FAILED },
+    orderBy: [{ dueOn: "asc" }, { id: "asc" }],
+    take,
+    select: { id: true, amountCents: true, currency: true, dueOn: true, store: nameOf }
+  });
+
+  return payouts.map(({ dueOn, store, ...payout }) => ({ kind: "RETURNED_PAYOUT", ...payout, since: dueOn, stall: store.name }));
+};
+
+/** Someone sends a whole Friday at once, from the bank. A line for each stall would only hide what else waits. */
+const findPayoutDays: Find = async (prisma, take) => {
+  const days = await prisma.payout.groupBy({
+    by: ["dueOn", "currency"],
+    where: { status: PayoutStatus.PENDING },
+    orderBy: [{ dueOn: "asc" }, { currency: "asc" }],
+    take,
+    _count: { _all: true },
+    _sum: { amountCents: true }
+  });
+
+  return days.map(({ _count, _sum, currency, dueOn }) => ({
+    kind: "PAYOUTS",
+    id: `${toDay(dueOn)}-${currency}`,
+    since: dueOn,
+    day: toDay(dueOn),
+    stalls: _count._all,
+    amountCents: _sum.amountCents ?? 0,
+    currency
+  }));
+};
+
 const groups: Record<WorkGroup, Find[]> = {
   stalls: [findApplications],
   products: [findProducts],
   returns: [findReturns],
-  reports: [findReviews, findChats]
+  reports: [findReviews, findChats],
+  money: [findPayments, findRefunds, findReturnedPayouts, findPayoutDays]
 };

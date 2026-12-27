@@ -1,4 +1,4 @@
-import { OrderStatus, PaymentStatus, ProductStatus, Role, SellerApplicationStatus, SellerStatus } from "@prisma/client";
+import { OrderStatus, PaymentStatus, PayoutStatus, ProductStatus, Role, SellerApplicationStatus, SellerStatus } from "@prisma/client";
 import { AdminDashboardService } from "./admin-dashboard.service";
 
 describe("AdminDashboardService", () => {
@@ -43,7 +43,13 @@ describe("AdminDashboardService", () => {
       orderReturn: { count: jest.fn().mockResolvedValue(3) },
       review: { count: jest.fn().mockResolvedValue(5) },
       chat: { count: jest.fn().mockResolvedValue(6) },
-      payout: { count: jest.fn().mockResolvedValue(4) },
+      payout: {
+        groupBy: jest.fn().mockResolvedValue([
+          { status: PayoutStatus.PENDING, _count: { _all: 3 } },
+          { status: PayoutStatus.PENDING, _count: { _all: 4 } },
+          { status: PayoutStatus.FAILED, _count: { _all: 2 } }
+        ])
+      },
       refund: {
         aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 5000 } }),
         count: jest.fn().mockResolvedValue(2)
@@ -111,7 +117,9 @@ describe("AdminDashboardService", () => {
       waitingReturns: 3,
       reportedReviews: 5,
       reportedChats: 6,
-      unsentPayouts: 4,
+      unsentPayouts: 9,
+      // Two Fridays, and two that came back.
+      payoutTasks: 4,
       pendingApprovals: {
         sellerApplications: 6,
         products: 4,
@@ -130,7 +138,7 @@ describe("AdminDashboardService", () => {
       payment: { count: jest.fn().mockResolvedValue(0), groupBy: jest.fn().mockResolvedValue([]) },
       sellerApplication: { count: jest.fn().mockResolvedValue(0) },
       orderReturn: { count: jest.fn().mockResolvedValue(0) },
-      payout: { count: jest.fn().mockResolvedValue(0) },
+      payout: { groupBy: jest.fn().mockResolvedValue([]) },
       review: { count: jest.fn().mockResolvedValue(0) },
       chat: { count: jest.fn().mockResolvedValue(0) },
       refund: { count: jest.fn().mockResolvedValue(0) }

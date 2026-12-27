@@ -36,6 +36,8 @@ after(async () => {
   const theirs = { storeId: { in: [stall.id, other.id] } };
   // Other tests share this database, and nobody should find these at the top of the list.
   await db.sellerApplication.deleteMany({ where: { userId: buyer.id } });
+  await db.payment.deleteMany({ where: { providerRef: { startsWith: "work-" } } });
+  await db.payout.deleteMany({ where: theirs });
   await db.chat.deleteMany({ where: theirs });
   await db.order.deleteMany({ where: { buyerId: buyer.id } });
   await db.product.deleteMany({ where: theirs });
@@ -54,19 +56,31 @@ test("everything that waits is in one list, and whoever waits longest is first",
   ];
   const review = await createReview("Mug", [day(11), day(5)]);
   const chat = await db.chat.create({ data: { storeId: stall.id, buyerId: buyer.id, productId: mug.id, reportedAt: day(4) } });
+  const payment = await createPayment({ createdAt: day(7), refundRef: "re_refused" });
+  const refund = await createRefund({ status: "FAILED", createdAt: day(6) });
+  const often = await createRefund({ status: "OWED", attempts: 3, createdAt: day(12) });
+  const back = await createPayout(stall, { dueOn: day(19), status: "FAILED", amountCents: 700 });
+  await createPayout(stall, { dueOn: day(26), amountCents: 5900 });
+  await createPayout(other, { dueOn: day(26), amountCents: 4100 });
 
   const { items } = await work.list({});
   const order = (of) => ({ orderId: of.orderId, orderNumber: of.order.orderNumber, person: "Bethel Buyer" });
 
-  assert.deepEqual(items.slice(0, 7), [
+  assert.deepEqual(items.slice(0, 12), [
     { kind: "RETURN", id: unanswered.id, since: day(2), why: "NO_ANSWER", stall: "Harar Weaves", ...order(unanswered) },
     { kind: "APPLICATION", id: application.id, since: day(3), stall: "Kiln", person: "Bethel Buyer" },
     { kind: "CHAT", id: chat.id, since: day(4), stall: "Harar Weaves", person: "Bethel Buyer" },
     // Since the first report, however new the last one is.
     { kind: "REVIEW", id: review.id, since: day(5), title: "Mug", stall: "Harar Weaves" },
+    { kind: "REFUND", id: refund.id, since: day(6), amountCents: 2000, currency: "USD", isRefused: true, ...order(refund) },
+    { kind: "PAYMENT", id: payment.id, since: day(7), amountCents: 3300, currency: "USD", isRefused: true, person: "Vera Visitor" },
     { kind: "PRODUCT", id: vase.id, since: day(8), title: "Vase", stall: "Harar Weaves" },
     { kind: "RETURN", id: asked.id, since: day(9), why: "ASKED_US", stall: "Harar Weaves", ...order(asked) },
-    { kind: "RETURN", id: unpaid.id, since: day(10), why: "NO_MONEY", stall: "Harar Weaves", ...order(unpaid) }
+    { kind: "RETURN", id: unpaid.id, since: day(10), why: "NO_MONEY", stall: "Harar Weaves", ...order(unpaid) },
+    { kind: "REFUND", id: often.id, since: day(12), amountCents: 2000, currency: "USD", isRefused: false, ...order(often) },
+    { kind: "RETURNED_PAYOUT", id: back.id, since: day(19), amountCents: 700, currency: "USD", stall: "Harar Weaves" },
+    // Whoever goes to the bank sends a whole Friday at once.
+    { kind: "PAYOUTS", id: "2001-01-26-USD", since: day(26), day: "2001-01-26", stalls: 2, amountCents: 10000, currency: "USD" }
   ]);
 
   const old = ({ since }) => since < day(31);
@@ -75,12 +89,15 @@ test("everything that waits is in one list, and whoever waits longest is first",
   assert.deepEqual(await kindsIn("products"), ["PRODUCT"]);
   assert.deepEqual(await kindsIn("returns"), ["RETURN", "RETURN", "RETURN"]);
   assert.deepEqual(await kindsIn("reports"), ["CHAT", "REVIEW"]);
+  assert.deepEqual(await kindsIn("money"), ["REFUND", "PAYMENT", "REFUND", "RETURNED_PAYOUT", "PAYOUTS"]);
 
   // The menu counts the same things.
   const now = await stats();
   const more = (name) => now[name] - before[name];
-  assert.deepEqual(["waitingReturns", "reportedReviews", "reportedChats"].map(more), [3, 1, 1]);
+  assert.deepEqual(["stuckRefunds", "stuckPayments", "waitingReturns", "reportedReviews", "reportedChats", "unsentPayouts", "payoutTasks"].map(more), [2, 1, 3, 1, 1, 3, 2]);
   assert.equal(now.pendingApprovals.total - before.pendingApprovals.total, 2);
+  // Money that has to go back to a buyer isn't earned.
+  assert.equal(now.revenue.totalPaidCents - before.revenue.totalPaidCents, 0);
 
   // The page about reviews can show only the one that the list leads to.
   assert.deepEqual((await reviews.list({ id: review.id })).items.map(({ id }) => id), [review.id]);
@@ -105,13 +122,20 @@ test("nothing is in the list before or after it needs an administrator", async (
     await createReview("Mug", []),
     await createReview("Mug", [day(1)], "REJECTED"),
     await db.chat.create({ data: { storeId: stall.id, buyerId: buyer.id, productId: mug.id, createdAt: day(1) } }),
-    await db.chat.create({ data: { storeId: other.id, buyerId: buyer.id, reportedAt: day(1), closedAt: day(2), closedFor: "Rude" } })
+    await db.chat.create({ data: { storeId: other.id, buyerId: buyer.id, reportedAt: day(1), closedAt: day(2), closedFor: "Rude" } }),
+    // Still on its way, or tried only twice.
+    await createPayment({ createdAt: new Date(Date.now() - 30 * 60_000) }),
+    await createPayment({ createdAt: day(1), refundRef: "re_1", status: "REFUNDED" }),
+    await createPayment({ createdAt: day(1), refundReason: null, status: "EXPIRED" }),
+    await createRefund({ status: "SENT", createdAt: day(1) }),
+    await createRefund({ status: "OWED", attempts: 2, createdAt: day(1) })
   ].map(({ id }) => id);
+  await createPayout(other, { dueOn: day(5), status: "PAID", amountCents: 100 });
 
   const { items } = await work.list({});
-  assert.deepEqual(items.filter(({ id }) => ids.includes(id)), []);
+  assert.deepEqual(items.filter(({ day: friday, id }) => ids.includes(id) || friday === "2001-01-05"), []);
   const now = await stats();
-  for (const name of ["waitingReturns", "reportedReviews", "reportedChats"]) assert.equal(now[name], before[name], name);
+  for (const name of ["stuckRefunds", "stuckPayments", "waitingReturns", "reportedReviews", "reportedChats", "unsentPayouts", "payoutTasks"]) assert.equal(now[name], before[name], name);
   assert.equal(now.pendingApprovals.total, before.pendingApprovals.total);
 });
 
@@ -152,6 +176,15 @@ const createOrder = () =>
 
 const createReturn = async (data) =>
   db.orderReturn.create({ data: { orderId: (await createOrder()).id, storeId: stall.id, reason: "FAULTY", ...data }, include: { order: true } });
+
+const createRefund = async (data) =>
+  db.refund.create({ data: { orderId: (await createOrder()).id, storeId: stall.id, decidedBy: "SELLER", amountCents: 2000, ...data }, include: { order: true } });
+
+/** Someone without an account paid, and there is no order. */
+const createPayment = (data) =>
+  db.payment.create({ data: { providerRef: "work-" + randomUUID(), amountCents: 3300, status: "PAID", refundReason: "Sold out: Mug", checkoutSnapshot: { contact: { fullName: "Vera Visitor", email: "vera@example.invalid" } }, ...data } });
+
+const createPayout = ({ id: storeId }, data) => db.payout.create({ data: { storeId, ...data } });
 
 /** Nobody reviews the same thing twice, so each is about a new one. */
 const createReview = async (title, reportedAt, status = "APPROVED") =>
