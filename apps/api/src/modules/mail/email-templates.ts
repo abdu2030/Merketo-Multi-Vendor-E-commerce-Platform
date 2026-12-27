@@ -415,6 +415,15 @@ export function renderSellerOrderReturnEmail(input: Extract<QueuedEmailJob, { ki
         : { subject: `No return for order ${orderNumber} after all`, heading: "The buyer is keeping it", what: "The buyer doesn’t want to return this any more:" }),
       next: stillMissing ? ["This hasn’t arrived yet, so the buyer still waits for it:", ...stillMissing] : ["You don’t have to do anything."]
     },
+    HELP_ASKED: {
+      subject: `The buyer asked us to decide: order ${orderNumber}`,
+      heading: "The buyer asked us to decide",
+      what: "The buyer doesn’t agree with what you answered about this:",
+      next: [
+        "We’re going to look at it, and read what you wrote to each other about this order. If there is more that we should know, write it to the buyer there.",
+        "Until we decide, you can still give the money back yourself."
+      ]
+    },
     ACCEPTED: {
       ...decided,
       what: "We looked at this return, and decided that the buyer can send this back to you:",

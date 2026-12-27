@@ -112,9 +112,11 @@ export class ReturnsService {
 
   /** The stall said no, or gave back less than it promised, and the buyer doesn't agree. */
   async askForHelp(theirs: Theirs, returnId: string, note: string) {
-    await this.changeTheirs(theirs, returnId, "ORDER_RETURN_HELP_ASKED", (one, order) =>
+    const changed = await this.changeTheirs(theirs, returnId, "ORDER_RETURN_HELP_ASKED", (one, order) =>
       canAskForHelp(one, leftWithStall(order, one.storeId)) ? { helpNote: note, helpAskedAt: new Date() } : null
     );
+
+    await this.tellStall("HELP_ASKED", changed);
   }
 
   /** Everything that waits for someone, the oldest first, and then the last ones that ended. */
@@ -207,7 +209,7 @@ export class ReturnsService {
   }
 
   private async tellStall(
-    news: "ASKED" | "SENT" | "WITHDRAWN" | "ACCEPTED" | "REFUSED" | "NO_MORE",
+    news: "ASKED" | "SENT" | "WITHDRAWN" | "HELP_ASKED" | "ACCEPTED" | "REFUSED" | "NO_MORE",
     { one, order }: { one: Pick<ReturnRecord, "id" | "items" | "note" | "reason" | "storeId">; order: Order },
     more: { answer?: string; parcel?: string } = {}
   ) {
