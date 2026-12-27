@@ -1,4 +1,4 @@
-// How support staff sign in.
+// Who is in the team, and how support staff sign in.
 // These tests run the compiled code against a real PostgreSQL database.
 const { test, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -6,12 +6,16 @@ const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
 const { hash } = require("bcryptjs");
 
+const { RolesGuard } = require("../apps/api/dist/common/guards/roles.guard");
+const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-logs.service");
 const { AuthService } = require("../apps/api/dist/modules/auth/auth.service");
 const { EmailActionRateLimitService } = require("../apps/api/dist/modules/auth/email-action-rate-limit.service");
 const { JwtTokenService } = require("../apps/api/dist/modules/auth/jwt-token.service");
 const { LoginRateLimitService } = require("../apps/api/dist/modules/auth/login-rate-limit.service");
 const { PasswordService } = require("../apps/api/dist/modules/auth/password.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
+const { SellerApplicationsService } = require("../apps/api/dist/modules/seller-applications/seller-applications.service");
+const { TeamService } = require("../apps/api/dist/modules/team/team.service");
 const { accessSecret, database } = require("./browser/fixture.cjs");
 
 const settings = { DATABASE_URL: database, JWT_ACCESS_SECRET: accessSecret, JWT_REFRESH_SECRET: "team-refresh-" + randomUUID() };
@@ -22,6 +26,7 @@ const emails = [];
 const emailQueue = { enqueue: async (_id, job) => emails.push(job) };
 const tokens = new JwtTokenService(config);
 const auth = new AuthService(config, tokens, new PasswordService(), prisma, {}, new LoginRateLimitService(config), emailQueue, new EmailActionRateLimitService());
+const team = new TeamService(prisma, new AuditLogsService(prisma), emailQueue);
 const password = "Team-" + randomUUID();
 const askForCode = { status: 401, message: "We emailed you a code. Enter it to sign in." };
 const badCode = { status: 401, message: /^That code is wrong, or too old/ };
@@ -32,8 +37,34 @@ async function createUser(data = {}) {
   return db.user.create({ data: { email: randomUUID() + "@example.invalid", fullName: "Meron Helper", passwordHash: await hash(password, 4), emailVerifiedAt: new Date(), ...data } });
 }
 
+const admin = createUser({ role: "ADMIN" });
 const signIn = ({ email }, otp) => auth.login({ email, password, otp });
 const newestCode = ({ email }) => emails.filter(({ kind, to }) => kind === "sign-in-code" && to === email).at(-1).code;
+
+async function signInWithCode(user) {
+  await assert.rejects(signIn(user), askForCode);
+  return signIn(user, newestCode(user));
+}
+
+test("an administrator adds someone, who is signed out and then needs a code from their email", async () => {
+  const { id: adminId } = await admin;
+  const helper = await createUser();
+  const asBuyer = await signIn(helper);
+  assert.equal(asBuyer.user.role, "BUYER");
+
+  await team.add(adminId, " " + helper.email.toUpperCase());
+  assert.deepEqual(emails.at(-1), { kind: "joined-team", to: helper.email, recipientName: "Meron Helper" });
+  assert.deepEqual((await team.list()).people.filter(({ id }) => id === helper.id), [{ id: helper.id, fullName: "Meron Helper", email: helper.email, role: "SUPPORT" }]);
+  await assert.rejects(team.add(adminId, helper.email), { status: 409, message: "They are in the team already." });
+  await assert.rejects(auth.refresh(asBuyer.refreshToken), { status: 401, message: "Invalid refresh token." });
+
+  const { accessToken, refreshToken, user } = await signInWithCode(helper);
+  assert.equal(user.role, "SUPPORT");
+  assert.equal(tokens.verifyAccessToken(accessToken).role, "SUPPORT");
+  assert.equal((await auth.refresh(refreshToken)).user.role, "SUPPORT");
+  const log = await db.auditLog.findFirstOrThrow({ where: { entityId: helper.id } });
+  assert.deepEqual([log.action, log.actorUserId], ["SUPPORT_ROLE_GIVEN", adminId]);
+});
 
 test("a code works once, for 10 minutes, and only the newest one", async () => {
   const helper = await createUser({ role: "SUPPORT" });
@@ -89,4 +120,42 @@ test("a password alone never leads to the orders", async () => {
   const { refreshToken } = await signIn(helper);
   await db.user.update({ where: { id: helper.id }, data: { role: "SUPPORT" } });
   await assert.rejects(auth.refresh(refreshToken), { status: 401, message: "Sign in with a code from your email." });
+});
+
+test("only a buyer with a confirmed address and no stall can join", async () => {
+  const { id: adminId } = await admin;
+  const refused = async (data, message) => {
+    const user = await createUser(data);
+    await assert.rejects(team.add(adminId, user.email), { status: 409, message });
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: user.id } })).role, data.role ?? "BUYER");
+  };
+
+  await assert.rejects(team.add(adminId, "nobody-" + randomUUID() + "@example.invalid"), { status: 404 });
+  await refused({ emailVerifiedAt: null }, /haven’t confirmed their email address/);
+  await refused({ role: "SELLER" }, /have a stall/);
+  await refused({ role: "PENDING_SELLER" }, /have a stall/);
+  await refused({ role: "ADMIN" }, "They are in the team already.");
+  // A stall that we closed is still a stall.
+  await refused({ sellerProfile: { create: { status: "SUSPENDED" } } }, /have a stall/);
+  await assert.rejects(team.remove(adminId, adminId), { status: 409 });
+
+  const helper = await createUser({ role: "SUPPORT" });
+  await assert.rejects(new SellerApplicationsService(prisma).create(helper.id, { storeName: "Kiln", storeDescription: "Cups", phone: "+000 555 0100", address: "14 Demo Road" }), { status: 409 });
+  assert.equal(await db.sellerApplication.count({ where: { userId: helper.id } }), 0);
+});
+
+test("someone who leaves the team is out at once", async () => {
+  const { id: adminId } = await admin;
+  const helper = await createUser({ role: "SUPPORT" });
+  const { accessToken, refreshToken } = await signInWithCode(helper);
+  const guard = new RolesGuard({ getAllAndOverride: () => ["ADMIN", "SUPPORT"] }, prisma);
+  const user = tokens.verifyAccessToken(accessToken);
+  const open = async () => guard.canActivate({ getClass: () => null, getHandler: () => null, switchToHttp: () => ({ getRequest: () => ({ user }) }) });
+  assert.equal(await open(), true);
+
+  await team.remove(adminId, helper.id);
+  await assert.rejects(open, { status: 401 });
+  await assert.rejects(auth.refresh(refreshToken), { status: 401, message: "Invalid refresh token." });
+  assert.equal((await signIn(helper)).user.role, "BUYER");
+  await assert.rejects(team.remove(adminId, helper.id), { status: 409 });
 });

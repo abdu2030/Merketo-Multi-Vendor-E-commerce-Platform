@@ -20,6 +20,7 @@ import { UploadImageDto } from "../seller-uploads/dto/upload-image.dto";
 import { CartCacheService } from "../cart/cart-cache.service";
 import { CheckoutService } from "../checkout/checkout.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
+import { PrismaService } from "../prisma/prisma.service";
 import { SellerProductsService } from "../seller-products/seller-products.service";
 
 describe("Security QA", () => {
@@ -48,7 +49,7 @@ describe("Security QA", () => {
       const reflector = {
         getAllAndOverride: jest.fn().mockReturnValue([Role.ADMIN])
       } as unknown as Reflector;
-      const guard = new RolesGuard(reflector);
+      const guard = new RolesGuard(reflector, {} as PrismaService);
       const request = buildRequest();
 
       request.user = buildUser({ id: "buyer_1", role: Role.BUYER });
@@ -60,7 +61,7 @@ describe("Security QA", () => {
     it("allows requests when no role metadata is required", () => {
       const guard = new RolesGuard({
         getAllAndOverride: jest.fn().mockReturnValue(undefined)
-      } as unknown as Reflector);
+      } as unknown as Reflector, {} as PrismaService);
 
       expect(guard.canActivate(buildHttpContext(buildRequest()))).toBe(true);
     });
