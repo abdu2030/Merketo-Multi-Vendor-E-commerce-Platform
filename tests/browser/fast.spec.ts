@@ -35,12 +35,15 @@ async function keepPhotos(page: Page) {
   return asked;
 }
 
-test("a phone gets photos made for its screen", async ({ browser, request }) => {
+test("a phone gets photos made for its screen, and the first ones don't wait", async ({ browser, request }) => {
   const page = await browser.newPage(phone);
   const asked = await keepPhotos(page);
 
   await page.goto(product);
-  const first = page.locator('main img[src$="jug-0-0.jpg"]').first();
+  const [first, second] = [0, 1].map((n) => page.locator(`main img[src$="jug-0-${n}.jpg"]`).first());
+  await expect(first).toHaveAttribute("fetchpriority", "high");
+  await expect(first).toHaveAttribute("loading", "eager");
+  await expect(second).toHaveAttribute("loading", "lazy");
   // The photo fills a screen of 390 points, with two dots each.
   await expect.poll(() => first.evaluate((photo: HTMLImageElement) => photo.currentSrc)).toBe(storage + "pg_1/if_ar_gt_1:1/c_limit,h_800/if_else/c_limit,w_800/if_end/f_auto/q_auto/v1/jug-0-0.jpg");
   expect(asked.filter((address) => address.startsWith("v1/"))).toEqual([]);
@@ -48,6 +51,7 @@ test("a phone gets photos made for its screen", async ({ browser, request }) => 
   await page.goto(stall);
   const cards = page.getByRole("region", { name: "Products", exact: true }).locator("img");
   await expect(cards).toHaveCount(6);
+  expect(await cards.evaluateAll((photos) => photos.map((photo) => photo.getAttribute("loading")))).toEqual(["eager", "eager", "eager", "eager", "lazy", "lazy"]);
   await expect.poll(() => cards.last().evaluate((photo: HTMLImageElement) => { photo.scrollIntoView(); return photo.currentSrc; })).toContain("h_480/");
 
   // Our own photos have their smaller files beside them.

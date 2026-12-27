@@ -9,10 +9,11 @@ import type { PublicProduct } from "@/lib/public-products";
 import { describeSaving } from "@/lib/sale-prices";
 
 const FEW_LEFT = 3;
+const MOST_IN_A_ROW = 4;
 
 type Heading = "h2" | "h3";
 
-export function ProductCard({ eager, heading: Title = "h3", product }: { eager?: boolean; heading?: Heading; product: PublicProduct }) {
+export function ProductCard({ heading: Title = "h3", isFirst, product }: { heading?: Heading; isFirst?: boolean; product: PublicProduct }) {
   const { counts, hasSeveralPrices, id, image, oldPriceCents, priceCents, currency, slug, stockQuantity, store, title } = product;
   const saving = describeSaving(product, hasSeveralPrices);
 
@@ -21,7 +22,7 @@ export function ProductCard({ eager, heading: Title = "h3", product }: { eager?:
       <Link className="group block" href={`/products/${slug}`}>
         <span className="relative block">
           {/* The name is right below, so a photo only speaks when the stall wrote something else about it. */}
-          <Photo alt={image?.altText && image.altText !== title ? image.altText : ""} className="aspect-square" eager={eager} src={image?.url} />
+          <Photo alt={image?.altText && image.altText !== title ? image.altText : ""} className="aspect-square" isFirst={isFirst} src={image?.url} />
           <PhotoLabels>
             {store.pause ? (
               <PhotoLabel>On a break</PhotoLabel>
@@ -47,12 +48,23 @@ export function ProductCard({ eager, heading: Title = "h3", product }: { eager?:
   );
 }
 
-export function ProductGrid({ className = "lg:grid-cols-4", heading, products }: { className?: string; heading?: Heading; products: PublicProduct[] }) {
+/** `isFirst` is for the products that a page starts with. The photos in the first row then don't wait. */
+export function ProductGrid({
+  className = "lg:grid-cols-4",
+  heading,
+  isFirst = false,
+  products
+}: {
+  className?: string;
+  heading?: Heading;
+  isFirst?: boolean;
+  products: PublicProduct[];
+}) {
   return (
     <ul className={`grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 lg:gap-y-10 ${className}`}>
-      {products.map((product) => (
+      {products.map((product, index) => (
         <li key={product.id}>
-          <ProductCard heading={heading} product={product} />
+          <ProductCard heading={heading} isFirst={isFirst && index < MOST_IN_A_ROW} product={product} />
         </li>
       ))}
     </ul>

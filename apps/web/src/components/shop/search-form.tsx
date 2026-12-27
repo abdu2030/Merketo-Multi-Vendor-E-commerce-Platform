@@ -149,7 +149,7 @@ function listChoices({ categories, products, stalls }: Suggestions): Choice[] {
       href: `/products/${slug}`,
       label: title,
       note: `${hasSeveralPrices ? "From " : ""}${formatMoney(priceCents, currency)}`,
-      picture: <Photo alt="" className="h-10 w-10" eager sizes="40px" src={image?.url} />
+      picture: <Photo alt="" className="h-10 w-10" isFirst sizes="40px" src={image?.url} />
     })),
     ...stalls.map((stall) => ({
       href: `/stalls/${encodeURIComponent(stall.slug)}`,

@@ -237,7 +237,7 @@ export default async function ProductsPage({ searchParams }: Props) {
                 Check your connection, wait a minute, then try again.
               </Empty>
             ) : products.items.length ? (
-              <ProductGrid className="sm:grid-cols-3" heading="h2" products={products.items} />
+              <ProductGrid className="sm:grid-cols-3" heading="h2" isFirst products={products.items} />
             ) : (
               <Empty
                 action={

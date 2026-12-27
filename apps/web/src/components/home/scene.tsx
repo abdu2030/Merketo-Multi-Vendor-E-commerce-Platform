@@ -41,6 +41,7 @@ export function Scene({ photo, tags }: { photo: SitePhoto | null; tags: SceneTag
       <img
         alt={alt}
         className={`absolute inset-0 h-full w-full object-cover ${photo ? "" : "object-[74%_50%] lg:object-[40%_50%]"}`}
+        fetchPriority="high"
         sizes={`(min-width: 1024px) max(100vw - 440px, ${widthAt(600)}), (min-width: 640px) max(100vw, ${widthAt(420)}), max(100vw, ${widthAt(300)})`}
         src={url}
         srcSet={listSizes(url, "width")}

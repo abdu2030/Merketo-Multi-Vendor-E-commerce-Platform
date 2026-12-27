@@ -109,7 +109,7 @@ export default async function StallPage({ params, searchParams }: Props) {
               Check your connection, wait a minute, then try again.
             </Empty>
           ) : products.items.length ? (
-            <ProductGrid className="sm:grid-cols-3 lg:grid-cols-4" heading="h2" products={products.items} />
+            <ProductGrid className="sm:grid-cols-3 lg:grid-cols-4" heading="h2" isFirst={!stall.photoUrl} products={products.items} />
           ) : (
             <Empty
               action={
@@ -175,7 +175,7 @@ function StallHeader({ stall: { averageRating, description, dispatchDays, id, na
         <Photo
           alt={`A photo from ${name}`}
           className="order-first aspect-[3/2] lg:order-none lg:aspect-[7/5]"
-          eager
+          isFirst
           sizes="(min-width: 1024px) 50vw, 100vw"
           src={photoUrl}
         />

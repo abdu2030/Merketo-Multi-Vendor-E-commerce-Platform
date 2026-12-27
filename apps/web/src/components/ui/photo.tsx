@@ -4,13 +4,14 @@ import { listSizes } from "@/lib/photo-sizes";
 export function Photo({
   alt,
   className = "",
-  eager = false,
+  isFirst = false,
   sizes = "(min-width: 1024px) 25vw, 50vw",
   src
 }: {
   alt: string;
   className?: string;
-  eager?: boolean;
+  /** People see it before they scroll, so it can't wait. */
+  isFirst?: boolean;
   /** How wide the frame is. Many browsers measure that themselves for a photo that can wait. */
   sizes?: string;
   src?: string | null;
@@ -21,8 +22,9 @@ export function Photo({
         <img
           alt={alt}
           className="absolute inset-0 h-full w-full object-cover"
-          loading={eager ? "eager" : "lazy"}
-          sizes={eager ? sizes : `auto, ${sizes}`}
+          fetchPriority={isFirst ? "high" : undefined}
+          loading={isFirst ? "eager" : "lazy"}
+          sizes={isFirst ? sizes : `auto, ${sizes}`}
           src={src}
           srcSet={listSizes(src)}
         />
