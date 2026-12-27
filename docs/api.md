@@ -353,6 +353,8 @@ Admin routes require an authenticated `ADMIN` user. Support staff (`SUPPORT`) ca
 | PATCH | `/admin/categories/:id` | Update category |
 | PATCH | `/admin/categories/:id/activate` | Activate category |
 | PATCH | `/admin/categories/:id/deactivate` | Deactivate category |
+| GET | `/admin/fees` | The usual fee, and the categories with another one |
+| PUT | `/admin/fees` | Replace all fees. Send them as they were (`from`) and as they should be (`to`); 409 when someone else changed them first |
 | GET | `/admin/home` | Draft home page, or the published one when there is no draft |
 | GET | `/admin/home/preview` | The draft as shoppers would see it |
 | GET | `/admin/home/preview/collections/:slug` | One drafted collection |
