@@ -178,6 +178,9 @@ model User {
   role                Role                @default(BUYER)
   phone               String?
   adminTotpLastStep   Int?
+  /// Only for support staff. It works once.
+  signInCodeHash      String?
+  signInCodeExpiresAt DateTime?
   emailVerifiedAt     DateTime?
   emailVerificationTokenHash      String?
   emailVerificationTokenExpiresAt DateTime?

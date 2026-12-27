@@ -28,4 +28,8 @@ export class EmailActionRateLimitService {
 
     existing.count += 1;
   }
+
+  clear(action: string, email: string) {
+    this.attempts.delete(`${action}:${email.trim().toLowerCase()}`);
+  }
 }

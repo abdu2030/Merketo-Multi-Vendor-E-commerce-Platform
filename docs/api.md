@@ -48,7 +48,7 @@ Errors use:
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | POST | `/auth/register` | No | Register buyer account |
-| POST | `/auth/login` | No | Login |
+| POST | `/auth/login` | No | Login. Administrators also need the code from their app (`otp`), and support staff the one that we email when it is missing |
 | POST | `/auth/refresh` | No | Rotate refresh token |
 | POST | `/auth/logout` | No | Revoke refresh token |
 | GET | `/auth/me` | Yes | Current authenticated user |

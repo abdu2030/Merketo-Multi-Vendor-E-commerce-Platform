@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Prisma, RefreshToken, Role, User } from "@prisma/client";
-import { createHash, createHmac, randomBytes, randomUUID } from "crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID } from "crypto";
 import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -43,6 +43,11 @@ type CreateSessionOptions = {
 
 // How long a replaced refresh token still works, for browsers that left before the reply arrived.
 const REPLACED_TOKEN_GRACE_MS = 60_000;
+
+const SIGN_IN_CODE_MINUTES = 10;
+
+/** Marks the sessions of support staff that began with a code from an email, in the place of an administrator's authenticator. */
+const EMAILED_CODE = "emailed-code";
 
 const DUMMY_BCRYPT_HASH = "$2b$12$C7cD7YV6kzF5lz7K7n9zSOFZctq0pG6fMEx04lXtiAY7JUTbaYJTW";
 
@@ -146,8 +151,62 @@ export class AuthService {
       return session;
     }
 
+    const session = user.role === Role.SUPPORT ? await this.signInWithEmailedCode(user, dto.otp) : await this.createSession(user);
+
     this.loginRateLimit.clear(email);
-    return this.createSession(user);
+    return session;
+  }
+
+  /** Support staff see the orders of every buyer, so their password isn't enough. */
+  private async signInWithEmailedCode(user: User, code?: string) {
+    if (!code) {
+      await this.sendSignInCode(user);
+      throw new UnauthorizedException("We emailed you a code. Enter it to sign in.");
+    }
+
+    // Count it before we look, so that many guesses at the same moment don't all get a turn.
+    this.loginRateLimit.assertCanAttempt(user.email);
+    this.loginRateLimit.recordFailedAttempt(user.email);
+
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.user.updateMany({
+        where: { id: user.id, role: Role.SUPPORT, passwordHash: user.passwordHash, signInCodeHash: this.hashSignInCode(code), signInCodeExpiresAt: { gt: new Date() } },
+        data: { signInCodeHash: null, signInCodeExpiresAt: null }
+      });
+
+      if (!count) {
+        throw new UnauthorizedException("That code is wrong, or too old. Check it, or ask for a new one.");
+      }
+
+      this.emailActionRateLimit.clear("sign-in-code", user.email);
+      return this.createSession(user, { tokenStore: tx, adminMfaBinding: EMAILED_CODE });
+    });
+  }
+
+  private async sendSignInCode(user: User) {
+    try {
+      this.emailActionRateLimit.assertCanSend("sign-in-code", user.email);
+    } catch (error) {
+      // They may have opened the page again while they read the last one.
+      if (user.signInCodeExpiresAt && user.signInCodeExpiresAt > new Date()) {
+        throw new UnauthorizedException("Use the newest code that we emailed you. You can ask for another one in a few minutes.");
+      }
+
+      throw error;
+    }
+
+    const code = String(randomInt(1_000_000)).padStart(6, "0");
+    const expiresAt = new Date(Date.now() + SIGN_IN_CODE_MINUTES * 60_000);
+
+    // The newest code is the only one that works.
+    await this.prisma.user.update({ where: { id: user.id }, data: { signInCodeHash: this.hashSignInCode(code), signInCodeExpiresAt: expiresAt } });
+    await this.emailQueue.enqueue(`sign-in-code-${user.id}-${expiresAt.getTime()}`, {
+      kind: "sign-in-code",
+      to: user.email,
+      recipientName: user.fullName,
+      code,
+      expiresInMinutes: SIGN_IN_CODE_MINUTES
+    });
   }
 
   async requestPasswordReset(emailInput: string) {
@@ -299,8 +358,9 @@ export class AuthService {
       await this.revokeUserRefreshTokens(user.id, tx);
     });
 
-    // Wrong guesses before the reset shouldn't keep the owner out with the new password.
+    // Wrong guesses and codes that someone else asked for before the reset shouldn't keep the owner out with the new password.
     this.loginRateLimit.clear(user.email);
+    this.emailActionRateLimit.clear("sign-in-code", user.email);
 
     return { reset: true };
   }
@@ -393,10 +453,15 @@ export class AuthService {
         return null;
       }
 
-      const adminMfaBinding = storedToken.user.role === Role.ADMIN ? storedToken.adminMfaBinding : null;
+      const adminMfaBinding = storedToken.user.role === Role.ADMIN || storedToken.user.role === Role.SUPPORT ? storedToken.adminMfaBinding : null;
       if (storedToken.user.role === Role.ADMIN &&
           (!adminMfaBinding || adminAuthenticator(this.config, storedToken.userId)?.binding !== adminMfaBinding)) {
         throw new UnauthorizedException("Sign in with your administrator authenticator.");
+      }
+
+      // They may have signed in with only a password before they joined the team.
+      if (storedToken.user.role === Role.SUPPORT && adminMfaBinding !== EMAILED_CODE) {
+        throw new UnauthorizedException("Sign in with a code from your email.");
       }
 
       if (replacement) {
@@ -581,6 +646,10 @@ export class AuthService {
 
   private hashEmailVerificationToken(token: string) {
     return createSecretHash(token, this.getSecret("JWT_REFRESH_SECRET"));
+  }
+
+  private hashSignInCode(code: string) {
+    return createSecretHash(code, this.getSecret("JWT_REFRESH_SECRET"));
   }
 
   private getSecret(key: string) {

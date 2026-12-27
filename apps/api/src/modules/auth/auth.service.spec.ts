@@ -71,6 +71,7 @@ describe("AuthService", () => {
     } as unknown as EmailQueueService;
     const emailActionRateLimit = {
       assertCanSend: jest.fn(),
+      clear: jest.fn(),
       ...overrides.emailActionRateLimit
     };
     const securityLogger = {

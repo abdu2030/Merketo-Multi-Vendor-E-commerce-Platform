@@ -12,7 +12,7 @@ Principles applied:
 | Method | Route | Auth Required | Allowed Roles | Ownership Check | Returned Sensitive Data |
 | --- | --- | --- | --- | --- | --- |
 | POST | `/auth/register` | No | Public | Creates current account only; role forced to BUYER | Access token and refresh session; no password hash |
-| POST | `/auth/login` | No | Public | Login by credentials only | Access token and refresh session; no password hash |
+| POST | `/auth/login` | No | Public | Login by credentials only; administrators also need a code from their app, and support staff one from their email | Access token and refresh session; no password hash |
 | POST | `/auth/password-reset/request` | No | Public | Generic response prevents account enumeration | Reset token only in test env |
 | POST | `/auth/password-reset/confirm` | No | Public | Single-use reset token hash lookup | None |
 | POST | `/auth/password/change` | Yes | Any authenticated user | `user.id` from verified token | None |
