@@ -26,8 +26,8 @@ import { findCountry } from "../delivery/places";
 import { AgreedDiscount, findDiscount, holdUse } from "../discounts/discount";
 import { EmailQueueService } from "../jobs/email-queue.service";
 import { buyerOf, contactSelect } from "../orders/order-buyer";
+import { feeOn, findFees, USUAL_FEE } from "../fees/fee";
 import { keepBalance } from "../payouts/balance";
-import { feeOn } from "../payouts/fee";
 import { PrismaService } from "../prisma/prisma.service";
 import { chosenVariantSelect, nameWithOption, priceSelect, withChosenVariant } from "../products/product-options";
 import { takeStock } from "../products/product-stock";
@@ -824,6 +824,7 @@ export class CheckoutService {
       });
     }
 
+    const fees = await findFees(tx, items.map(({ productId }) => productId));
     const order = await tx.order.create({
       data: {
         ...(buyerId
@@ -853,7 +854,7 @@ export class CheckoutService {
             totalCents: item.unitPriceCents * item.quantity,
             paidCents: paid.items[index],
             soldCents: sold.items[index],
-            feeCents: feeOn(sold.items[index]),
+            feeCents: feeOn(sold.items[index], fees.get(item.productId) ?? USUAL_FEE),
             sellerFulfillmentStatus: OrderStatus.PAID
           }))
         },

@@ -360,6 +360,18 @@ model TaxRate {
   @@map("tax_rates")
 }
 
+/// What the marketplace keeps of the price of a thing, in categories where it isn't the usual fee.
+model FeeRate {
+  id          String    @id @default(cuid())
+  /// Null for the usual fee, of everything else.
+  categoryId  String?   @unique
+  /// Hundredths of a percent: 1250 is 12.5%.
+  basisPoints Int
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@map("fee_rates")
+}
+
 /// A word that shoppers type at checkout to pay less.
 model DiscountCode {
   id            String       @id @default(cuid())
@@ -409,6 +421,7 @@ model Category {
   parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id])
   children    Category[] @relation("CategoryTree")
   products    Product[]
+  feeRate     FeeRate?
 
   @@index([parentId])
   @@index([isActive])

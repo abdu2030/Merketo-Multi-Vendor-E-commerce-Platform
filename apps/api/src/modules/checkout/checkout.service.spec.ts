@@ -69,6 +69,8 @@ describe("CheckoutService webhook order handling", () => {
         update: jest.fn()
       },
       cart: { findFirst: jest.fn() },
+      category: { findMany: jest.fn().mockResolvedValue([]) },
+      feeRate: { findMany: jest.fn().mockResolvedValue([]) },
       product: {
         findMany: jest.fn().mockResolvedValue([buildSoldProduct()]),
         updateMany: jest.fn()
