@@ -2,6 +2,7 @@ import { test, expect, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
+const { findBarriers } = require("./axe.cjs");
 const { database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
@@ -68,6 +69,7 @@ test("a receipt has everything that was paid, and only that goes on paper", asyn
   const table = main.getByRole("table", { name: "Past Pots" });
   await expect(table.getByRole("row")).toHaveText(["ItemQuantityEachTotal", "Past mug2$20.00$40.00", "Past bowl5$20.00$100.00", "Past vase1$20.00$20.00", "Delivery$6.00"]);
   await expect(page).toHaveTitle("Receipt ALL-" + run.slice(0, 8));
+  expect(await findBarriers(page)).toEqual([]);
   await expectToFit(page);
 
   await page.evaluate(() => { window.print = () => { document.body.dataset.printed = "yes"; }; });

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { TOTP } from "otpauth";
+const { findBarriers } = require("./axe.cjs");
 const { api, database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
@@ -63,14 +64,18 @@ async function signIn(page: Page, email: string, otp?: string) {
   await expect(page).toHaveURL(/\/dashboard$/);
 }
 
-// Every page has one main heading, fits the screen, uses no purple and runs without errors.
+// Each test here opens many pages, three sizes of each.
+test.describe.configure({ timeout: 180000 });
+
+// Every page has one main heading, fits the screen, keeps nobody out, uses no purple and runs without errors.
+// 320 pixels is also what a laptop shows when someone makes everything four times as large.
 async function look(page: Page, path: string, heading: string | RegExp) {
   const errors: string[] = [];
   const record = (error: Error) => errors.push(String(error));
   page.on("pageerror", record);
-  for (const width of [390, 1440]) {
+  for (const width of [390, 320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(path);
+    if (width !== 320) await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: heading }), path + " at " + width).toBeVisible();
     await page.waitForLoadState("networkidle");
     const seen = await page.evaluate(() => {
@@ -94,6 +99,7 @@ async function look(page: Page, path: string, heading: string | RegExp) {
     });
     expect(seen, path + " at " + width).toEqual({ headings: 1, overflow: expect.any(Number), purple: [] });
     expect(seen.overflow, path + " at " + width + " scrolls sideways").toBeLessThanOrEqual(0);
+    expect(await findBarriers(page), path + " at " + width).toEqual([]);
   }
   page.off("pageerror", record);
   expect(errors, path).toEqual([]);
