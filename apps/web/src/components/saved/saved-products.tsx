@@ -7,6 +7,7 @@ import { StockAlert } from "@/components/products/stock-alert";
 import { useSaved } from "@/components/saved/saved-provider";
 import { ProductCard } from "@/components/shop/product-card";
 import { Empty, Loading, Notice, PageHead } from "@/components/ui/states";
+import { useFirstNew } from "@/components/ui/use-first-new";
 import { messageFrom, plural } from "@/lib/format";
 import { getProductsByIds, type PublicProduct } from "@/lib/public-products";
 
@@ -62,6 +63,7 @@ function SavedList({ ids }: { ids: string[] }) {
   const seen = Math.min(listed.length, pages.length * PIECES_AT_A_TIME);
   const products = pages.flat();
   const gone = seen - products.length;
+  const { expectMore, list } = useFirstNew<HTMLDivElement>(products.length);
 
   const loadPage = useCallback(
     async (page: number) => {
@@ -102,7 +104,7 @@ function SavedList({ ids }: { ids: string[] }) {
   return (
     <>
       {products.length ? (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 lg:gap-y-10">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 lg:gap-y-10" ref={list}>
           {products.map((product) => (
             <div key={product.id}>
               <ProductCard product={product} />
@@ -121,7 +123,14 @@ function SavedList({ ids }: { ids: string[] }) {
         </Notice>
       ) : null}
       {seen < listed.length && pages.length && !isLoading && !error ? (
-        <button className="btn btn-outline mt-10" onClick={() => void loadPage(pages.length)} type="button">
+        <button
+          className="btn btn-outline mt-10"
+          onClick={() => {
+            expectMore();
+            void loadPage(pages.length);
+          }}
+          type="button"
+        >
           Show more
         </button>
       ) : null}

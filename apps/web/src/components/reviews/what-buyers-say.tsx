@@ -6,6 +6,7 @@ import { ReportReview } from "@/components/reviews/report-review";
 import { ReviewCard } from "@/components/reviews/review-card";
 import Link from "@/components/ui/link";
 import { Notice } from "@/components/ui/states";
+import { useFirstNew } from "@/components/ui/use-first-new";
 import { formatCount, messageFrom } from "@/lib/format";
 import { getProductReviews, getStallReviews, Review, ReviewPage, StallReview } from "@/lib/reviews";
 
@@ -34,8 +35,10 @@ export function WhatBuyersSay({
   const [hasMore, setHasMore] = useState(first?.hasMore ?? true);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(first ? "" : "We couldn’t load the reviews.");
+  const { expectMore, list } = useFirstNew<HTMLDivElement>(reviews.length);
 
   async function showMore() {
+    expectMore();
     setIsLoading(true);
     setError("");
 
@@ -78,7 +81,7 @@ export function WhatBuyersSay({
       </div>
       <div>
         {reviews.length ? (
-          <div className="grid gap-x-9 gap-y-8 sm:grid-cols-2">
+          <div className="grid gap-x-9 gap-y-8 sm:grid-cols-2" ref={list}>
             {reviews.map((review) => (
               <ReviewCard key={review.id} review={review} stall={stall} thing={"product" in review ? <Thing product={review.product} /> : undefined}>
                 <ReportReview name={review.name} reviewId={review.id} />
