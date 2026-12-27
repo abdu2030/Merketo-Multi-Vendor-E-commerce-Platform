@@ -1,9 +1,17 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
-import { ShopFrame } from "@/components/shop/shop-frame";
+import { type ReactNode, useTransition } from "react";
 import Link from "@/components/ui/link";
+
+// Every page has this one at hand, so the header and footer are only loaded when something goes wrong.
+const Frame = dynamic<{ children: ReactNode }>(() =>
+  import("@/components/shop/shop-frame").then(
+    ({ ShopFrame }) => ShopFrame,
+    () => JustThePage
+  )
+);
 
 export default function ErrorPage({ reset }: { reset: () => void }) {
   const router = useRouter();
@@ -18,7 +26,7 @@ export default function ErrorPage({ reset }: { reset: () => void }) {
   }
 
   return (
-    <ShopFrame>
+    <Frame>
       <div className="page py-16 lg:py-28">
         <h1 className="max-w-3xl text-4xl lg:text-6xl">We couldn’t load this page</h1>
         <p className="mt-5 max-w-xl text-lg">It’s us, not you. Wait a moment, then try again.</p>
@@ -31,6 +39,11 @@ export default function ErrorPage({ reset }: { reset: () => void }) {
           </Link>
         </div>
       </div>
-    </ShopFrame>
+    </Frame>
   );
+}
+
+/** For when the header can't be loaded either. */
+function JustThePage({ children }: { children: ReactNode }) {
+  return <main id="content">{children}</main>;
 }
