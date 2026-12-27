@@ -950,6 +950,16 @@ export class CheckoutService {
       return { action: "already_refunded" as const, sessionId: session.id };
     }
 
+    // Says that a try is running. Until it is over, nobody can note that the buyer was paid another way.
+    const claimed = await this.prisma.payment.updateMany({
+      where: { id: payment.id, status: PaymentStatus.PAID, refundRef: null },
+      data: { updatedAt: new Date() }
+    });
+
+    if (!claimed.count) {
+      return { action: "already_refunded" as const, sessionId: session.id };
+    }
+
     const refundRef = await this.requestRefund(session, payment.id, payment.refundReason);
     const title = "Your payment was refunded";
     const message =

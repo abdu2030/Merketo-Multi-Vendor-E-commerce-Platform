@@ -369,6 +369,8 @@ Admin routes require an authenticated `ADMIN` user.
 | POST | `/admin/returns/:returnId/answer` | The same as for a stall, and also after the stall has answered |
 | POST | `/admin/orders/:orderId/refunds` | Give money back for one stall's part (`storeId`) of an order |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | When a refund didn't get through: send it `AGAIN` after a bank refused it, or note that the buyer got it `ANOTHER_WAY` |
+| GET | `/admin/stuck-payments` | Payments that never became an order, and whose refund doesn't get to the buyer, 20 on a `page` |
+| POST | `/admin/stuck-payments/:id/settle` | Note that the buyer got the money another way, so that we stop trying. Answers 409 during a try, and when it was already settled |
 
 ### Reject product
 

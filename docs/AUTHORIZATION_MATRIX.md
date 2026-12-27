@@ -122,6 +122,8 @@ Principles applied:
 | POST | `/admin/returns/:returnId/answer` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | Yes | ADMIN | Admin role gate; `Refund.id + orderId`; only when it didn't get through | None |
+| GET | `/admin/stuck-payments` | Yes | ADMIN | Admin role gate | Payments without an order, with the buyer's name and email address and the provider ref |
+| POST | `/admin/stuck-payments/:id/settle` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 during a try, or when it was already settled | None |
 | GET | `/admin/payouts` | Yes | ADMIN | Admin role gate | Payouts; the whole account number only while there is something to send |
 | POST | `/admin/payouts/:id/sent` | Yes | ADMIN | Admin role gate; actor from `user.id`; the account has to be that stall's; 409 if someone else was first | None |
 | POST | `/admin/payouts/:id/failed` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 if someone else was first | None |

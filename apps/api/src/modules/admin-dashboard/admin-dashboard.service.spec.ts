@@ -34,7 +34,8 @@ describe("AdminDashboardService", () => {
       payment: {
         groupBy: jest.fn().mockResolvedValue([
           { currency: "USD", _sum: { amountCents: 125000 }, _count: { _all: 10 } }
-        ])
+        ]),
+        count: jest.fn().mockResolvedValue(1)
       },
       sellerApplication: {
         count: jest.fn().mockResolvedValue(6)
@@ -54,7 +55,7 @@ describe("AdminDashboardService", () => {
 
     expect(prisma.payment.groupBy).toHaveBeenCalledWith({
       by: ["currency"],
-      where: { status: PaymentStatus.PAID },
+      where: { status: PaymentStatus.PAID, refundReason: null },
       _sum: { amountCents: true },
       _count: { _all: true },
       orderBy: { currency: "asc" }
@@ -106,6 +107,7 @@ describe("AdminDashboardService", () => {
         byCurrency: [{ currency: "USD", totalCents: 120000, paymentCount: 10 }]
       },
       stuckRefunds: 2,
+      stuckPayments: 1,
       waitingReturns: 3,
       reportedReviews: 5,
       reportedChats: 6,
@@ -125,7 +127,7 @@ describe("AdminDashboardService", () => {
       sellerProfile: { groupBy: jest.fn().mockResolvedValue([]) },
       product: { groupBy: jest.fn().mockResolvedValue([]) },
       order: { groupBy: jest.fn().mockResolvedValue([]) },
-      payment: { groupBy: jest.fn().mockResolvedValue([]) },
+      payment: { count: jest.fn().mockResolvedValue(0), groupBy: jest.fn().mockResolvedValue([]) },
       sellerApplication: { count: jest.fn().mockResolvedValue(0) },
       orderReturn: { count: jest.fn().mockResolvedValue(0) },
       payout: { count: jest.fn().mockResolvedValue(0) },

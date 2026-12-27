@@ -17,6 +17,8 @@ const { AuditLogsService } = require("../apps/api/dist/modules/audit-logs/audit-
 const { OrdersService } = require("../apps/api/dist/modules/orders/orders.service");
 const { RefundSender } = require("../apps/api/dist/modules/refunds/refund-sender.service");
 const { RefundsService } = require("../apps/api/dist/modules/refunds/refunds.service");
+const { stuckWithoutOrder } = require("../apps/api/dist/modules/refunds/without-order");
+const { StuckPaymentsService } = require("../apps/api/dist/modules/refunds/stuck-payments.service");
 const { ReturnsService } = require("../apps/api/dist/modules/returns/returns.service");
 const { BuyerReviewsService } = require("../apps/api/dist/modules/reviews/buyer-reviews.service");
 const { SellerOrdersService } = require("../apps/api/dist/modules/seller-orders/seller-orders.service");
@@ -45,12 +47,15 @@ let emails;
 let checkout;
 let refundSender;
 let refunds;
+let stuckPayments;
+let admin;
 let returns;
 let cart;
 let category;
 
 before(async () => {
   category = await db.category.create({ data: { name: "Checkout fixture", slug: randomUUID() } });
+  admin = await createAdmin();
 });
 
 beforeEach(async () => {
@@ -62,6 +67,7 @@ beforeEach(async () => {
   checkout = new CheckoutService(prisma, noCache, emailQueue, config, quietLog);
   refundSender = new RefundSender(prisma, config, quietLog);
   refunds = new RefundsService(prisma, new AuditLogsService(prisma, quietLog), emailQueue, refundSender);
+  stuckPayments = new StuckPaymentsService(prisma, new AuditLogsService(prisma, quietLog));
   const cloudinary = { uploadImage: async (file, folder) => ({ url: "https://photos.example.test/" + randomUUID() + ".jpg", publicId: folder }) };
   returns = new ReturnsService(prisma, new AuditLogsService(prisma, quietLog), cloudinary, emailQueue);
   checkout.stripe = refundSender.stripe = stripe;
@@ -291,18 +297,65 @@ test("a refund already made by hand in Stripe is recorded, not repeated", async 
   assert.equal((await paymentOf(session)).status, "REFUNDED");
 });
 
-test("when a bank refuses the refund of a payment without an order, the buyer isn't told that they have it", async () => {
+test("when a bank refuses the refund of a payment without an order, an administrator pays the buyer another way", async () => {
   const [session, buyer] = await payForNothing();
   const seen = async () => [(await paymentOf(session)).status, (await checkout.getCheckoutStatus({ userId: buyer.id }, session.sessionId)).status, await isStuck(session)];
   assert.deepEqual(await seen(), ["REFUNDED", "refunded", false]);
+  const { id } = await paymentOf(session);
+  await assert.rejects(stuckPayments.settle(admin.id, id), { status: 409 });
 
   await refuseLast(stripe);
   // The buyer doesn't have it after all, however often Stripe says so.
   await notifyAbout("refund.updated", stripe.sent.at(-1));
   assert.deepEqual(await seen(), ["PAID", "refunding", true]);
+  const [found] = (await stuckPayments.list()).items.filter((one) => one.id === id);
+  assert.deepEqual({ ...found, createdAt: 0 }, { id, amountCents: 3300, currency: "USD", createdAt: 0, buyer: { fullName: "Buyer", email: buyer.email },
+    whyNoOrder: (await paymentOf(session)).refundReason, stripeRef: stripe.sent.at(-1).id, isRefused: true });
   // Trying again by ourselves could pay twice, now that a person has it in hand.
   await checkout.settleOverdueCheckouts();
   assert.equal(stripe.sent.length, 1);
+
+  await stuckPayments.settle(admin.id, id);
+  await notifyAbout("refund.updated", stripe.sent.at(-1));
+  assert.deepEqual(await seen(), ["REFUNDED", "refunded", false]);
+  await assert.rejects(stuckPayments.settle(admin.id, id), { status: 409 });
+  assert.deepEqual((await db.auditLog.findMany({ where: { entityId: id } })).map(({ action, actorUserId, metadata }) => [action, actorUserId, metadata]),
+    [["PAYMENT_REFUND_SETTLED", admin.id, { amountCents: 3300, refusedRef: stripe.sent.at(-1).id }]]);
+});
+
+test("a refund without an order that Stripe keeps refusing is shown after an hour, and still sent once", async () => {
+  stripe.refundsDown = true;
+  const [session] = await payForNothing();
+  const { id } = await paymentOf(session);
+  assert.equal(await isStuck(session), false);
+  await db.payment.update({ where: { id }, data: { createdAt: new Date(Date.now() - 2 * 3_600_000) } });
+  assert.equal(await isStuck(session), true);
+  assert.deepEqual((await stuckPayments.list()).items.filter((one) => one.id === id).map(({ isRefused, stripeRef }) => [isRefused, stripeRef]), [[false, session.sessionId]]);
+
+  // While we are asking Stripe, nobody can say that the buyer got it some other way.
+  stripe.refundsDown = false;
+  await waitAWhile(id);
+  const create = stripe.refunds.create;
+  stripe.refunds.create = async (...asked) => {
+    await assert.rejects(stuckPayments.settle(admin.id, id), { status: 409, message: /still trying/ });
+    return create(...asked);
+  };
+  await checkout.settleOverdueCheckouts();
+  assert.deepEqual([(await paymentOf(session)).status, stripe.sent.length, await isStuck(session)], ["REFUNDED", 1, false]);
+});
+
+test("once an administrator has paid the buyer another way, we stop asking Stripe", async () => {
+  stripe.refundsDown = true;
+  const [session] = await payForNothing();
+  const { id } = await paymentOf(session);
+  await db.payment.update({ where: { id }, data: { createdAt: new Date(Date.now() - 2 * 3_600_000) } });
+  await assert.rejects(stuckPayments.settle(admin.id, id), { status: 409 });
+  await waitAWhile(id);
+  await stuckPayments.settle(admin.id, id);
+
+  stripe.refundsDown = false;
+  await checkout.settleOverdueCheckouts();
+  assert.deepEqual([(await paymentOf(session)).status, stripe.sent.length, await isStuck(session)], ["REFUNDED", 0, false]);
 });
 
 test("a refund without an order that the bank refuses at once is a person's work, and not tried again", async () => {
@@ -312,8 +365,9 @@ test("a refund without an order that the bank refuses at once is a person's work
   await checkout.settleOverdueCheckouts();
   await notifyAbout("refund.failed", stripe.sent[0]);
 
-  const { refundRef, status } = await paymentOf(session);
+  const { id, refundRef, status } = await paymentOf(session);
   assert.deepEqual([status, refundRef, stripe.sent.length, emails.length, await isStuck(session)], ["PAID", stripe.sent[0].id, 1, 0, true]);
+  await stuckPayments.settle(admin.id, id);
 });
 
 test("news from the bank counts when it comes before our own note, and doesn't undo a later refund", async () => {
@@ -327,6 +381,7 @@ test("news from the bank counts when it comes before our own note, and doesn't u
   const [early] = await payForNothing();
   assert.deepEqual([(await paymentOf(early)).status, await isStuck(early)], ["PAID", true]);
   assert.equal(emails.length, 0);
+  await stuckPayments.settle(admin.id, (await paymentOf(early)).id);
 
   // We never heard that Stripe took the first try. The bank refuses it while the second one gets through.
   stripe.refunds.create = create;
@@ -353,6 +408,7 @@ test("news from the bank counts when it comes before our own note, and doesn't u
   });
   await checkout.settleOverdueCheckouts();
   assert.deepEqual([(await paymentOf(last)).status, (await paymentOf(last)).refundRef, await isStuck(last)], ["PAID", stripe.sent.at(-1).id, true]);
+  await stuckPayments.settle(admin.id, (await paymentOf(last)).id);
 });
 
 test("a payment message interrupted by a restart is processed when Stripe sends it again", async () => {
@@ -2332,8 +2388,9 @@ async function payForNothing() {
   return [session, buyer];
 }
 
-/** The bank refused it, so a person has to pay the buyer. */
-const isStuck = async (session) => (await db.payment.count({ where: { providerRef: session.sessionId, status: "PAID", refundRef: { not: null } } })) === 1;
+/** The last try is long over. */
+const waitAWhile = (id) => db.payment.update({ where: { id }, data: { updatedAt: new Date(Date.now() - 6 * 60_000) } });
+const isStuck = async (session) => (await db.payment.count({ where: { ...stuckWithoutOrder(), providerRef: session.sessionId } })) === 1;
 
 const sellerOf = async ({ storeId }) =>
   (await db.store.findUniqueOrThrow({ where: { id: storeId }, select: { sellerProfile: { select: { userId: true } } } })).sellerProfile.userId;
