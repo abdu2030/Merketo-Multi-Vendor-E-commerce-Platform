@@ -13,7 +13,7 @@ There is no table of parcels. Each `order_items` row keeps its own status, couri
 
 ## When it should be there
 
-The buyer sees the days that they were promised when they paid. For a parcel that leaves some working days late, the page also shows the days that much later (`expectArrival`). The [payout](payouts.md) counts from the last of them too.
+The buyer sees the days that they were promised when they paid. For a parcel that leaves some working days late, the page also shows the days that much later (`expectArrival`). After the last of them, the buyer can say that it [never came](returns.md), and the [payout](payouts.md) counts from it too.
 
 ## What the buyer hears
 

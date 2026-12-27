@@ -147,6 +147,7 @@ export const orderDetailSelect = {
       courier: true,
       trackingNumber: true,
       ...stepDatesSelect,
+      buyerGotItAt: true,
       product: {
         select: {
           id: true,
@@ -214,6 +215,7 @@ export type OrderDetailRecord = Omit<OrderListRecord, "items"> & {
   deliveries: { storeId: string; priceCents: number; paidCents: number | null; sendBy: Date; arrivesFrom: Date; arrivesTo: Date }[];
   updatedAt: Date;
   items: Array<StepDates & {
+    buyerGotItAt: Date | null;
     id: string;
     productId: string;
     productTitle: string;
@@ -286,7 +288,7 @@ export function formatOrderDetail(order: OrderDetailRecord) {
     returns: order.returns.map((one) => describeReturn(one, order, country)),
     /** What the buyer can still return to each stall, and what they get back for it. */
     returnable: isPaid ? listReturnable(order) : [],
-    items: order.items.map(({ paidCents: _paidCents, storeId, ...item }) => ({
+    items: order.items.map(({ buyerGotItAt: _buyerGotItAt, paidCents: _paidCents, storeId, ...item }) => ({
       ...item,
       /** When it should be there, now that it has left. Later than promised when it left late. */
       expected: item.sentAt ? describeArrival(item.sentAt, order.deliveries.find((delivery) => delivery.storeId === storeId)) : null,

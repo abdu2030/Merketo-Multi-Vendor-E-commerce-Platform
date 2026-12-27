@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { OrderStatus, PaymentStatus, Prisma, RefundDecider, ReturnStatus, SellerStatus } from "@prisma/client";
+import { OrderStatus, PaymentStatus, Prisma, RefundDecider, ReturnReason, ReturnStatus, SellerStatus } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
@@ -10,9 +10,9 @@ import { PrismaService } from "../prisma/prisma.service";
 import { nameWithOption } from "../products/product-options";
 import { leftWithStall, refundableSelect } from "../refunds/what-is-left";
 import { describeReturn, whyWords } from "./describe-return";
-import { keepDelivery } from "./end-returns";
+import { keepDelivery, paidBack } from "./end-returns";
 import { AnswerReturnDto, AskForReturnDto, SendBackDto } from "./dto/return.dto";
-import { answersFor, canAskForHelp, isStallsFault, isWaiting, lastAddressOf, priceReturn, returnableAt, ReturnRecord, returnsSelect, whatIsMissing } from "./what-can-come-back";
+import { answersFor, canAskForHelp, isMissing, isStallsFault, isWaiting, lastAddressOf, leftOfClaim, priceReturn, returnableAt, ReturnRecord, returnsSelect, whatIsMissing, whyLookAtReturn } from "./what-can-come-back";
 
 const CHANGED = "This order has just changed. Look at it again before you decide.";
 const CHANGED_RETURN = "This return has just changed. Look at it again before you decide.";
@@ -61,7 +61,8 @@ export class ReturnsService {
         throw new ConflictException(CHANGED);
       }
 
-      if ((await tx.orderReturn.count({ where: { orderId, storeId, status: ReturnStatus.WITHDRAWN } })) >= MOST_CHANGES_OF_MIND) {
+      // What came after all can't be missing again, so that has its own limit.
+      if ((await tx.orderReturn.count({ where: { orderId, storeId, status: ReturnStatus.WITHDRAWN, reason: { not: ReturnReason.NOT_ARRIVED } } })) >= MOST_CHANGES_OF_MIND) {
         throw new ConflictException("You changed your mind about this order too often to ask again.");
       }
 
@@ -103,14 +104,34 @@ export class ReturnsService {
 
   /** The buyer keeps it after all. */
   async withdraw(theirs: Theirs, returnId: string) {
-    const changed = await this.changeTheirs(theirs, returnId, "ORDER_RETURN_WITHDRAWN", ({ status }) =>
-      status === ReturnStatus.ASKED || status === ReturnStatus.ACCEPTED ? { status: ReturnStatus.WITHDRAWN } : null
+    const changed = await this.changeTheirs(theirs, returnId, "ORDER_RETURN_WITHDRAWN", (one) =>
+      !isMissing(one) && (one.status === ReturnStatus.ASKED || one.status === ReturnStatus.ACCEPTED) ? { status: ReturnStatus.WITHDRAWN } : null
     );
 
     await this.tellStall("WITHDRAWN", changed);
   }
 
-  /** The stall said no, or gave back less than it promised, and the buyer doesn't agree. */
+  /** Some of what the buyer missed is there after all, and they can return it like anything else. We go on looking for the rest. */
+  async arrived(theirs: Theirs, returnId: string, arrived: { itemId: string; quantity: number }[]) {
+    const { one, order } = await this.changeTheirs(theirs, returnId, "ORDER_RETURN_ARRIVED", (one, order) => {
+      const rest = leftOfClaim(one, arrived, leftWithStall(order, one.storeId));
+
+      return rest && {
+        // The buyer keeps something now, so the delivery stays paid.
+        deliveryCents: 0,
+        order: { update: { items: { updateMany: { where: { id: { in: arrived.map(({ itemId }) => itemId) } }, data: { buyerGotItAt: new Date() } } } } },
+        ...(rest.items.length ? { items: { deleteMany: {}, create: rest.items } } : { status: ReturnStatus.WITHDRAWN }),
+        // The stall has paid for everything that is still missing.
+        ...(rest.items.length && !rest.stillMissing.length && { ...(one.status !== ReturnStatus.REFUNDED && paidBack(one, RefundDecider.SELLER)), helpAskedAt: null })
+      };
+    }, { arrived });
+    const { stillMissing } = leftOfClaim(one, arrived, leftWithStall(order, one.storeId))!;
+    const items = arrived.map(({ itemId, quantity }) => ({ orderItemId: itemId, quantity, amountCents: 0 }));
+
+    await this.tellStall("WITHDRAWN", { order, one: { ...one, items } }, { stillMissing: stillMissing.length ? describeThings(order, { items: stillMissing }).items : undefined });
+  }
+
+  /** The stall said no, or gave back less than it promised, and the buyer doesn't agree. The stall can still settle it itself. */
   async askForHelp(theirs: Theirs, returnId: string, note: string) {
     const changed = await this.changeTheirs(theirs, returnId, "ORDER_RETURN_HELP_ASKED", (one, order) =>
       canAskForHelp(one, leftWithStall(order, one.storeId)) ? { helpNote: note, helpAskedAt: new Date() } : null
@@ -123,10 +144,10 @@ export class ReturnsService {
   async listForSeller(userId: string) {
     const storeId = await this.findStore(userId);
     const select = { ...returnsSelect.select, order: { select: { ...refundableSelect, id: true, shippingAddress: true } } } as const;
-    const open = Object.values(ReturnStatus).filter(isWaiting);
+    const open = { OR: [{ status: { in: Object.values(ReturnStatus).filter(isWaiting) } }, whyLookAtReturn().ASKED_US] };
     const [waiting, ended, last] = await Promise.all([
-      this.prisma.orderReturn.findMany({ where: { storeId, status: { in: open } }, orderBy: { createdAt: "asc" }, select }),
-      this.prisma.orderReturn.findMany({ where: { storeId, status: { notIn: open } }, orderBy: { updatedAt: "desc" }, take: MOST_ENDED, select }),
+      this.prisma.orderReturn.findMany({ where: { storeId, ...open }, orderBy: { createdAt: "asc" }, select }),
+      this.prisma.orderReturn.findMany({ where: { storeId, NOT: open }, orderBy: { updatedAt: "desc" }, take: MOST_ENDED, select }),
       this.prisma.orderReturn.findFirst(lastAddressOf(storeId))
     ]);
 
@@ -174,18 +195,18 @@ export class ReturnsService {
     }
   }
 
-  private async changeTheirs(theirs: Theirs, returnId: string, action: string, decide: Decide) {
+  private async changeTheirs(theirs: Theirs, returnId: string, action: string, decide: Decide, more?: object) {
     const orderId = await this.findOrder(theirs);
 
     if (!(await this.prisma.orderReturn.count({ where: { id: returnId, orderId } }))) {
       throw new NotFoundException("Return was not found.");
     }
 
-    return this.change(orderId, returnId, "buyerId" in theirs ? theirs.buyerId : null, action, decide);
+    return this.change(orderId, returnId, "buyerId" in theirs ? theirs.buyerId : null, action, decide, more);
   }
 
   /** Changes a return once nobody else can. The answer has the return as it was. No decision means that it is too late for this one. */
-  private change(orderId: string, returnId: string, actorUserId: string | null, action: string, decide: Decide) {
+  private change(orderId: string, returnId: string, actorUserId: string | null, action: string, decide: Decide, more = {}) {
     return this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: orderSelect });
@@ -198,11 +219,11 @@ export class ReturnsService {
 
       await tx.orderReturn.update({ where: { id: returnId }, data });
 
-      if (data.status === ReturnStatus.WITHDRAWN) {
+      if (data.status === ReturnStatus.WITHDRAWN || data.deliveryCents === 0) {
         await keepDelivery(tx, order, one);
       }
 
-      await this.auditLogs.create({ actorUserId, action, entity: "Order", entityId: orderId, metadata: { orderNumber: order.orderNumber, storeId: one.storeId, returnId, from: one.status } }, tx);
+      await this.auditLogs.create({ actorUserId, action, entity: "Order", entityId: orderId, metadata: { orderNumber: order.orderNumber, storeId: one.storeId, returnId, from: one.status, ...more } }, tx);
 
       return { order, one };
     });
@@ -211,7 +232,7 @@ export class ReturnsService {
   private async tellStall(
     news: "ASKED" | "SENT" | "WITHDRAWN" | "HELP_ASKED" | "ACCEPTED" | "REFUSED" | "NO_MORE",
     { one, order }: { one: Pick<ReturnRecord, "id" | "items" | "note" | "reason" | "storeId">; order: Order },
-    more: { answer?: string; parcel?: string } = {}
+    more: { answer?: string; parcel?: string; stillMissing?: string[] } = {}
   ) {
     const { items, store } = describeThings(order, one);
 
@@ -227,6 +248,7 @@ export class ReturnsService {
       items,
       why: whyWords[one.reason],
       note: one.note ?? undefined,
+      isMissing: isMissing(one),
       stallPays: isStallsFault(one.reason),
       ...more
     });
@@ -248,6 +270,7 @@ export class ReturnsService {
       storeName: store.name,
       items,
       answer,
+      isMissing: isMissing(one),
       stallPays: isStallsFault(one.reason),
       amountCents: whatIsMissing(one, leftWithStall(order, one.storeId)).totalCents,
       currency: order.payment?.currency ?? "USD"
@@ -293,13 +316,14 @@ const orderSelect = {
   buyer: { select: { id: true, fullName: true, email: true, phone: true } },
   placedAt: true,
   returns: returnsSelect,
-  deliveries: { select: { ...refundableSelect.deliveries.select, arrivesTo: true } },
+  deliveries: { select: { ...refundableSelect.deliveries.select, sendBy: true, arrivesFrom: true, arrivesTo: true } },
   items: {
     select: {
       ...refundableSelect.items.select,
       quantity: true,
       sentAt: true,
       deliveredAt: true,
+      buyerGotItAt: true,
       productTitle: true,
       optionLabel: true,
       store: { select: { name: true, sellerProfile: { select: { user: { select: { email: true, fullName: true } } } } } }

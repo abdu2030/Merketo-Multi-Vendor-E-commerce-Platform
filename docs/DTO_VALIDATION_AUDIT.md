@@ -59,6 +59,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `POST /orders/:orderId/returns`, `POST /visitor-orders/:linkKey/returns` | `AskForReturnDto` | The amount is only compared, never paid out; a note without links; ids of photos, never addresses |
 | `POST /orders/:orderId/returns/photos`, `POST /visitor-orders/:linkKey/returns/photos` | `PhotoDto` | Only the photo itself, so the API never fetches an address from a buyer |
 | `POST /orders/:orderId/returns/:returnId/sent`, and the same for visitors | `SendBackDto` | A courier's name and a number, both without a web address |
+| `POST /orders/:orderId/returns/:returnId/arrived`, and the same for visitors | `ArrivedDto` | Things in that return, each once, and how many |
 | `POST /orders/:orderId/returns/:returnId/help`, and the same for visitors | `AskForHelpDto` | A note that only administrators read |
 | `POST /seller/returns/:returnId/answer`, `POST /admin/returns/:returnId/answer` | `AnswerReturnDto` + `ParseCuidPipe` | One of two answers, and a text without links |
 | `POST /orders/:id/cancel`, `POST /visitor-orders/:linkKey/cancel` | `CancelOrderDto` | The amount is only compared, never paid out |

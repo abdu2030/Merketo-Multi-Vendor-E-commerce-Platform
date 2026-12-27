@@ -53,6 +53,17 @@ export class SendBackDto {
   trackingNumber?: string;
 }
 
+export class ArrivedDto {
+  /** What the buyer has now, from the things that they said never came. */
+  @IsArray()
+  @ArrayMinSize(1, { message: "Choose what is here now." })
+  @ArrayMaxSize(200)
+  @ArrayUnique(({ itemId }: ReturnItemDto) => itemId)
+  @ValidateNested({ each: true })
+  @Type(() => ReturnItemDto)
+  items!: ReturnItemDto[];
+}
+
 export class AskForHelpDto {
   @IsText(5, 600, "Tell us what happened, in 5 to 600 characters.")
   note!: string;

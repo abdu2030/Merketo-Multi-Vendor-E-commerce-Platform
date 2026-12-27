@@ -71,7 +71,8 @@ export async function keepDelivery(tx: Prisma.TransactionClient, order: Refundab
   }
 }
 
-const paidBack = ({ status }: ReturnRecord, by: RefundDecider) => ({
+/** How a return ends once the buyer has the money. */
+export const paidBack = ({ status }: Pick<ReturnRecord, "status">, by: RefundDecider) => ({
   status: ReturnStatus.REFUNDED,
   answeredBy: by,
   answeredAt: new Date(),

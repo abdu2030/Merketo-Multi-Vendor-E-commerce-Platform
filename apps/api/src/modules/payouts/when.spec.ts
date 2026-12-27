@@ -5,8 +5,8 @@ type Order = Parameters<typeof readyFrom>[0];
 
 const at = (day: string) => new Date(`${day}T15:00:00Z`);
 const line = (payoutId: string | null = null) => ({ id: "line", itemsCents: 1000, deliveryCents: 0, feeCents: 100, payoutId });
-const delivered = (day: string) => ({ sellerFulfillmentStatus: OrderStatus.DELIVERED, sentAt: at("2026-12-02"), deliveredAt: at(day) });
-const item = (sellerFulfillmentStatus: OrderStatus, sentAt: string | null = null) => ({ sellerFulfillmentStatus, sentAt: sentAt ? at(sentAt) : null, deliveredAt: null });
+const delivered = (day: string) => ({ sellerFulfillmentStatus: OrderStatus.DELIVERED, sentAt: at("2026-12-02"), deliveredAt: at(day), buyerGotItAt: null as Date | null });
+const item = (sellerFulfillmentStatus: OrderStatus, sentAt: string | null = null) => ({ sellerFulfillmentStatus, sentAt: sentAt ? at(sentAt) : null, deliveredAt: null, buyerGotItAt: null });
 const order = (more: Partial<Order> = {}): Order => ({ placedAt: at("2026-12-01"), items: [delivered("2026-12-10")], deliveries: [{ sendBy: new Date("2026-12-04"), arrivesFrom: new Date("2026-12-07"), arrivesTo: new Date("2026-12-09") }], returns: [], balanceLines: [line()], ...more });
 const asked = (status: ReturnStatus, more = {}) => ({ status, answeredBy: null, helpAskedAt: null, ...more });
 
@@ -32,6 +32,8 @@ describe("the day that a stall is paid", () => {
   it("doesn't come sooner when a stall says that it arrived before the promised days", () => {
     expect(readyFrom(order({ items: [delivered("2026-12-03")] }))).toEqual({ day: "2026-12-14" });
     expect(readyFrom(order({ items: [delivered("2026-12-03")], deliveries: [] }))).toEqual({ day: "2026-12-10" });
+    // The stall said that it was there, and the buyer had it later.
+    expect(readyFrom(order({ items: [{ ...delivered("2026-12-10"), buyerGotItAt: at("2026-12-16") }] }))).toEqual({ day: "2026-12-23" });
     // It left on a Tuesday, 2 working days late, so it can't be there on that day.
     expect(readyFrom(order({ items: [{ ...delivered("2026-12-08"), sentAt: at("2026-12-08") }] }))).toEqual({ day: "2026-12-16" });
   });

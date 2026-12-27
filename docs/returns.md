@@ -16,6 +16,7 @@ What they really paid for those pieces: after a discount, and with tax.
 | Reason | Who pays to send it back | The first delivery |
 | --- | --- | --- |
 | Damaged, not what the page showed, or the wrong thing | The stall | Comes back too, when the buyer keeps nothing from that stall |
+| It never arrived | Nobody, because there is nothing to send | Comes back too, when the buyer keeps nothing from that stall |
 | It doesn't fit, or the buyer changed their mind | The buyer | Stays paid |
 
 - For the delivery, the reason for the last thing they return counts. When they keep something after all, it stays paid.
@@ -35,6 +36,17 @@ These rules follow the promise of 30 days in the build plan. Check them against 
 | `WITHDRAWN` | The buyer keeps it. | They can ask again, up to 5 times. |
 
 Everyone who changes a return waits for the others who change the same order, so nobody decides on something that just changed.
+
+## When something never arrived
+
+A buyer can say so in the same way (`NOT_ARRIVED`), and gets the money back without sending anything.
+
+- For something on its way, they can do that from the day after it should have been there (`expectArrival`). That is the last day that the buyer was promised. A parcel that left some working days late may arrive that much later, and the order shows the new days. A stall that promised no days gets 14.
+- For something that the stall marked as delivered, they can do it at once.
+- The stall gives the money back, or says no and where it is. `ACCEPTED` and `SENT` don't happen here.
+- When something arrives after all, the buyer says what (`POST …/arrived`), while they wait or we look at it, or up to 30 days after a no. We go on with what is still missing. When everything is there, the return is `WITHDRAWN`. When the stall has paid for the rest already, it is `REFUNDED`.
+- Something that is there after all can't be missing again. From that day (`buyerGotItAt`), the buyer has 30 days to return it, because only they know when it really came.
+- Until then, they can't return it for another reason.
 
 ## When they don't agree
 

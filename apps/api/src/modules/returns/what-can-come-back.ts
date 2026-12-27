@@ -1,5 +1,6 @@
 import { OrderStatus, Prisma, RefundDecider, ReturnReason, ReturnStatus } from "@prisma/client";
 import { toDay } from "../delivery/delivery";
+import { expectArrival } from "../delivery/expect-arrival";
 import { isClosed } from "../orders/order-status";
 import { hasLeftStall } from "../orders/parcel-steps";
 import { leftWithStall, RefundableOrder } from "../refunds/what-is-left";
@@ -14,12 +15,14 @@ export const SEND_DAYS = 14;
 const DAYS_ON_THE_WAY_BACK = 10;
 const DAY = 86_400_000;
 
-/** Reasons that aren't the buyer's doing. The stall then pays to get it back. */
-const stallsFault = new Set<ReturnReason>([ReturnReason.FAULTY, ReturnReason.NOT_AS_SHOWN, ReturnReason.WRONG_THING]);
+/** Reasons that aren't the buyer's doing. The stall then pays to get it back, and gives back what the delivery cost. */
+const stallsFault = new Set<ReturnReason>([ReturnReason.FAULTY, ReturnReason.NOT_AS_SHOWN, ReturnReason.WRONG_THING, ReturnReason.NOT_ARRIVED]);
 const waiting = new Set<ReturnStatus>([ReturnStatus.ASKED, ReturnStatus.ACCEPTED, ReturnStatus.SENT]);
 
 const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + amount, 0);
 
+/** The buyer never got it, so there is nothing to send back. */
+export const isMissing = ({ reason }: { reason: ReturnReason }) => reason === ReturnReason.NOT_ARRIVED;
 export const isStallsFault = (reason: ReturnReason) => stallsFault.has(reason);
 export const isWaiting = (status: ReturnStatus) => waiting.has(status);
 
@@ -53,8 +56,8 @@ export type ReturnRecord = Prisma.OrderReturnGetPayload<{ select: typeof returns
 
 type ReturnableOrder = Omit<RefundableOrder, "deliveries" | "items"> & {
   placedAt: Date;
-  deliveries: (RefundableOrder["deliveries"][number] & { arrivesTo: Date })[];
-  items: (RefundableOrder["items"][number] & { quantity: number; sentAt: Date | null; deliveredAt: Date | null })[];
+  deliveries: (RefundableOrder["deliveries"][number] & Record<"sendBy" | "arrivesFrom" | "arrivesTo", Date>)[];
+  items: (RefundableOrder["items"][number] & { quantity: number; sentAt: Date | null; deliveredAt: Date | null; buyerGotItAt: Date | null })[];
   returns: Pick<ReturnRecord, "deliveryCents" | "items" | "status" | "storeId">[];
 };
 
@@ -62,18 +65,20 @@ type ReturnableOrder = Omit<RefundableOrder, "deliveries" | "items"> & {
 export function returnableAt(order: ReturnableOrder, storeId: string, now = new Date()) {
   const { deliveryLeftCents, items: left } = leftWithStall(order, storeId);
   const theirs = order.items.filter((item) => item.storeId === storeId && !isClosed(item.sellerFulfillmentStatus));
+  const delivery = order.deliveries.find((one) => one.storeId === storeId);
   const others = order.returns.filter((one) => one.storeId === storeId);
   // The latest day we know of, for orders from before we kept when something arrived.
-  const arrivedBy = Math.max(order.placedAt.getTime(), order.deliveries.find((delivery) => delivery.storeId === storeId)?.arrivesTo.getTime() ?? 0);
+  const arrivedBy = Math.max(order.placedAt.getTime(), delivery?.arrivesTo.getTime() ?? 0);
   const piecesIn = (returns: typeof others, itemId: string) => returns.flatMap(({ items }) => items).filter(({ orderItemId }) => orderItemId === itemId);
   const alreadyAsked = (itemId: string) => sum(piecesIn(others, itemId).map(({ quantity }) => quantity));
   const open = others.filter(({ status }) => isWaiting(status));
   const kept = theirs.map((item) => ({ ...item, asked: alreadyAsked(item.id) })).filter(({ asked, quantity }) => quantity > asked);
-  const items = kept.flatMap(({ asked, deliveredAt, id, paidCents, quantity, sellerFulfillmentStatus: status, sentAt, totalCents }) => {
+  const items = kept.flatMap(({ asked, buyerGotItAt, deliveredAt, id, paidCents, quantity, sellerFulfillmentStatus: status, sentAt, totalCents }) => {
     // What another return already promises can't be promised twice.
     const leftCents = left.find((item) => item.id === id)!.leftCents - sum(piecesIn(open, id).map(({ amountCents }) => amountCents));
-    // The buyer's days haven't begun before it has arrived.
-    const until = status === OrderStatus.DELIVERED ? toDay(new Date((deliveredAt?.getTime() ?? Math.max(arrivedBy, sentAt?.getTime() ?? 0)) + RETURN_DAYS * DAY)) : null;
+    // The buyer's days haven't begun before it has arrived. When that was in doubt, they know best.
+    const arrivedAt = buyerGotItAt?.getTime() ?? (status === OrderStatus.DELIVERED ? (deliveredAt?.getTime() ?? Math.max(arrivedBy, sentAt?.getTime() ?? 0)) : null);
+    const until = arrivedAt === null ? null : toDay(new Date(arrivedAt + RETURN_DAYS * DAY));
 
     if (!hasLeftStall(status) || leftCents <= 0 || (until && until < toDay(now))) {
       return [];
@@ -82,8 +87,15 @@ export function returnableAt(order: ReturnableOrder, storeId: string, now = new 
     // The buyer paid for all of them together, so a part of them gets a part of that, to the cent.
     const worth = (count: number) => Math.round(((paidCents ?? totalCents) * count) / quantity);
     const amountsCents = Array.from({ length: quantity - asked }, (_, index) => Math.min(worth(asked + index + 1) - worth(asked), leftCents));
+    const isLate = toDay(expectArrival(sentAt ?? order.placedAt, delivery).to) < toDay(now);
 
-    return [{ itemId: id, amountsCents, until }];
+    return [{
+      itemId: id,
+      amountsCents,
+      until,
+      /** The buyer can say that it never came: when it should have been there, or when the stall says that it is. But not after they said that they have it. */
+      canBeMissing: !buyerGotItAt && (status === OrderStatus.DELIVERED || isLate)
+    }];
   });
 
   if (!items.length) {
@@ -105,6 +117,10 @@ export function priceReturn(offer: NonNullable<ReturnType<typeof returnableAt>>,
   const items = chosen.map(({ itemId, quantity }) => ({ orderItemId: itemId, quantity, amountCents: offer.items.find((item) => item.itemId === itemId)?.amountsCents[quantity - 1] }));
 
   if (!items.length || new Set(chosen.map(({ itemId }) => itemId)).size !== chosen.length) {
+    return null;
+  }
+
+  if (isMissing({ reason }) && offer.items.some(({ canBeMissing, itemId }) => !canBeMissing && chosen.some((one) => one.itemId === itemId))) {
     return null;
   }
 
@@ -143,6 +159,32 @@ export function canAskForHelp(one: Pick<ReturnRecord, "answeredBy" | "deliveryCe
   return one.answeredBy === RefundDecider.SELLER && !one.helpAskedAt && !isWaiting(one.status) && whatIsMissing(one, left).totalCents > 0;
 }
 
+/** What the buyer said never came, and can still say that they have. After a no, they have as long for that as for a return. */
+export function mayStillCome(one: Pick<ReturnRecord, "answeredAt" | "answeredBy" | "deliveryCents" | "helpAskedAt" | "items" | "reason" | "refunds">, left: ReturnType<typeof leftWithStall>, now = new Date()) {
+  const isWithUs = one.helpAskedAt && one.answeredBy === RefundDecider.SELLER;
+  const isOver = !isWithUs && one.answeredAt && one.answeredAt.getTime() + RETURN_DAYS * DAY < now.getTime();
+
+  return isMissing(one) && !isOver ? whatIsMissing(one, left).items.flatMap(({ amountCents, itemId }) => (amountCents ? itemId : [])) : [];
+}
+
+/** What is left of a claim when some of it came after all, and what the buyer still waits for in that. Null when they can't say that it came. */
+export function leftOfClaim(one: ReturnRecord, arrived: { itemId: string; quantity: number }[], left: ReturnType<typeof leftWithStall>, now = new Date()) {
+  const expected = mayStillCome(one, left, now);
+  const cameOf = (id: string) => arrived.find(({ itemId }) => itemId === id)?.quantity ?? 0;
+
+  if (!arrived.every(({ itemId, quantity }) => expected.includes(itemId) && one.items.some((item) => item.orderItemId === itemId && item.quantity >= quantity))) {
+    return null;
+  }
+
+  // The money goes down with the number of things.
+  const items = one.items
+    .map(({ amountCents, orderItemId, quantity }) => ({ orderItemId, quantity: quantity - cameOf(orderItemId), amountCents: Math.round((amountCents * (quantity - cameOf(orderItemId))) / quantity) }))
+    .filter(({ quantity }) => quantity > 0);
+  const owed = whatIsMissing({ ...one, deliveryCents: 0, items }, left).items;
+
+  return { items, stillMissing: items.filter(({ orderItemId }) => owed.some(({ amountCents, itemId }) => itemId === orderItemId && amountCents)) };
+}
+
 /** What the buyer got back for it. The same refund can be for other things too. */
 export const refundedCents = (one: Promised) => sum([...one.items.map(({ orderItemId }) => orderItemId), null].map((itemId) => refundedFor(one, itemId)));
 
@@ -156,7 +198,13 @@ export const sendUntil = (acceptedAt: Date) => new Date(acceptedAt.getTime() + S
 export type Answer = "GIVE_BACK" | "SEND_BACK" | "REFUSE";
 
 /** What a seller or an administrator can answer to a return now. After the marketplace has decided, the seller can't undo it. */
-export function answersFor(by: "SELLER" | "ADMIN", { answeredAt, answeredBy, helpAskedAt, status }: Pick<ReturnRecord, "answeredAt" | "answeredBy" | "helpAskedAt" | "status">, now = new Date()): Answer[] {
+export function answersFor(by: "SELLER" | "ADMIN", one: Answerable, now = new Date()) {
+  return answersTo(by, one, now).filter((answer) => answer !== "SEND_BACK" || !isMissing(one));
+}
+
+type Answerable = Pick<ReturnRecord, "answeredAt" | "answeredBy" | "helpAskedAt" | "reason" | "status">;
+
+function answersTo(by: "SELLER" | "ADMIN", { answeredAt, answeredBy, helpAskedAt, status }: Answerable, now: Date): Answer[] {
   const isAdmin = by === RefundDecider.ADMIN;
   const saidSeller = answeredBy === RefundDecider.SELLER;
 
