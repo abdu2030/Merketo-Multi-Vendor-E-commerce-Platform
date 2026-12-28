@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { useAdmin } from "@/components/admin/admin-shell";
 import { countWaiting, WorkGroups, WorkList } from "@/components/admin/work-list";
 import { useAuth } from "@/components/auth/auth-provider";
+import Link from "@/components/ui/link";
 import { Empty, Figure, Figures, Loading, Notice, PageHead } from "@/components/ui/states";
 import { useOnReturn } from "@/components/ui/use-on-return";
 import { usePages } from "@/components/ui/use-pages";
@@ -66,6 +67,14 @@ export function AdminToday({ show }: { show?: WorkGroup }) {
         </p>
       </PageHead>
       {notice}
+      {stats.problems ? (
+        <Notice className="mt-6" tone="note">
+          {stats.problems === 1 ? "Something" : `${formatCount(stats.problems)} things`} went wrong in the shop.{" "}
+          <Link className="link" href="/dashboard/admin/problems">
+            See what it was
+          </Link>
+        </Notice>
+      ) : null}
 
       <WorkGroups show={show} stats={stats} />
       {!work.shown && work.isLoading ? <Loading>Loading what is waiting...</Loading> : null}
