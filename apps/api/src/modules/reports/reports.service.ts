@@ -11,6 +11,7 @@ import { toParts } from "./parts";
 const MOST_DAYS = 366;
 const BEST_STALLS = 10;
 const MOST_SEARCHES = 20;
+const MOST_SOURCES = 10;
 const MOST_SEARCHES_IN_A_FILE = 5000;
 /** Of orders at a time, so that a busy year doesn't fill the memory. */
 const BATCH = 500;
@@ -63,7 +64,13 @@ export class ReportsService {
     const period = toPeriod(query);
     const days = listDays(period.from, period.to).length;
     const daysBefore = { ...period, from: addDays(period.from, -days), to: addDays(period.from, -1) };
-    const [sales, before, searches] = await Promise.all([this.addUpSales(period), this.addUpSales(daysBefore), this.findSearches(period, MOST_SEARCHES)]);
+    const [sales, before, searches, visits, visitsBefore] = await Promise.all([
+      this.addUpSales(period),
+      this.addUpSales(daysBefore),
+      this.findSearches(period, MOST_SEARCHES),
+      this.findVisits(period),
+      this.countVisits(daysBefore)
+    ]);
     const stalls = (await this.nameStalls(sales.stalls)).filter(({ orders }) => orders);
 
     return {
@@ -78,12 +85,13 @@ export class ReportsService {
         ...toParts([...sales.days].map(([day, { cents }]) => ({ day, cents })))
       },
       /** As many days, right before these. */
-      before: { days, cents: before.cents, orders: before.orders },
+      before: { days, cents: before.cents, orders: before.orders, visits: visitsBefore },
       stalls: {
         count: stalls.length,
         best: stalls.slice(0, BEST_STALLS).map(({ id, itemsCents, name, orders, slug, status }) => ({ id, name, slug, isOpen: status === SellerStatus.APPROVED, cents: itemsCents, orders }))
       },
-      searches
+      searches,
+      visits
     };
   }
 
@@ -101,9 +109,16 @@ export class ReportsService {
   }
 
   private async writeDays(period: Period) {
-    const { days } = await this.addUpSales(period);
+    const [{ days }, hours] = await Promise.all([this.addUpSales(period), this.prisma.visit.groupBy({ by: ["hour"], where: inside(period), _sum: { count: true } })]);
+    const visits = new Map<string, number>();
 
-    return toCsv(["Day", "Orders", "Sales"], [...days].map(([day, { cents, orders }]) => [day, orders, toDollars(cents)]));
+    for (const { _sum, hour } of hours) {
+      const day = period.dayOf(hour);
+
+      visits.set(day, (visits.get(day) ?? 0) + (_sum.count ?? 0));
+    }
+
+    return toCsv(["Day", "Visits", "Orders", "Sales"], [...days].map(([day, { cents, orders }]) => [day, visits.get(day) ?? 0, orders, toDollars(cents)]));
   }
 
   private async writeOrders(period: Period) {
@@ -229,16 +244,35 @@ export class ReportsService {
     return new Map(stalls.map((stall) => [stall.id, stall]));
   }
 
-  private async findSearches({ dayOf, from, to }: Period, most: number) {
-    const where = { hour: { gte: startOfDay(from, dayOf), lt: startOfDay(addDays(to, 1), dayOf) } };
+  private async countVisits(period: Period) {
+    const { _sum } = await this.prisma.visit.aggregate({ where: inside(period), _sum: { count: true } });
+
+    return _sum.count ?? 0;
+  }
+
+  /** The site that sent most people comes first. */
+  private async findVisits(period: Period) {
+    const [count, sources] = await Promise.all([
+      this.countVisits(period),
+      this.prisma.visit.groupBy({ by: ["source"], where: inside(period), _sum: { count: true }, orderBy: [{ _sum: { count: "desc" } }, { source: "asc" }], take: MOST_SOURCES })
+    ]);
+
+    return { count, sources: sources.map(({ _sum, source }) => ({ name: source, count: _sum.count! })) };
+  }
+
+  private async findSearches(period: Period, most: number) {
+    const where = inside(period);
     const [total, words] = await Promise.all([
       this.prisma.emptySearch.aggregate({ where, _sum: { count: true } }),
       this.prisma.emptySearch.groupBy({ by: ["words"], where, _sum: { count: true }, _max: { hour: true }, orderBy: [{ _sum: { count: "desc" } }, { words: "asc" }], take: most })
     ]);
 
-    return { count: total._sum.count ?? 0, words: words.map((row) => ({ text: row.words, count: row._sum.count!, lastDay: dayOf(row._max.hour!) })) };
+    return { count: total._sum.count ?? 0, words: words.map((row) => ({ text: row.words, count: row._sum.count!, lastDay: period.dayOf(row._max.hour!) })) };
   }
 }
+
+/** The hours of these days, for what we only count. */
+const inside = ({ dayOf, from, to }: Period) => ({ hour: { gte: startOfDay(from, dayOf), lt: startOfDay(addDays(to, 1), dayOf) } });
 
 const storesOf = ({ items }: SoldOrder) => [...new Set(items.map(({ storeId }) => storeId))];
 

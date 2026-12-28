@@ -126,7 +126,7 @@ test("an administrator sees how some days went, and saves them as files", async 
   expect(orders.rows[0]).toMatch(/^\uFEFFOrder,Day,Status,/);
   expect(orders.rows[2]).toMatch(/^REP-0-[^,]+,2031-06-11,Paid,ET,/);
   expect((await save("Stalls")).rows[2]).toContain(`'${rugs},/stalls/`);
-  expect((await save("Sales by day")).rows.slice(1, 3)).toEqual(["2031-06-10,1,1250.00", "2031-06-11,2,100.00"]);
+  expect((await save("Sales by day")).rows.slice(1, 3)).toEqual(["2031-06-10,0,1,1250.00", "2031-06-11,0,2,100.00"]);
   expect((await save("Searches without results")).rows[1]).toBe("ሻማ,5,2031-06-11");
 
   await page.route(api + "/admin/reports/files/**", (route) => route.abort());
