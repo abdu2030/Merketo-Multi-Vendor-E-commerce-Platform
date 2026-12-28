@@ -104,6 +104,7 @@ jobs:
       - run: node --test tests/parcels.cjs
       - run: node --test tests/reviews.cjs
       - run: node --test tests/work-list.cjs
+      - run: node --test tests/alerts.cjs
       - run: node --test tests/disputes.cjs
       - run: node --test tests/team.cjs
       - run: node --test tests/fees.cjs

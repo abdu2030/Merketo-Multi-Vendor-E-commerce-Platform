@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { NextFunction, Request, Response } from "express";
 
 import type { SharedRateCounter } from "./shared-rate-counter";
@@ -15,6 +16,8 @@ type RateLimitOptions = {
   now?: () => number;
   keyGenerator?: (request: Request) => string;
 };
+
+const logger = new Logger("RequestLimit");
 
 export function createRateLimitMiddleware(options: RateLimitOptions) {
   const windowMs = Math.max(1_000, options.windowMs);
@@ -40,6 +43,7 @@ export function createRateLimitMiddleware(options: RateLimitOptions) {
       try {
         entry = await options.shared.increment(key, windowMs);
       } catch {
+        logger.error("Redis doesn't answer, so the shop refuses what people ask.");
         response.setHeader("Retry-After", "2");
         response.status(503).json({ success: false, message: "The marketplace is busy. Try again in a moment." });
         return;

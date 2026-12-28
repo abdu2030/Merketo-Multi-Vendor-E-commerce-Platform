@@ -22,6 +22,7 @@ import { NotificationsModule } from "./modules/notifications/notifications.modul
 import { OrdersModule } from "./modules/orders/orders.module";
 import { PayoutsModule } from "./modules/payouts/payouts.module";
 import { PrismaModule } from "./modules/prisma/prisma.module";
+import { ProblemsModule } from "./modules/problems/problems.module";
 import { ProductsModule } from "./modules/products/products.module";
 import { ReturnsModule } from "./modules/returns/returns.module";
 import { ReviewsModule } from "./modules/reviews/reviews.module";
@@ -63,6 +64,7 @@ const nodeEnv = process.env.NODE_ENV?.trim() || "development";
     NotificationsModule,
     OrdersModule,
     PayoutsModule,
+    ProblemsModule,
     ReturnsModule,
     CategoriesModule,
     AdminCategoriesModule,
