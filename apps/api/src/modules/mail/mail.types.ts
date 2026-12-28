@@ -210,6 +210,16 @@ export type QueuedEmailJob = EmailRecipient & (
       reason?: string;
     }
   | {
+      /** For administrators. */
+      kind: "problem-alert";
+      problems: { kind: "REQUEST" | "BACKGROUND" | "PAGE"; place: string; count: number }[];
+    }
+  | {
+      /** For administrators. */
+      kind: "database-away";
+      since: string;
+    }
+  | {
       kind: "order-links";
       /** The newest first. */
       orders: { linkKey: string; orderNumber: string; placedAt: string }[];

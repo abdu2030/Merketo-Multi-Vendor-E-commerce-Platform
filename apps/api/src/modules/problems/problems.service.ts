@@ -27,7 +27,7 @@ export class ProblemsService implements OnModuleDestroy {
 
     this.wait(key, { ...kept, count: 1, firstAt: now, lastAt: now });
     this.timer ??= setTimeout(() => {
-      // Then it waits for the next one.
+      // Whoever sends the alerts tries again every minute, and tells when the database stays away.
       this.save().catch(() => undefined);
     }, SAVE_AFTER_MS).unref();
   }
@@ -66,7 +66,7 @@ export class ProblemsService implements OnModuleDestroy {
     return { items: problems.slice(0, PROBLEMS_ON_A_PAGE), hasMore: problems.length > PROBLEMS_ON_A_PAGE };
   }
 
-  /** When it happens again, it is new again. */
+  /** When it happens again, it is new again, and there is a new email. */
   async solve(id: string) {
     const { count } = await this.prisma.problem.deleteMany({ where: { id } });
 
