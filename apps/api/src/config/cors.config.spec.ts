@@ -1,3 +1,4 @@
+import { ForbiddenException } from "@nestjs/common";
 import { createCorsOriginHandler, parseCsvList } from "./cors.config";
 
 describe("CORS configuration", () => {
@@ -36,7 +37,8 @@ describe("CORS configuration", () => {
 
     handler("https://attacker.example.test", callback);
 
-    expect(callback).toHaveBeenCalledWith(expect.any(Error), false);
+    // Not a mistake of the API itself, so nobody has to look at it.
+    expect(callback).toHaveBeenCalledWith(expect.any(ForbiddenException), false);
     expect(callback.mock.calls[0][0].message).toBe("CORS origin is not allowed.");
   });
 });

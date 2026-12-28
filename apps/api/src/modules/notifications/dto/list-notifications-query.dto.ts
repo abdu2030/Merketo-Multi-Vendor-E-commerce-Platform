@@ -11,6 +11,7 @@ export class ListNotificationsQueryDto {
   @Transform(({ value }) => toOptionalNumber(value))
   @IsInt()
   @Min(1)
+  @Max(1000)
   page = 1;
 
   @IsOptional()

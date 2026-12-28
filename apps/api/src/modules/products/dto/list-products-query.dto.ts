@@ -15,6 +15,9 @@ export const productSortOptions = [
 ] as const;
 
 const MOST_ON_A_PAGE = 60;
+const LAST_PAGE = 10_000;
+/** The largest number that the database keeps as a price. */
+const HIGHEST_PRICE_CENTS = 2_147_483_647;
 
 export type ProductSort = (typeof productSortOptions)[number];
 
@@ -86,13 +89,13 @@ export class ListProductsQueryDto extends DeliverToQueryDto {
   withChoices?: boolean;
 
   @IsOptional()
-  @Transform(({ value }) => toOptionalNumber(value))
+  @Transform(({ value }) => atMost(HIGHEST_PRICE_CENTS, toOptionalNumber(value)))
   @IsInt()
   @Min(0)
   minPriceCents?: number;
 
   @IsOptional()
-  @Transform(({ value }) => toOptionalNumber(value))
+  @Transform(({ value }) => atMost(HIGHEST_PRICE_CENTS, toOptionalNumber(value)))
   @IsInt()
   @Min(0)
   maxPriceCents?: number;
@@ -113,7 +116,7 @@ export class ListProductsQueryDto extends DeliverToQueryDto {
   sort: ProductSort = "newest";
 
   @IsOptional()
-  @Transform(({ value }) => toOptionalNumber(value))
+  @Transform(({ value }) => atMost(LAST_PAGE, toOptionalNumber(value)))
   @IsInt()
   @Min(1)
   page = 1;
@@ -133,6 +136,11 @@ function toOptionalList(value: unknown) {
   }
 
   return Array.isArray(value) ? value : [value];
+}
+
+/** Nobody means a number this large, and the database can't keep it. The largest one that it can gives the same answer. */
+function atMost(most: number, value: number | undefined) {
+  return value === undefined ? undefined : Math.min(value, most);
 }
 
 function toOptionalNumber(value: unknown) {

@@ -62,6 +62,36 @@ describe("HttpExceptionFilter", () => {
       statusCode: 403
     });
   });
+
+  it("doesn't take the blame for a request that can't be read", () => {
+    const tooLarge = Object.assign(new Error("request entity too large"), { expose: true, status: 413 });
+    // The character zero, as Prisma tells about it.
+    const zero = Object.assign(new Error('PostgresError { code: "22021", message: "invalid byte sequence for encoding \\"UTF8\\": 0x00" }'), { name: "PrismaClientUnknownRequestError" });
+
+    const halfAnEmoji = Object.assign(new Error("unexpected end of hex escape at line 1 column 103"), { name: "PrismaClientKnownRequestError" });
+
+    for (const [thrown, status, path] of [[tooLarge, 413], [zero, 400], [halfAnEmoji, 400], [new URIError("URI malformed"), 400], [zero, 404, "/api/products/a%00b"]] as const) {
+      const response = buildResponse();
+      const logger = { error: jest.fn() };
+
+      new HttpExceptionFilter(true, logger as never, buildSecurityLogger() as never).catch(thrown, buildHost(response, path));
+
+      expect(response.status).toHaveBeenCalledWith(status);
+      expect(logger.error).not.toHaveBeenCalled();
+    }
+  });
+
+  it("still takes the blame for everything else, whatever another service answered us", () => {
+    const refused = Object.assign(new Error("Stripe says no"), { status: 401, statusCode: 401 });
+    const response = buildResponse();
+    const logger = { error: jest.fn() };
+
+    new HttpExceptionFilter(true, logger as never, buildSecurityLogger() as never).catch(refused, buildHost(response));
+
+    expect(response.status).toHaveBeenCalledWith(500);
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(response.json.mock.calls[0][0])).not.toContain("Stripe");
+  });
 });
 
 function buildResponse() {
@@ -76,7 +106,7 @@ function buildSecurityLogger(): { log: jest.Mock } {
   return { log: jest.fn() };
 }
 
-function buildHost(response: ReturnType<typeof buildResponse>) {
+function buildHost(response: ReturnType<typeof buildResponse>, path = "/api/test") {
   return {
     switchToHttp: () => ({
       getResponse: () => response,
@@ -84,7 +114,7 @@ function buildHost(response: ReturnType<typeof buildResponse>) {
         method: "GET",
         url: "/api/test?token=secret-token",
         originalUrl: "/api/test?token=secret-token",
-        path: "/api/test",
+        path,
         requestId: "request-12345",
         get: jest.fn()
       })
