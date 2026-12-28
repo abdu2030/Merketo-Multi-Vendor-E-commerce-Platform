@@ -1,16 +1,17 @@
-import { Injectable, OnModuleDestroy } from "@nestjs/common";
+import { Injectable, NotFoundException, OnModuleDestroy } from "@nestjs/common";
 import { Prisma, ProblemKind } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../prisma/prisma.service";
 import { Mistake, nameOf } from "./describe-problem";
 
+const PROBLEMS_ON_A_PAGE = 20;
 const SAVE_AFTER_MS = 2_000;
-/** Of different ones. Pages that broke have less room, because anyone can tell us about one. */
+/** Of different ones. Anyone can tell us about a page, so made-up ones may not keep our own mistakes out of the list. */
 const MOST: Record<ProblemKind, number> = { REQUEST: 300, BACKGROUND: 300, PAGE: 50 };
 
 type Waiting = Mistake & { count: number; firstAt: Date; lastAt: Date };
 
-/** What went wrong in the shop. */
+/** What went wrong in the shop, until an administrator says that it is solved. */
 @Injectable()
 export class ProblemsService implements OnModuleDestroy {
   private readonly waiting = new Map<string, Waiting>();
@@ -50,6 +51,28 @@ export class ProblemsService implements OnModuleDestroy {
 
   onModuleDestroy() {
     clearTimeout(this.timer);
+  }
+
+  /** The one that happened last comes first. */
+  async list(page = 1) {
+    const problems = await this.prisma.problem.findMany({
+      orderBy: [{ lastAt: "desc" }, { id: "asc" }],
+      skip: (page - 1) * PROBLEMS_ON_A_PAGE,
+      // One more than fits, to know whether there is another page.
+      take: PROBLEMS_ON_A_PAGE + 1,
+      select: { id: true, kind: true, place: true, message: true, count: true, firstAt: true, lastAt: true }
+    });
+
+    return { items: problems.slice(0, PROBLEMS_ON_A_PAGE), hasMore: problems.length > PROBLEMS_ON_A_PAGE };
+  }
+
+  /** When it happens again, it is new again. */
+  async solve(id: string) {
+    const { count } = await this.prisma.problem.deleteMany({ where: { id } });
+
+    if (!count) {
+      throw new NotFoundException("Someone has already said that this is solved.");
+    }
   }
 
   private wait(key: string, problem: Waiting) {
