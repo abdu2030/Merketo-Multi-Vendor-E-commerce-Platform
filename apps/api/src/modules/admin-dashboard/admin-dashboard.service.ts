@@ -33,6 +33,7 @@ export class AdminDashboardService {
       waitingReturns,
       reportedReviews,
       reportedChats,
+      problems,
       payoutsByDay
     ] = await Promise.all([
       this.prisma.user.groupBy({
@@ -67,6 +68,7 @@ export class AdminDashboardService {
       this.prisma.orderReturn.count({ where: needsMarketplace() }),
       this.prisma.review.count({ where: reported }),
       this.prisma.chat.count({ where: reportedChat }),
+      this.prisma.problem.count(),
       this.prisma.payout.groupBy({ by: ["status", "dueOn", "currency"], where: unsentPayout, _count: { _all: true } })
     ]);
     // A payment that went back completely isn't counted at all.
@@ -134,6 +136,7 @@ export class AdminDashboardService {
       waitingReturns,
       reportedReviews,
       reportedChats,
+      problems,
       unsentPayouts: payoutsByDay.reduce((total, { _count }) => total + _count._all, 0),
       // Someone sends all of a Friday at once, and looks at each one that came back.
       payoutTasks: payoutsByDay.reduce((total, { _count, status }) => total + (status === PayoutStatus.FAILED ? _count._all : 1), 0),

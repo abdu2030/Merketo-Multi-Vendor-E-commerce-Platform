@@ -43,6 +43,7 @@ describe("AdminDashboardService", () => {
       orderReturn: { count: jest.fn().mockResolvedValue(3) },
       review: { count: jest.fn().mockResolvedValue(5) },
       chat: { count: jest.fn().mockResolvedValue(6) },
+      problem: { count: jest.fn().mockResolvedValue(7) },
       payout: {
         groupBy: jest.fn().mockResolvedValue([
           { status: PayoutStatus.PENDING, _count: { _all: 3 } },
@@ -117,6 +118,7 @@ describe("AdminDashboardService", () => {
       waitingReturns: 3,
       reportedReviews: 5,
       reportedChats: 6,
+      problems: 7,
       unsentPayouts: 9,
       // Two Fridays, and two that came back.
       payoutTasks: 4,
@@ -141,6 +143,7 @@ describe("AdminDashboardService", () => {
       payout: { groupBy: jest.fn().mockResolvedValue([]) },
       review: { count: jest.fn().mockResolvedValue(0) },
       chat: { count: jest.fn().mockResolvedValue(0) },
+      problem: { count: jest.fn().mockResolvedValue(0) },
       refund: { count: jest.fn().mockResolvedValue(0) }
     };
     const service = new AdminDashboardService(prisma as never);

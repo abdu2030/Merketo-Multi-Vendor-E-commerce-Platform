@@ -13,6 +13,7 @@ import { EmailQueueService } from "../jobs/email-queue.service";
 import { OrdersController } from "../orders/orders.controller";
 import { AdminPayoutsController } from "../payouts/admin-payouts.controller";
 import { SellerPayoutsController } from "../payouts/seller-payouts.controller";
+import { AdminProblemsController } from "../problems/problems.controller";
 import { AdminRefundsController, SellerRefundsController, StuckPaymentsController } from "../refunds/refunds.controller";
 
 describe("Payment and webhook security", () => {
@@ -160,7 +161,7 @@ describe("Payment and webhook security", () => {
       // Whoever has the secret link from the email, and only for that order.
       'visitor-orders.controller.ts:Post:":linkKey/cancel"'
     ]);
-    expect([OrdersController, SellerRefundsController, AdminRefundsController, StuckPaymentsController, SellerPayoutsController, AdminPayoutsController].map((controller) => [
+    expect([OrdersController, SellerRefundsController, AdminRefundsController, StuckPaymentsController, SellerPayoutsController, AdminPayoutsController, AdminProblemsController].map((controller) => [
       Reflect.getMetadata(PATH_METADATA, controller),
       Reflect.getMetadata(GUARDS_METADATA, controller),
       Reflect.getMetadata(ROLES_KEY, controller)
@@ -170,7 +171,8 @@ describe("Payment and webhook security", () => {
       ["admin/orders", [JwtAuthGuard, RolesGuard], [Role.ADMIN]],
       ["admin/stuck-payments", [JwtAuthGuard, RolesGuard], [Role.ADMIN]],
       ["seller/payouts", [JwtAuthGuard, RolesGuard], [Role.SELLER]],
-      ["admin/payouts", [JwtAuthGuard, RolesGuard], [Role.ADMIN]]
+      ["admin/payouts", [JwtAuthGuard, RolesGuard], [Role.ADMIN]],
+      ["admin/problems", [JwtAuthGuard, RolesGuard], [Role.ADMIN]]
     ]);
   });
 });
