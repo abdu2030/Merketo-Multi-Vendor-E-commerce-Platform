@@ -1,3 +1,4 @@
+import { formatMoney } from "../../common/format-money";
 import { buildText, emailLayout, EmailTemplate } from "./email-templates";
 import type { QueuedEmailJob } from "./mail.types";
 
@@ -5,6 +6,25 @@ type Job<Kind extends QueuedEmailJob["kind"]> = Extract<QueuedEmailJob, { kind: 
 
 const MOST_LINES = 10;
 const REASON = "You received this email because you are an administrator of Velabro.";
+
+export function renderMoneyAlertEmail({ recipientName, stuck, unpaid, workUrl }: Job<"money-alert"> & { workUrl: string }): EmailTemplate {
+  const amount = ({ amountCents, currency }: { amountCents: number; currency: string }) => formatMoney(amountCents, currency);
+  const heading = stuck.length
+    ? stuck.length === 1 ? `A refund of ${amount(stuck[0])} needs you` : `${stuck.length} refunds need you`
+    : unpaid.length === 1 ? `A payment of ${amount(unpaid[0])} didn’t arrive` : `${unpaid.length} payments didn’t arrive`;
+  const body = [
+    ...shortList(stuck.map((refund) => {
+      const forWhat = refund.orderNumber ? `for order ${refund.orderNumber}` : "for someone who paid, and whose order we couldn’t make";
+
+      return `${amount(refund)} ${forWhat}: ${refund.isRefused ? "their bank refused the refund." : "Stripe hasn’t taken the refund, and we asked a few times."}`;
+    })),
+    ...(stuck.length ? ["The buyer doesn’t get this money unless you do something."] : []),
+    ...(stuck.length && unpaid.length ? [`Also, ${unpaid.length === 1 ? `a payment of ${amount(unpaid[0])}` : `${unpaid.length} payments`} didn’t arrive.`] : []),
+    ...(unpaid.length ? ["A buyer chose a way to pay that takes a few days, and their bank refused it. There is no order, and the things are for sale again, so you don’t have to do anything."] : [])
+  ];
+
+  return render({ recipientName, heading, body, label: stuck.length ? "See what to do" : "See what is waiting", url: workUrl });
+}
 
 const whatHappened = {
   REQUEST: "We couldn’t do what someone asked",

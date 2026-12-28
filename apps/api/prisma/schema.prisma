@@ -398,6 +398,15 @@ model Problem {
   @@map("problems")
 }
 
+/// Money that we emailed the administrators about, so that they get one email about it.
+model MoneyAlert {
+  /// What it was about, such as "refund:" with its id.
+  about     String   @id
+  createdAt DateTime @default(now())
+
+  @@map("money_alerts")
+}
+
 /// What the marketplace keeps of the price of a thing, in categories where it isn't the usual fee.
 model FeeRate {
   id          String    @id @default(cuid())

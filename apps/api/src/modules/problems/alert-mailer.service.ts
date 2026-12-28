@@ -1,9 +1,11 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from "@nestjs/common";
-import { Role } from "@prisma/client";
+import { PaymentStatus, RefundStatus, Role } from "@prisma/client";
 import { setTimeout as wait } from "node:timers/promises";
 import { MailService } from "../mail/mail.service";
 import { QueuedEmailJob } from "../mail/mail.types";
 import { PrismaService } from "../prisma/prisma.service";
+import { stuckRefund } from "../refunds/what-is-left";
+import { canBeSettled, stuckWithoutOrder } from "../refunds/without-order";
 import { ProblemsService } from "./problems.service";
 
 const MINUTE_MS = 60_000;
@@ -13,9 +15,10 @@ const DAY_MS = 24 * HOUR_MS;
 const MINUTES_AWAY = 3;
 const LONGEST_ANSWER_MS = 20_000;
 const WAIT_AFTER_FAILURE_MS = 10 * MINUTE_MS;
+const MOST_AT_ONCE = 100;
 
 type Without<Job> = Job extends unknown ? Omit<Job, "to" | "recipientName"> : never;
-type Alert = Without<Extract<QueuedEmailJob, { kind: "database-away" | "problem-alert" }>>;
+type Alert = Without<Extract<QueuedEmailJob, { kind: "database-away" | "money-alert" | "problem-alert" }>>;
 
 /**
  * Emails the administrators when something goes wrong, so that they don't have to hear it from a customer.
@@ -65,6 +68,7 @@ export class AlertMailer implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       if (isThere) {
+        await this.tryTo(() => this.tellAboutMoney(now));
         await this.tryTo(() => this.tellAboutProblems(now));
       } else {
         await this.tellItIsAway(now);
@@ -74,6 +78,7 @@ export class AlertMailer implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
+  /** One kind of alert may not keep the other from going out. */
   private async tryTo(tell: () => Promise<void>) {
     try {
       await tell();
@@ -110,6 +115,50 @@ export class AlertMailer implements OnApplicationBootstrap, OnModuleDestroy {
 
     if (await this.send({ kind: "database-away", since: this.awaySince.toISOString() }, now)) {
       this.saidAwayAt = now.getTime();
+    }
+  }
+
+  /** Right away, once for each refund and payment, and again while it waits: the cleaner forgets after a week what we told. */
+  private async tellAboutMoney(now: Date) {
+    const oldestFirst = { orderBy: { createdAt: "asc" }, take: MOST_AT_ONCE } as const;
+    const [refunds, payments, unpaid] = await Promise.all([
+      this.prisma.refund.findMany({
+        where: stuckRefund,
+        ...oldestFirst,
+        select: { id: true, amountCents: true, providerRef: true, status: true, order: { select: { orderNumber: true, payment: { select: { currency: true } } } } }
+      }),
+      // Not during a try, because it can still get through.
+      this.prisma.payment.findMany({ where: { AND: [stuckWithoutOrder(now), canBeSettled()] }, ...oldestFirst, select: { id: true, amountCents: true, currency: true, refundRef: true } }),
+      this.prisma.payment.findMany({
+        // Longer ago is old news.
+        where: { status: PaymentStatus.FAILED, updatedAt: { gt: new Date(now.getTime() - 2 * DAY_MS) } },
+        ...oldestFirst,
+        select: { id: true, amountCents: true, currency: true }
+      })
+    ]);
+    // Someone can send a refund again, and then the bank can refuse that one too.
+    const stuck = [
+      ...refunds.map(({ amountCents, id, order, providerRef, status }) => ({
+        about: `refund:${id}:${providerRef ?? ""}`,
+        amountCents,
+        currency: order.payment?.currency ?? "USD",
+        orderNumber: order.orderNumber,
+        isRefused: status === RefundStatus.FAILED
+      })),
+      ...payments.map(({ amountCents, currency, id, refundRef }) => ({ about: `payment:${id}:${refundRef ?? ""}`, amountCents, currency, isRefused: refundRef !== null }))
+    ];
+    const lost = unpaid.map(({ id, ...payment }) => ({ about: `unpaid:${id}`, ...payment }));
+
+    // Only one server gets each of them back.
+    const claimed = await this.prisma.moneyAlert.createManyAndReturn({
+      data: [...stuck, ...lost].map(({ about }) => ({ about, createdAt: now })),
+      skipDuplicates: true
+    });
+    const isNew = new Set(claimed.map(({ about }) => about));
+    const withoutKey = <T extends { about: string }>(all: T[]) => all.filter(({ about }) => isNew.has(about)).map(({ about: _about, ...one }) => one);
+
+    if (isNew.size && !(await this.send({ kind: "money-alert", stuck: withoutKey(stuck), unpaid: withoutKey(lost) }, now))) {
+      await this.prisma.moneyAlert.deleteMany({ where: { about: { in: [...isNew] } } });
     }
   }
 

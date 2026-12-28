@@ -1,5 +1,5 @@
 // What goes wrong in the shop is kept, and the administrators get an email about it, but not a hundred.
-// These tests run the compiled code against a real PostgreSQL database, which can already hold problems.
+// These tests run the compiled code against a real PostgreSQL database, which can already hold problems and stuck money.
 const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
@@ -22,6 +22,9 @@ const HOUR = 60 * MINUTE;
 const start = Date.now();
 const at = (ms) => new Date(start + ms);
 
+let buyerId;
+let storeId;
+
 /** An API with its own memory. `sent` is what this administrator got. */
 function startApi({ on = prisma, isConfigured = true, works = () => true } = {}) {
   const sent = [];
@@ -36,6 +39,10 @@ const ours = { place: { contains: run } };
 
 before(async () => {
   await db.user.create({ data: { email: admin, fullName: "Abeba Admin", passwordHash: "unused", role: "ADMIN" } });
+  const buyer = await db.user.create({ data: { email: `buyer-${admin}`, fullName: "Bethel Buyer", passwordHash: "unused" } });
+  buyerId = buyer.id;
+  storeId = (await db.sellerProfile.create({ data: { status: "APPROVED", user: { create: { email: `seller-${admin}`, fullName: "Selam Maker", passwordHash: "unused" } },
+    store: { create: { name: "Alerts", slug: `alerts-${run}`, description: "Fixture", status: "APPROVED" } } }, include: { store: true } })).store.id;
 });
 
 beforeEach(async () => {
@@ -46,6 +53,8 @@ beforeEach(async () => {
 
 after(async () => {
   await db.problem.deleteMany({ where: ours });
+  await db.order.deleteMany({ where: { buyerId } });
+  await db.payment.deleteMany({ where: { providerRef: { contains: run } } });
   await db.user.delete({ where: { email: admin } });
   await Promise.all([db.$disconnect(), prisma.$disconnect()]);
 });
@@ -179,10 +188,45 @@ test("an email that didn't get out goes out later", async () => {
   assert.equal((await db.problem.findFirst({ where: { ...ours, message: "Error: Silent" } })).emailedAt, null);
 });
 
+test("money that doesn't get to a buyer is emailed once, and again after the next refusal", async () => {
+  const { alerts, sent } = startApi();
+  const payment = (data) => db.payment.create({ data: { providerRef: `cs_${run}_${randomUUID()}`, amountCents: 3300, ...data } });
+  const order = await db.order.create({ data: { orderNumber: `ALERT-${run}`, buyerId, status: "CANCELLED", subtotalCents: 2000, totalCents: 2000, shippingAddress: {},
+    payment: { create: { providerRef: `cs_${run}`, amountCents: 2000, status: "PAID" } } } });
+  const refund = (data) => db.refund.create({ data: { orderId: order.id, storeId, decidedBy: "SELLER", amountCents: 2000, ...data } });
+  const refused = await refund({ status: "FAILED", providerRef: `re_${run}` });
+  await refund({ status: "OWED", attempts: 3, amountCents: 500 });
+  await payment({ status: "PAID", refundReason: "Sold out: Mug", refundRef: `re_lost_${run}` });
+  await payment({ status: "FAILED", amountCents: 4200 });
+  // Nothing is wrong with these, or not yet.
+  await refund({ status: "OWED", attempts: 1 });
+  await refund({ status: "SENT", attempts: 1 });
+  await payment({ status: "PAID", refundReason: "Sold out: Mug" });
+  await payment({ status: "EXPIRED" });
+  // Stripe is just being asked.
+  await payment({ status: "PAID", refundReason: "Sold out: Mug", createdAt: at(-2 * HOUR) });
+
+  await Promise.all([alerts.run(at(MINUTE)), startApi().alerts.run(at(MINUTE))]);
+  await alerts.run(at(2 * MINUTE));
+  const emails = await db.moneyAlert.findMany({ where: { createdAt: at(MINUTE) } });
+  assert.equal(emails.length, 4, "each of them once, by whichever server was first");
+
+  // Someone sent it again, and the bank refused that one too.
+  await db.refund.update({ where: { id: refused.id }, data: { providerRef: `re_again_${run}` } });
+  await alerts.run(at(3 * MINUTE));
+  assert.deepEqual(sent.at(-1), { kind: "money-alert", to: admin, recipientName: "Abeba Admin", unpaid: [],
+    stuck: [{ amountCents: 2000, currency: "USD", orderNumber: `ALERT-${run}`, isRefused: true }] });
+
+  // An email that didn't get out leaves nothing behind.
+  await db.refund.update({ where: { id: refused.id }, data: { providerRef: `re_third_${run}` } });
+  await startApi({ works: () => false }).alerts.run(at(4 * MINUTE));
+  assert.equal(await db.moneyAlert.count({ where: { createdAt: at(4 * MINUTE) } }), 0);
+});
+
 test("the administrators hear it when the database stays away, and nothing is lost", async () => {
   let isAway = false;
   const refuse = async () => { throw new Error("Can't reach database server"); };
-  const on = { user: { findMany: (query) => (isAway ? refuse() : db.user.findMany(query)) },
+  const on = { user: { findMany: (query) => (isAway ? refuse() : db.user.findMany(query)) }, refund: db.refund, payment: db.payment, moneyAlert: db.moneyAlert,
     problem: new Proxy(db.problem, { get: (target, name) => (isAway && typeof target[name] === "function" ? refuse : target[name]) }) };
   const { alerts, problems, sent } = startApi({ on });
   await alerts.run(at(0));
