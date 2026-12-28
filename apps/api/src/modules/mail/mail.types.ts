@@ -211,6 +211,14 @@ export type QueuedEmailJob = EmailRecipient & (
     }
   | {
       /** For administrators. */
+      kind: "money-alert";
+      /** Money that a buyer can't get back unless a person does something. */
+      stuck: { amountCents: number; currency: string; orderNumber?: string; isRefused: boolean }[];
+      /** Payments that didn't arrive after all, days after the buyer chose to pay that way. */
+      unpaid: { amountCents: number; currency: string }[];
+    }
+  | {
+      /** For administrators. */
       kind: "problem-alert";
       problems: { kind: "REQUEST" | "BACKGROUND" | "PAGE"; place: string; count: number }[];
     }

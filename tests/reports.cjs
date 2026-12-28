@@ -191,23 +191,25 @@ test("made-up words can't fill the database, and old ones go away", async () => 
   // Only this hour's, so that the clock of this test doesn't take away what others need.
   const removed = [];
   const others = { deleteMany: async () => undefined };
-  const spy = new OldRecordsCleaner({ emptySearch: { deleteMany: async ({ where }) => removed.push(await db.emptySearch.deleteMany({ where: { AND: [where, { hour }] } })) }, problem: others });
+  const spy = new OldRecordsCleaner({ emptySearch: { deleteMany: async ({ where }) => removed.push(await db.emptySearch.deleteMany({ where: { AND: [where, { hour }] } })) }, problem: others, moneyAlert: others });
   await spy.clean(hour.getTime() + 400 * day);
   await spy.clean(hour.getTime() + 400 * day + 1);
   assert.deepEqual(removed, [{ count: 0 }, { count: MOST_IN_AN_HOUR }]);
 });
 
-test("old problems don't stay for ever", async () => {
+test("solved problems and reminders about money don't stay for ever", async () => {
   const day = 86_400_000;
   const now = Date.now();
   const at = (days) => new Date(now - days * day);
   const [old, young] = [randomUUID(), randomUUID()];
   await db.problem.createMany({ data: [[old, 31], [young, 29]].map(([key, days]) => ({ key, kind: "PAGE", place: "/", message: "", firstAt: at(90), lastAt: at(days) })) });
+  await db.moneyAlert.createMany({ data: [{ about: old, createdAt: at(8) }, { about: young, createdAt: at(6) }] });
   await new OldRecordsCleaner(prisma).clean(now);
 
   const either = { in: [old, young] };
   assert.deepEqual((await db.problem.findMany({ where: { key: either } })).map(({ key }) => key), [young]);
-  await db.problem.deleteMany({ where: { key: young } });
+  assert.deepEqual((await db.moneyAlert.findMany({ where: { about: either } })).map(({ about }) => about), [young]);
+  await Promise.all([db.problem.deleteMany({ where: { key: young } }), db.moneyAlert.deleteMany({ where: { about: young } })]);
 });
 
 test("a search still works when counting it goes wrong", async () => {

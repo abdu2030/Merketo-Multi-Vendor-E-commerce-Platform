@@ -17,6 +17,7 @@ import { createValidationException } from "../../common/validation/validation-er
 import { JwtTokenService } from "../auth/jwt-token.service";
 import { RegisterDto } from "../auth/dto/register.dto";
 import { UploadImageDto } from "../seller-uploads/dto/upload-image.dto";
+import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { CartCacheService } from "../cart/cart-cache.service";
 import { CheckoutService } from "../checkout/checkout.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
@@ -141,6 +142,18 @@ describe("Security QA", () => {
       await expect(service.handleStripeWebhook("invalid-signature", Buffer.from("{}"))).rejects.toThrow("Invalid Stripe webhook signature.");
       expect(prisma.webhookEvent.findUnique).not.toHaveBeenCalled();
     });
+
+    it("alerts the administrators when a message that looks like Stripe's is refused, because then our secret is wrong", async () => {
+      const log = jest.fn();
+      const service = createCheckoutService({}, { log } as unknown as SecurityLoggerService);
+      const levelFor = async (signature: string) => {
+        await expect(service.handleStripeWebhook(signature, Buffer.from("{}"))).rejects.toThrow("Invalid Stripe webhook signature.");
+        return log.mock.lastCall?.[2];
+      };
+
+      await expect(levelFor("anything")).resolves.toBe("warn");
+      await expect(levelFor(`t=${Math.floor(Date.now() / 1000)},v1=${"a1".repeat(32)},v0=${"b2".repeat(32)}`)).resolves.toBe("error");
+    });
   });
 
   describe("input validation", () => {
@@ -225,7 +238,7 @@ function buildUser(overrides: Partial<AuthenticatedUser> = {}): AuthenticatedUse
   };
 }
 
-function createCheckoutService(prisma: Record<string, unknown>) {
+function createCheckoutService(prisma: Record<string, unknown>, securityLogger?: SecurityLoggerService) {
   return new CheckoutService(
     prisma as never,
     { invalidate: jest.fn() } as unknown as CartCacheService,
@@ -240,7 +253,8 @@ function createCheckoutService(prisma: Record<string, unknown>) {
 
         return values[key];
       })
-    } as never
+    } as never,
+    securityLogger
   );
 }
 

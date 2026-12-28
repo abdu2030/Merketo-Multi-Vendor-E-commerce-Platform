@@ -455,10 +455,10 @@ export class CheckoutService {
     try {
       return this.stripe!.webhooks.constructEvent(rawBody, signature, this.webhookSecret);
     } catch {
-      this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", {
-        provider: WEBHOOK_PROVIDER,
-        reason: "invalid_signature"
-      });
+      // One that looks like Stripe's most likely is, and then our secret is wrong and no message gets through.
+      const level = /^t=\d+,.*\bv1=[0-9a-f]{64}\b/.test(signature) ? "error" : "warn";
+
+      this.securityLogger.log("PAYMENT_VERIFICATION_FAILURE", { provider: WEBHOOK_PROVIDER, reason: "invalid_signature" }, level);
       throw new BadRequestException("Invalid Stripe webhook signature.");
     }
   }
