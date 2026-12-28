@@ -83,11 +83,12 @@ export default function PrivacyPage() {
           <Link className="link" href="/dashboard/profile">
             your details
           </Link>
-          .
+          . You can also close your account there. We then delete your details at once. What you bought and where we sent it stays in our books, and so do your reviews and your
+          messages to stalls, all without your name.
         </p>
         <p>
-          Write to <Business detail="email" /> if you want to see everything we keep about you, have a mistake put right, or close your account. We delete what we can. What the
-          law makes us keep, such as what was sold and for how much, stays.
+          Write to <Business detail="email" /> if you want to see everything we keep about you, or have a mistake put right. Also write if you want to close an account with a stall,
+          or if you bought something without an account. We delete what we can. What the law makes us keep, such as what was sold and for how much, stays.
         </p>
       </Words>
       <Words title="Who is responsible">
