@@ -1,4 +1,4 @@
-// Whole trips. The other tests look closely at one page and put what it needs in the database.
+// Whole trips, from the first page to the money. The other tests look closely at one page and put what it needs in the database.
 // Here people do it all on the pages, and come back through their emails. docs/journeys.md says what isn't real in it.
 import { test, expect, Locator, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
@@ -6,8 +6,10 @@ import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { Job, Queue } from "bullmq";
 import { TOTP } from "otpauth";
+import Stripe from "stripe";
 const { MailService } = require("../../apps/api/dist/modules/mail/mail.service");
-const { database, web } = require("./fixture.cjs");
+const { PayoutMaker } = require("../../apps/api/dist/modules/payouts/payout-maker.service");
+const { api, database, web, webhookSecret } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const emails = new Queue("emails", { connection: { host: "127.0.0.1", port: 16387 }, prefix: "marketobrowser" });
 const run = randomUUID();
@@ -16,6 +18,7 @@ const password = "Aa1-" + randomUUID();
 const adminId = process.env.MARKETO_E2E_ADMIN_ID!;
 const adminEmail = adminId + "@example.invalid";
 const seller = `journey-seller-${run}@example.invalid`;
+const visitor = `journey-visitor-${run}@example.invalid`;
 const stall = "Pots " + short;
 const jug = "Journey jug " + short;
 const category = "Journeys " + short;
@@ -41,6 +44,8 @@ test.afterAll(async () => {
 
 const main = (page: Page) => page.getByRole("main");
 const title = (page: Page, name: string | RegExp) => expect(main(page).getByRole("heading", { level: 1, name })).toBeVisible();
+const figure = (page: Page, label: string) => main(page).locator("dl > div").filter({ hasText: label });
+const stockOf = async (name: string) => (await db.product.findFirstOrThrow({ where: { title: name } })).stockQuantity;
 
 const opened = new Set<string>();
 const post = new MailService({ get: (key: string) => ({ FRONTEND_URL: web, GMAIL_USER: "shop@example.invalid", GMAIL_APP_PASSWORD: "nothing is sent" })[key] });
@@ -73,6 +78,14 @@ async function fillSignIn(page: Page, email: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
+/** Someone reads their email on a device where they aren't signed in. After signing in, they are where the email said. */
+async function openEmailAndSignIn(page: Page, email: string, kind: string, button: string) {
+  const path = await openEmail(page, email, kind, button);
+  await expect(page).toHaveURL(/\/login/);
+  await fillSignIn(page, email);
+  await expect(page).toHaveURL(web + path);
+}
+
 async function openAsAdmin(page: Page, path: string) {
   // Every code works once, and another test may have used this one.
   await db.user.update({ where: { id: adminId }, data: { adminTotpLastStep: null } });
@@ -99,6 +112,75 @@ async function register(page: Page, name: string, email: string) {
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
+}
+
+/** Finds something with the search box, and puts it in the cart. */
+async function add(page: Page, name: string, quantity = 1) {
+  await page.goto("/");
+  const search = page.getByRole("combobox", { name: "Search products" });
+  await search.fill(name);
+  await search.press("Enter");
+  await main(page).getByRole("link", { name }).first().click();
+  await title(page, name);
+  await page.getByRole("button", { name: /^Add to cart/ }).click();
+  await expect(page.getByText("It’s in your cart.")).toBeVisible();
+  await page.goto("/cart");
+  for (let n = 1; n < quantity; n++) {
+    await page.getByRole("button", { name: "One more " + name }).click();
+    await expect(page.getByLabel("Quantity " + (n + 1))).toBeVisible();
+  }
+}
+
+async function fillAddress(page: Page) {
+  await page.getByRole("textbox", { name: "Address", exact: true }).fill("Bole Road 14");
+  await page.getByRole("textbox", { name: "City" }).fill("Addis Ababa");
+  await page.getByLabel("Country").selectOption("ET");
+}
+
+async function pay(page: Page, total: string) {
+  await page.getByRole("button", { name: `Continue to Stripe, ${total}`, exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Confirming your payment" })).toBeVisible();
+  const payload = JSON.stringify({ id: "evt_" + randomUUID(), type: "checkout.session.completed", data: { object: { id: new URL(page.url()).searchParams.get("session_id") } } });
+  const signature = new Stripe("sk_test_fixture").webhooks.generateTestHeaderString({ payload, secret: webhookSecret });
+  expect((await page.request.post(api + "/checkout/webhooks/stripe", { headers: { "Content-Type": "application/json", "stripe-signature": signature }, data: payload })).ok()).toBeTruthy();
+  await expect(page.getByRole("heading", { name: "Your order is placed" })).toBeVisible();
+}
+
+/** Three weeks go by for everything that this stall has sold, and then the job that adds up the payouts runs. Fridays stay Fridays. */
+async function threeWeeksGoBy() {
+  const { id } = await db.store.findFirstOrThrow({ where: { name: stall } });
+  const columns = { order_items: ["packingAt", "sentAt", "deliveredAt", "buyerGotItAt"], order_deliveries: ["sendBy", "arrivesFrom", "arrivesTo"], order_returns: ["createdAt", "answeredAt", "sentAt", "helpAskedAt"], refunds: ["createdAt", "sentAt"], balance_lines: ["createdAt"], payouts: ["dueOn", "paidAt"] };
+  for (const [table, names] of Object.entries(columns)) {
+    await db.$executeRawUnsafe(`UPDATE "${table}" SET ${names.map((name) => `"${name}" = "${name}" - interval '21 days'`).join(", ")} WHERE "storeId" = $1`, id);
+  }
+  await db.$executeRawUnsafe(`UPDATE orders SET "placedAt" = "placedAt" - interval '21 days' WHERE id IN (SELECT "orderId" FROM order_items WHERE "storeId" = $1)`, id);
+  await new PayoutMaker(db).makeDue();
+}
+
+/** What buyers paid, less what they got back, is what the stall has or still gets and what the marketplace keeps. */
+async function moneyOf() {
+  const { id: storeId } = await db.store.findFirstOrThrow({ where: { name: stall } });
+  const payments = await db.payment.findMany({ where: { order: { items: { some: { storeId } } } } });
+  const refunds = await db.refund.findMany({ where: { storeId } });
+  const lines = await db.balanceLine.findMany({ where: { storeId } });
+  const sum = (amounts: number[]) => amounts.reduce((total, cents) => total + cents, 0);
+  return {
+    kept: sum(payments.map(({ amountCents }) => amountCents)) - sum(refunds.map(({ amountCents }) => amountCents)),
+    fee: sum(lines.map(({ feeCents }) => feeCents)),
+    forStall: sum(lines.map(({ deliveryCents, feeCents, itemsCents }) => itemsCents + deliveryCents - feeCents))
+  };
+}
+
+/** The administrator sends what is ready to this stall's account. */
+async function sendPayout(admin: Page, amount: string, reference: string) {
+  await openAsAdmin(admin, "/dashboard/admin/payouts");
+  const row = await findInList(admin, main(admin).getByRole("listitem").filter({ hasText: stall }));
+  await expect(row).toContainText(amount);
+  await expect(row).toContainText("+251 91 234 5678");
+  await row.getByRole("button", { name: /^I sent it/ }).click();
+  await admin.getByRole("dialog").getByLabel("Reference").fill(reference);
+  await admin.getByRole("button", { name: "Yes, I sent it" }).click();
+  await expect(main(admin).getByRole("status")).toContainText("We told " + stall);
 }
 
 test("someone applies, sets up a stall, and it opens once we have checked their first product", async ({ browser, page }) => {
@@ -179,4 +261,64 @@ test("someone applies, sets up a stall, and it opens once we have checked their 
   await openEmail(page, seller, "stall-open", "See your stall");
   await title(page, stall);
   await expect(main(page).getByRole("link", { name: jug }).first()).toBeVisible();
+});
+
+test("a visitor finds it, pays without an account, and follows it from the email until it is there", async ({ browser, page }) => {
+  await add(page, jug, 2);
+  await page.getByRole("button", { name: "Check out, $50.00" }).click();
+  await page.getByLabel("Email").fill(visitor);
+  await page.getByLabel("Full name").fill("Vera Visitor");
+  await fillAddress(page);
+  await pay(page, "$53.00");
+  expect(await stockOf(jug)).toBe(2);
+
+  // On another device, with nothing but the email.
+  const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await openEmail(phone, visitor, "order-confirmation", "View order");
+  await expect(main(phone).getByText("Bole Road 14")).toBeVisible();
+  await expect(main(phone).getByText(/^To be sent by \d/)).toBeVisible();
+
+  const stallPage = await (await browser.newContext()).newPage();
+  await openEmailAndSignIn(stallPage, seller, "seller-new-order", "Manage order");
+  const order = main(stallPage).getByRole("listitem").filter({ hasText: "Vera Visitor" });
+  await expect(order.locator("address")).toContainText("Bole Road 14");
+  await order.getByLabel("Status").selectOption("SHIPPED");
+  await order.getByLabel("Courier").selectOption("DHL");
+  await order.getByLabel("Tracking number").fill("JD014");
+  await order.getByRole("button", { name: "Save and tell the buyer" }).click();
+  await expect(main(stallPage).getByRole("status")).toContainText("gets an email with the tracking number");
+
+  await openEmail(phone, visitor, "shipping-update", "View order");
+  await title(phone, "Your parcel is on the way");
+  await expect(phone.getByRole("link", { name: /^Track parcel/ })).toHaveAttribute("href", /dhl\.com.*JD014/);
+
+  await order.getByLabel("Status").selectOption("DELIVERED");
+  await order.getByRole("button", { name: "Save and tell the buyer" }).click();
+  await expect(order.getByText(/^Delivered \d/)).toBeVisible();
+  await openEmail(phone, visitor, "shipping-update", "View order");
+  await expect(main(phone).getByRole("listitem").filter({ hasText: "Delivered" })).toHaveText(/\d\d:\d\d$/);
+  await phone.context().close();
+
+  // The stall sees its money coming, but not before the visitor had time to look at it.
+  await stallPage.goto("/dashboard/seller/payouts");
+  await expect(figure(stallPage, "Later")).toContainText("$47.00");
+  await expect(figure(stallPage, "Next payout")).toContainText("$0.00");
+  await stallPage.context().close();
+});
+
+test("the stall gets its money, and every cent is accounted for", async ({ browser, page }) => {
+  await threeWeeksGoBy();
+  const admin = await (await browser.newContext()).newPage();
+  // Two jugs of $25, less our 12%, and the $3 for delivery.
+  await sendPayout(admin, "$47.00", "FT-1");
+  await admin.context().close();
+
+  await openEmailAndSignIn(page, seller, "payout", "See what is in it");
+  await title(page, "$47.00");
+  await expect(main(page).getByText("The reference is FT-1.")).toBeVisible();
+  await expect(figure(page, "Marketplace fee")).toContainText("-$6.00");
+  await main(page).getByRole("link", { name: "Back to your payouts" }).click();
+  await expect(figure(page, "Sent to you so far")).toContainText("$47.00");
+  await expect(figure(page, "Later")).toContainText("$0.00");
+  expect(await moneyOf()).toEqual({ kept: 5300, fee: 600, forStall: 4700 });
 });
