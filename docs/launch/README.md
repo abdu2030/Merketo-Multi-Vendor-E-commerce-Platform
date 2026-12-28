@@ -13,7 +13,8 @@ We practised it on 28 December 2026, on our own computer, with a made-up databas
 2. **Look at the settings on Render.**
    - `CORS_ORIGIN` contains the address in `FRONTEND_URL`.
    - `GMAIL_FROM_NAME` is the name that people see as the sender of our emails. It still says Marketo.
-   - For real payments, `STRIPE_SECRET_KEY` is a live key and `ALLOW_TEST_STRIPE_KEYS` is `false`.
+   - For real payments, `STRIPE_SECRET_KEY` is a live key and `ALLOW_TEST_STRIPE_KEYS` is `false`. While the key is a test key, it has to be `true`, or the server doesn't start.
+   - Compare the other settings with [render.yaml](../../render.yaml). When that file changes on `main`, [Render overwrites](https://render.com/docs/infrastructure-as-code) what somebody changed by hand, and that stopped a deploy on 28 December 2026.
 3. **Look at the webhook in Stripe.** It needs all six events in [environment-setup.md](../environment-setup.md). `refund.failed` and `refund.updated` are new.
 4. **Say who you are.** Fill in your business's name, address and email address in `apps/web/src/lib/business.ts`, and a few sentences about you. Until then, About, Terms and Privacy show yellow gaps, and the check in step 6 fails.
 5. **Let a lawyer read Terms, Privacy and Returns**, somebody who knows the law of Ethiopia. We wrote them from what the shop does, and we aren't lawyers. Ask about the Personal Data Protection Proclamation (1321/2024) in particular: whether you have to register, and whether people's details may be kept on servers outside Ethiopia, as they are now. The pages also say some things that the code doesn't know, so look whether they are still true:
