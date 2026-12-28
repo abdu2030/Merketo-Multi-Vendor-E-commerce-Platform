@@ -14,7 +14,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const toEntries = (pages: Page[], path: string) => pages.map(({ slug, updatedAt }) => ({ url: `${SITE_URL}${path}${encodeURIComponent(slug)}`, lastModified: updatedAt }));
 
   return [
-    ...["/", "/products", "/stalls"].map((path) => ({ url: `${SITE_URL}${path}` })),
+    ...["/", "/products", "/stalls", "/about", "/returns", "/terms", "/privacy"].map((path) => ({ url: `${SITE_URL}${path}` })),
     ...toEntries(categories, "/products?categorySlug="),
     ...toEntries(collections, "/collections/"),
     ...toEntries(stalls, "/stalls/"),

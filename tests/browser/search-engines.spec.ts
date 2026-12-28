@@ -92,7 +92,7 @@ test("the sitemap lists what shoppers can open, and private pages ask not to be 
   expect(found).toEqual(expect.arrayContaining(["/products?categorySlug=cups", "/stalls/kiln", "/stalls/plain", "/products/tumbler", "/products/plain-cup"]));
   expect(found.join()).not.toMatch(/shut|draft|empty/);
   expect(xml).toMatch(new RegExp(`/products/tumbler-${run}</loc>\\s*<lastmod>\\d{4}-\\d\\d-\\d\\dT`));
-  for (const path of ["/", "/products", "/stalls"]) expect(xml).toContain(`<loc>${web + path}</loc>`);
+  for (const path of ["/", "/products", "/stalls", "/about", "/returns", "/terms", "/privacy"]) expect(xml).toContain(`<loc>${web + path}</loc>`);
 
   const robots = await (await request.get(web + "/robots.txt")).text();
   expect(robots).toContain("Sitemap: " + web + "/sitemap.xml");
