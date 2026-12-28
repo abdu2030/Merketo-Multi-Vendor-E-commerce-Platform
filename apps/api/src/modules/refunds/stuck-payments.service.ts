@@ -3,6 +3,7 @@ import { PaymentStatus } from "@prisma/client";
 import { AuditLogsService } from "../audit-logs/audit-logs.service";
 import { readCheckoutSnapshot } from "../checkout/checkout-purchase";
 import { PrismaService } from "../prisma/prisma.service";
+import { hideClosedAddress } from "../users/closed-account";
 import { canBeSettled, stuckWithoutOrder } from "./without-order";
 
 const PAYMENTS_ON_A_PAGE = 20;
@@ -39,7 +40,7 @@ export class StuckPaymentsService {
     return {
       items: payments.slice(0, PAYMENTS_ON_A_PAGE).map(({ buyer, checkoutSnapshot, providerRef, refundReason, refundRef, ...payment }) => ({
         ...payment,
-        buyer: buyer ?? readCheckoutSnapshot(checkoutSnapshot)?.contact ?? null,
+        buyer: buyer ? hideClosedAddress(buyer) : (readCheckoutSnapshot(checkoutSnapshot)?.contact ?? null),
         whyNoOrder: refundReason,
         /** What Stripe calls the payment, or the refund that the bank refused. */
         stripeRef: refundRef ?? providerRef,

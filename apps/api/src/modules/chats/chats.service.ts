@@ -136,10 +136,14 @@ export class ChatsService {
   private async add(tx: Prisma.TransactionClient, chatId: string, side: ChatSide, text: string) {
     // Messages come one after another, so that the last one is really the last.
     await lockChat(tx, chatId);
-    const { closedAt, lastMessageAt } = await tx.chat.findUniqueOrThrow({ where: { id: chatId }, select: { closedAt: true, lastMessageAt: true } });
+    const { buyer, closedAt, lastMessageAt } = await tx.chat.findUniqueOrThrow({ where: { id: chatId }, select: { buyer: { select: { closedAt: true } }, closedAt: true, lastMessageAt: true } });
 
     if (closedAt) {
       throw new ConflictException("We closed this conversation, so nobody can write in it any more.");
+    }
+
+    if (buyer?.closedAt) {
+      throw new ConflictException("This buyer closed their account, so nobody would read your message.");
     }
 
     if (side === ChatSide.BUYER && !(await tx.chat.count({ where: { id: chatId, store: openStallWhere } }))) {
