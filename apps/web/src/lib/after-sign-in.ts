@@ -1,5 +1,5 @@
 /** Where signing in can bring someone back to. Nothing else, so that a link can't send them anywhere. */
-const PLACES = /^(cart|checkout|products\/[a-z0-9-]+|dashboard\/(seller\/)?messages\/[a-z0-9]+)$/;
+const PLACES = /^(cart|checkout|products\/[a-z0-9-]+|dashboard(\/[a-z0-9-]+)+)$/;
 
 export type Place = "cart" | "checkout" | `products/${string}` | `dashboard/${string}`;
 

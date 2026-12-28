@@ -31,8 +31,8 @@ export function ProtectedDashboardLayout({ children }: { children: ReactNode }) 
     hasLeft.current ||= isSigningOut;
 
     if (!isLoading && !isSessionUnknown && !user) {
-      // The emails about messages lead to a page in here.
-      router.replace(signInPath(hasLeft.current ? undefined : readPlace(pathname.slice(1))));
+      // Most emails lead to a page in here. Without its search, a page can show something else, such as all packing slips instead of one.
+      router.replace(signInPath(hasLeft.current || window.location.search ? undefined : readPlace(pathname.slice(1))));
     }
   }, [isLoading, isSessionUnknown, isSigningOut, pathname, router, user]);
 

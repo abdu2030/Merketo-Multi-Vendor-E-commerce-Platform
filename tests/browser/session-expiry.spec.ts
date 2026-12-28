@@ -145,9 +145,12 @@ test("a sign-in that has really ended asks the person to sign in again", async (
   await next.expire();
   await endSessions();
   await page.getByRole("link", { name: "Orders" }).first().click();
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?to=dashboard\/orders$/);
   await expect(page.getByText("You’ve been signed out. Sign in again to carry on.")).toBeVisible();
   await expect(page.getByText(address("shopper"))).toHaveCount(0);
+  // Without its search, this page would show the slips of every order.
+  await page.goto("/dashboard/seller/orders/packing-slips?order=one");
+  await expect(page).toHaveURL(/\/login$/);
 });
 
 test("signing out wins over a renewal that is still under way", async ({ page }) => {
