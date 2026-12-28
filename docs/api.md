@@ -81,6 +81,7 @@ Errors use:
 | --- | --- | --- | --- |
 | GET | `/users/profile` | Yes | Buyer/seller/admin profile |
 | PUT | `/users/profile` | Yes | Change name and phone number; without a phone number, the old one goes away |
+| POST | `/users/profile/close` | Yes | Close the account for good. Needs the password. Refused (409) while something is still open, for a seller, and for the team |
 | GET | `/users/addresses` | Yes | List addresses |
 | POST | `/users/addresses` | Yes | Create address |
 | PUT | `/users/addresses/:addressId` | Yes | Change a whole address, with the same body as a new one |

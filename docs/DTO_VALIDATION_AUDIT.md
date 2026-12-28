@@ -22,6 +22,7 @@ Protected client-controlled fields are not present in public write DTOs: `role`,
 | `PUT /users/profile` | `UpdateProfileDto` | Name without links, and phone number; explicit fields, with the user from the token |
 | `POST /admin/team` | `AddToTeamDto` | Only an email address, to find the account. The role never comes from the request |
 | `PUT /admin/fees` | `UpdateFeesDto` | Whole numbers from 0 to 5000 for the usual fee and for each category once; the category must exist |
+| `POST /users/profile/close` | `CloseAccountDto` | Password only, with the user from the token |
 | `POST /users/addresses` | `AddressDto` | Explicit address field mapping with `userId` from token |
 | `PUT /users/addresses/:addressId` | `AddressDto` + `ParseCuidPipe` | Explicit address field mapping, only where the id and the user from the token match |
 | `DELETE /users/addresses/:addressId` | `ParseCuidPipe` route param | Owner-scoped delete by address id and user id |
