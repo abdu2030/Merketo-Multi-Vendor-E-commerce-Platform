@@ -187,6 +187,8 @@ model User {
   refreshTokenHash    String?
   resetTokenHash      String?
   resetTokenExpiresAt DateTime?
+  /// When they closed it. Nothing in here says who they were since then.
+  closedAt            DateTime?
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
   addresses           Address[]

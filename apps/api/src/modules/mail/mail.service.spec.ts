@@ -1,4 +1,5 @@
 import { ConfigService } from "@nestjs/config";
+import { closedAddress } from "../users/closed-account";
 import { MailService } from "./mail.service";
 
 describe("MailService SMTP security", () => {
@@ -10,6 +11,13 @@ describe("MailService SMTP security", () => {
       to: "victim@example.com\r\nBcc: attacker@example.com",
       recipientName: "Buyer"
     }, { throwOnError: true })).rejects.toThrow("Invalid email recipient address");
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing to someone who closed their account", async () => {
+    const { service, sendMail } = createMailService();
+
+    expect(await service.sendQueuedEmail({ kind: "welcome", to: closedAddress("buyer_1"), recipientName: "Closed account" }, { throwOnError: true })).toBe(false);
     expect(sendMail).not.toHaveBeenCalled();
   });
 

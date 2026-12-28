@@ -2,6 +2,7 @@ import { OrderStatus, Prisma, ReviewFit, ReviewStatus } from "@prisma/client";
 import { WITHOUT_LINKS } from "../../common/validation/is-text.decorator";
 import { hasLeftStall } from "../orders/parcel-steps";
 import { isSize } from "../products/product-filters";
+import { CLOSED_NAME } from "../users/closed-account";
 
 export const reviewSelect = {
   id: true,
@@ -118,7 +119,7 @@ export function publicName(fullName: string) {
   const [first, ...others] = fullName.trim().split(/\s+/);
   const last = others.at(-1);
 
-  if (!first || !WITHOUT_LINKS.test(first)) {
+  if (!first || fullName === CLOSED_NAME || !WITHOUT_LINKS.test(first)) {
     return "A buyer";
   }
 

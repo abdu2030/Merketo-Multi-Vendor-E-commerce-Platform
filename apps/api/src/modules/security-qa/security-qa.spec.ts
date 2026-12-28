@@ -31,7 +31,7 @@ describe("Security QA", () => {
       const request = buildRequest({ authorization: "Bearer valid_access_token" });
       const guard = new JwtAuthGuard({
         verifyAccessToken: jest.fn().mockReturnValue(verifiedUser)
-      } as unknown as JwtTokenService);
+      } as unknown as JwtTokenService, {} as PrismaService);
 
       expect(guard.canActivate(buildHttpContext(request))).toBe(true);
       expect(request.user).toEqual(verifiedUser);
@@ -40,10 +40,25 @@ describe("Security QA", () => {
     it("rejects missing or malformed authorization headers", () => {
       const guard = new JwtAuthGuard({
         verifyAccessToken: jest.fn()
-      } as unknown as JwtTokenService);
+      } as unknown as JwtTokenService, {} as PrismaService);
 
       expect(() => guard.canActivate(buildHttpContext(buildRequest()))).toThrow(UnauthorizedException);
       expect(() => guard.canActivate(buildHttpContext(buildRequest({ authorization: "Basic token" })))).toThrow(UnauthorizedException);
+    });
+
+    it("lets nobody change anything with a sign-in from before they closed their account", async () => {
+      const count = jest.fn().mockResolvedValue(0);
+      const guard = new JwtAuthGuard({ verifyAccessToken: () => buildUser({ id: "buyer_1" }) } as unknown as JwtTokenService, { user: { count } } as unknown as PrismaService);
+      const send = async (method: string) => guard.canActivate(buildHttpContext({ ...buildRequest({ authorization: "Bearer token" }), method } as AuthenticatedRequest));
+
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+        await expect(send(method)).rejects.toThrow("Invalid authentication token.");
+      }
+
+      expect(count).toHaveBeenLastCalledWith({ where: { id: "buyer_1", closedAt: null } });
+      expect(await send("GET")).toBe(true);
+      count.mockResolvedValue(1);
+      expect(await send("POST")).toBe(true);
     });
 
     it("blocks authenticated users without the required role", () => {
@@ -215,7 +230,7 @@ function createSecurityValidationPipe() {
 type AuthenticatedRequest = Request & { user?: AuthenticatedUser };
 
 function buildRequest(headers: Record<string, string> = {}) {
-  return { headers } as AuthenticatedRequest;
+  return { headers, method: "GET" } as AuthenticatedRequest;
 }
 
 function buildHttpContext(request: AuthenticatedRequest) {

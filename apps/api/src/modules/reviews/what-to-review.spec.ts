@@ -12,6 +12,7 @@ import { ReplyDto } from "./dto/seller-reviews.dto";
 import { ReviewPhotoDto, WriteReviewDto } from "./dto/write-review.dto";
 import { AdminReviewsController, ReviewReportsController } from "./reported-reviews.controller";
 import { SellerReviewsController } from "./seller-reviews.controller";
+import { CLOSED_NAME } from "../users/closed-account";
 import { commonFit, describeReview, hasSize, publicName } from "./what-to-review";
 
 const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, exceptionFactory: createValidationException });
@@ -21,7 +22,7 @@ const problemsWith = (metatype: new () => object, value: object) =>
 describe("what a review says", () => {
   it("shows a first name and an initial, never the whole name", () => {
     expect(["Sara Lemma Kebede", " sara  kebede ", "Sara", "ሳራ ከበደ", ""].map(publicName)).toEqual(["Sara K.", "sara K.", "Sara", "ሳራ ከ.", "A buyer"]);
-    expect(["sara@example.com", "cheap.example.com now", "https://example.com", "J.R.R. Tolkien"].map(publicName)).toEqual(["A buyer", "A buyer", "A buyer", "J.R.R. T."]);
+    expect(["sara@example.com", "cheap.example.com now", "https://example.com", "J.R.R. Tolkien", CLOSED_NAME].map(publicName)).toEqual(["A buyer", "A buyer", "A buyer", "J.R.R. T.", "A buyer"]);
   });
 
   it("asks how something fits only when it was bought in a size", () => {

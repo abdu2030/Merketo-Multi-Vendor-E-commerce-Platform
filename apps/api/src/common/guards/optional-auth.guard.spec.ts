@@ -11,10 +11,10 @@ describe("OptionalAuthGuard", () => {
     return user;
   });
   const check = (headers: Record<string, string>) => {
-    const request: { headers: Record<string, string>; user?: unknown } = { headers };
+    const request: { headers: Record<string, string>; method: string; user?: unknown } = { headers, method: "GET" };
     const context = { switchToHttp: () => ({ getRequest: () => request }) } as unknown as ExecutionContext;
 
-    return { allowed: new OptionalAuthGuard({ verifyAccessToken } as never).canActivate(context), user: request.user };
+    return { allowed: new OptionalAuthGuard({ verifyAccessToken } as never, {} as never).canActivate(context), user: request.user };
   };
 
   it("lets a visitor through without a user, and a signed-in person through as themselves", () => {

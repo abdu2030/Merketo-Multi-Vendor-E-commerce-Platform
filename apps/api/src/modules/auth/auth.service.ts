@@ -432,6 +432,11 @@ export class AuthService {
         return null;
       }
 
+      // Someone can sign in at the very moment that the account closes.
+      if (storedToken.user.closedAt) {
+        return null;
+      }
+
       const replacement = await this.findUnusedReplacement(tx, refreshToken, storedToken, now);
 
       if (!replacement && (storedToken.revokedAt || storedToken.replacedByTokenId)) {

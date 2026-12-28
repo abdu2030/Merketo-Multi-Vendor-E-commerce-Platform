@@ -9,6 +9,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { describeLeft, stuckRefund } from "../refunds/what-is-left";
 import { checkStaysSent } from "../returns/stays-sent";
 import { answersFor, lastAddressOf, needsMarketplace } from "../returns/what-can-come-back";
+import { hideClosedAddress } from "../users/closed-account";
 import { ListAdminOrdersQueryDto } from "./dto/list-admin-orders-query.dto";
 import { UpdateAdminOrderStatusDto } from "./dto/update-admin-order-status.dto";
 
@@ -248,7 +249,7 @@ function formatAdminOrderListItem(order: AdminOrderListRecord) {
     taxBasisPoints: order.taxBasisPoints,
     placedAt: order.placedAt,
     createdAt: order.createdAt,
-    buyer: buyerOf(order),
+    buyer: hideClosedAddress(buyerOf(order)),
     itemCount: order._count.items,
     payment: order.payment
   };

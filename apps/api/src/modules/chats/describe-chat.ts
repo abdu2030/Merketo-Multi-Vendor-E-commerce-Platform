@@ -16,7 +16,7 @@ export const chatSelect = {
   closedAt: true,
   closedFor: true,
   store: { select: { ...stallNameSelect, ...pauseSelect, openedAt: true, status: true, sellerProfile: { select: { status: true } } } },
-  buyer: { select: { fullName: true } },
+  buyer: { select: { closedAt: true, fullName: true } },
   product: { select: { slug: true, status: true, category: { select: { isActive: true } }, images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } } } },
   order: {
     select: {
@@ -42,6 +42,8 @@ export function describeTopic(chat: ChatRecord) {
     about: aboutWhat(chat),
     stall: { name: chat.store.name, slug: chat.store.slug, awningColor: chat.store.awningColor, pause: findPause(chat.store) },
     buyerName: publicName(chat.buyer?.fullName ?? chat.order?.contactName ?? ""),
+    /** They closed their account, so nobody reads what the stall writes. */
+    isBuyerGone: Boolean(chat.buyer?.closedAt),
     /** Why an administrator closed it. Null while people can write in it. */
     closedFor: chat.closedAt && (chat.closedFor ?? "")
   };

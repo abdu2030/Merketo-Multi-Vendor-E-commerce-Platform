@@ -1,4 +1,5 @@
 import {
+  renderAccountClosedEmail,
   renderBackInStockEmail,
   renderChatEmail,
   renderEmailVerificationEmail,
@@ -286,6 +287,14 @@ describe("email templates", () => {
     expect(text).toContain("Choose a new password: https://marketo.example/password-reset");
     expect(html).toContain("Hi &lt;b&gt;Meron&lt;/b&gt;,");
     expect(renderJoinedTeamEmail({ kind: "joined-team", to: "meron@marketo.example", recipientName: "Meron", signInUrl: "https://marketo.example/login" }).text).toContain("Each time you sign in, we email you a code");
+  });
+
+  it("says goodbye, and what to do when somebody else closed the account", () => {
+    const { html, subject, text } = renderAccountClosedEmail({ kind: "account-closed", to: "hana@marketo.example", recipientName: "Hana", marketplaceUrl: "https://marketo.example" });
+
+    expect(subject).toBe("Your Velabro account is closed");
+    expect(text).toContain("If you didn’t do this, somebody else knows your password.");
+    expect(html).toContain("because you had a Velabro account.");
   });
 
   it("tells the buyer what the tax was", () => {
