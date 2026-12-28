@@ -73,7 +73,7 @@ services:
       - key: GMAIL_SMTP_SECURE
         value: "true"
       - key: GMAIL_FROM_NAME
-        value: Marketo
+        value: Velabro
       - key: ADMIN_NAME
         sync: false
       - key: ADMIN_EMAIL
