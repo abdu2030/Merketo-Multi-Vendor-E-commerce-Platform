@@ -22,7 +22,8 @@ export const metadata: Metadata = {
   description: HOME_DESCRIPTION,
   openGraph: describePage({ title: HOME_TITLE, path: "/" }).openGraph,
   twitter: { card: "summary_large_image" },
-  icons: { icon: "/favicon.svg" }
+  // The old shop had its icon at the same address, and browsers remember icons for a long time.
+  icons: { icon: "/favicon.svg?v=2" }
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
