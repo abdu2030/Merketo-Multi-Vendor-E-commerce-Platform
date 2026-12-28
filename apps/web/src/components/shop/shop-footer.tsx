@@ -1,4 +1,5 @@
 import Link from "@/components/ui/link";
+import { BRAND } from "@/lib/brand";
 
 const columns = [
   {
@@ -15,6 +16,7 @@ const columns = [
     title: "Help",
     links: [
       { href: "/track", label: "Track an order" },
+      { href: "/returns", label: "Returns" },
       { href: "/password-reset", label: "Reset your password" },
       { href: "/verify-email", label: "Confirm your email" }
     ]
@@ -26,14 +28,22 @@ const columns = [
       { href: "/dashboard/seller/status", label: "Your application" },
       { href: "/dashboard/seller", label: "Your stall" }
     ]
+  },
+  {
+    title: BRAND,
+    links: [
+      { href: "/about", label: "About" },
+      { href: "/terms", label: "Terms" },
+      { href: "/privacy", label: "Privacy" }
+    ]
   }
 ];
 
 export function ShopFooter() {
   return (
     <footer className="on-dark mt-20 bg-green text-paper lg:mt-24 print:hidden">
-      <div className="page grid gap-10 py-12 sm:grid-cols-3 lg:grid-cols-[2fr_1fr_1fr_1fr] lg:gap-12 lg:py-14">
-        <div className="sm:col-span-3 lg:col-span-1">
+      <div className="page grid grid-cols-2 gap-10 py-12 sm:grid-cols-4 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr] lg:gap-12 lg:py-14">
+        <div className="col-span-full lg:col-span-1">
           <h2 className="max-w-[420px] text-4xl">Make something good? Open a stall.</h2>
           <Link className="btn btn-marigold mt-6" href="/dashboard/seller/apply">
             Apply to sell

@@ -6,6 +6,7 @@ import { FormEvent, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useOwnData } from "@/components/auth/use-own-data";
 import { FeeWords } from "@/components/sellers/fee-words";
+import { Agree } from "@/components/shop/agree";
 import { Field } from "@/components/ui/field";
 import { Notice, PageHead } from "@/components/ui/states";
 import { getFees } from "@/lib/fees";
@@ -132,6 +133,7 @@ export function SellerApplicationForm() {
         <button className="btn w-fit" disabled={isSubmitting} type="submit">
           {isSubmitting ? "Sending..." : "Send application"}
         </button>
+        <Agree by="sending it" />
       </form>
     </>
   );

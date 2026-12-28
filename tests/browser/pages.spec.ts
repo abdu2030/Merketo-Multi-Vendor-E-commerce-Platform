@@ -122,6 +122,26 @@ test("every page a visitor can open follows the design", async ({ page }) => {
   await look(page, "/verify-email", "Confirm your email");
   await look(page, "/track", "Track an order");
   await look(page, "/cart", "Cart");
+  await look(page, "/about", "A market of independent stalls");
+  await look(page, "/returns", "Returns and refunds");
+  await look(page, "/terms", "Terms");
+  await look(page, "/privacy", "Privacy");
+});
+
+test("people can read the rules where they agree to them, and from every page", async ({ page }) => {
+  await page.goto("/register");
+  await page.getByLabel("Full name").fill("Selam Careful");
+  const opened = page.waitForEvent("popup");
+  await page.getByRole("link", { name: "terms (in a new tab)" }).click();
+  const terms = await opened;
+  await expect(terms.getByRole("heading", { level: 1, name: "Terms" })).toBeVisible();
+  await expect(page.getByLabel("Full name")).toHaveValue("Selam Careful");
+
+  for (const [name, heading] of [["About", "A market of independent stalls"], ["Returns", "Returns and refunds"], ["Privacy", "Privacy"]]) {
+    await terms.getByRole("contentinfo").getByRole("link", { name, exact: true }).click();
+    await expect(terms.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    await expect(terms.getByRole("navigation", { name: "About the shop" }).getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
+  }
 });
 
 test("every page a buyer can open follows the design", async ({ page }) => {

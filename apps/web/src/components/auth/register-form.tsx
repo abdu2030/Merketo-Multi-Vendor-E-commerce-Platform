@@ -1,5 +1,6 @@
 "use client";
 
+import { Agree } from "@/components/shop/agree";
 import Link from "@/components/ui/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -143,6 +144,7 @@ export function RegisterForm({ backTo }: { backTo?: Place }) {
         <button className="btn" disabled={isSubmitting} type="submit">
           {isSubmitting ? "Creating account..." : "Create account"}
         </button>
+        <Agree by="creating an account" />
         <p className="text-sm text-muted">Want to sell? Create your account first, then open a stall from it.</p>
       </form>
     </SignInFrame>

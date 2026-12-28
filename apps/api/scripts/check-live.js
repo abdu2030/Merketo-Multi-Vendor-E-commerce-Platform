@@ -69,13 +69,19 @@ check("The pages use this API", async () => {
   must(policy.includes(new URL(api).origin), "NEXT_PUBLIC_API_URL is another address");
 });
 check("The pages open", async () => {
-  const paths = ["/", "/products", "/stalls", "/cart", "/login", "/register", "/track", product && `/products/${product.slug}`, stall && `/stalls/${stall.slug}`].filter(Boolean);
+  const paths = ["/", "/products", "/stalls", "/cart", "/login", "/register", "/track", "/about", "/returns", "/terms", "/privacy", product && `/products/${product.slug}`, stall && `/stalls/${stall.slug}`].filter(Boolean);
   const pages = await Promise.all(paths.map(read));
   const empty = paths.filter((_path, index) => !/<h1[\s>]/.test(pages[index].html));
 
   must(empty.length === 0, `No heading on ${empty.join(", ")}`);
 
   return paths.join(" ");
+});
+check("The pages say who runs the shop", async () => {
+  const pages = await Promise.all(["/about", "/terms", "/privacy"].map(read));
+  const gaps = [...new Set(pages.flatMap(({ html }) => [...html.matchAll(/data-gap="(\w+)"/g)].map(([, gap]) => gap)))];
+
+  must(gaps.length === 0, `Fill in ${gaps.join(", ")} in apps/web/src/lib/business.ts`);
 });
 check("Photos open", async () => {
   if (!product) {
