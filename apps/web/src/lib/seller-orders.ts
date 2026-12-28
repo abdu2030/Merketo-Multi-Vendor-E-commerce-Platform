@@ -43,12 +43,7 @@ export type SellerOrderItem = {
   discount: { cents: number; code: string } | null;
   /** What they and you wrote to each other about the order. Null until someone does. */
   chatId: string | null;
-  buyer: {
-    /** Null for someone who bought without an account. */
-    id: string | null;
-    fullName: string;
-    email: string;
-  };
+  buyer: { fullName: string };
   /** Null once the parcel has arrived, or was cancelled. */
   shippingAddress: DeliveryAddress | null;
   payment: {

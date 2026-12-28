@@ -309,8 +309,7 @@ const sellerOrderItemDetailSelect = {
         select: {
           id: true,
           fullName: true,
-          email: true,
-          phone: true
+          email: true
         }
       },
       payment: {
@@ -373,7 +372,7 @@ type SellerOrderItemDetailRecord = SellerOrderItemListRecord & {
   store: { id: string; name: string; slug: string };
   order: SellerOrderItemListRecord["order"] & {
     linkKey: string | null;
-    buyer: { id: string; fullName: string; email: string; phone: string | null } | null;
+    buyer: { id: string; fullName: string; email: string } | null;
     payment: (NonNullable<SellerOrderItemListRecord["order"]["payment"]> & {
       createdAt: Date;
     }) | null;
@@ -417,7 +416,8 @@ function formatSellerOrderItem(item: SellerOrderItemListRecord) {
     refunds: item.order.refunds.filter(({ storeId }) => storeId === item.storeId).map(({ lines: _lines, storeId: _storeId, ...refund }) => refund),
     /** What the stall's own code took off the order, once for all of it. */
     discount: discountCode && discountStoreId === item.storeId ? { cents: discountCents, code: discountCode } : null,
-    buyer: buyerOf(item.order),
+    /** Stalls write to buyers on their order, so nobody needs their email address for that. The phone number is with the address. */
+    buyer: { fullName: buyerOf(item.order).fullName },
     /** What they wrote to each other about the order. */
     chatId: item.order.chats.find(({ storeId }) => storeId === item.storeId)?.id ?? null,
     /** Only until the parcel has arrived. After that, a list of old orders has no use for where people live. */
@@ -437,7 +437,6 @@ function formatSellerOrderItemDetail(item: SellerOrderItemDetailRecord) {
   return {
     ...formatSellerOrderItem(item),
     store: item.store,
-    buyer: buyerOf(item.order),
     payment: item.order.payment
   };
 }
