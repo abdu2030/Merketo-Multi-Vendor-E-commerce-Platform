@@ -340,22 +340,15 @@ CORS_ORIGIN=https://YOUR_VERCEL_APP.vercel.app
 
 Then redeploy the Render API and verify the frontend can log in, load products, and call dashboard APIs.
 
-## Production QA
+## Looking at the live shop
 
-Use the production QA runbook after backend and frontend deployment:
+After a deploy, this opens pages and photos of the running shop and says what is wrong. It changes nothing and needs no password:
 
-```text
-docs/production-qa.md
+```powershell
+node apps/api/scripts/check-live.js https://THE-SHOP.vercel.app https://THE-API.onrender.com/api
 ```
 
-The automated API smoke flow can be run with:
-
-```bash
-set PRODUCTION_API_URL=https://YOUR_RENDER_SERVICE.onrender.com/api
-npm run qa:production -w apps/api
-```
-
-In PowerShell, set the URL with `$env:PRODUCTION_API_URL="https://YOUR_RENDER_SERVICE.onrender.com/api"` before running the command.
+With a test key, Stripe's payment page takes the card `4242 4242 4242 4242`, with any future date and any CVC.
 
 ## Local Development
 

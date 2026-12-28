@@ -57,7 +57,7 @@ apps/
 docs/
   api.md                  API endpoint reference
   environment-setup.md    Local, staging, production setup
-  production-qa.md        Production QA runbook
+  launch/                 How to launch version 2, and a look at the live shop
   release-notes-v1.0.0.md Final release notes
   demo-and-assets.md      Screenshot and demo video checklist
 ```
@@ -96,23 +96,20 @@ Frontend is configured for Vercel from `apps/web` with `apps/web/vercel.json`.
 Production setup details:
 
 - [Environment setup](docs/environment-setup.md)
-- [Production QA runbook](docs/production-qa.md)
+- [Launching version 2](docs/launch/README.md)
 - [Demo and release assets](docs/demo-and-assets.md)
 
 ## API Documentation
 
 See [API documentation](docs/api.md).
 
-## Production QA
+## Looking At The Live Shop
 
-Automated API smoke flow:
+This opens pages and photos of a running shop, says what is wrong, and changes nothing:
 
 ```powershell
-$env:PRODUCTION_API_URL="https://YOUR_RENDER_SERVICE.onrender.com/api"
-npm run qa:production -w apps/api
+node apps/api/scripts/check-live.js https://THE-SHOP.vercel.app https://THE-API.onrender.com/api
 ```
-
-Manual full-flow QA is documented in [docs/production-qa.md](docs/production-qa.md).
 
 ## Release
 
