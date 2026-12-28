@@ -2,6 +2,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
+const net = require("node:net");
 const { randomUUID } = require("node:crypto");
 const express = require("express");
 
@@ -25,14 +26,8 @@ test("two HTTP instances share a limit, expire together, and fail closed on Redi
     t.after(() => new Promise(resolve => server.close(resolve)));
     urls.push("http://127.0.0.1:" + server.address().port);
   }
-  // Producer connections can briefly reject commands while establishing the socket.
   await t.test("shared count", async () => {
-    for (const c of counter) {
-      for (let n = 0; ; n++) {
-        try { await c.increment("readiness", 1000); break; }
-        catch (error) { if (n >= 50) throw error; await new Promise(r => setTimeout(r, 50)); }
-      }
-    }
+    for (const c of counter) await c.onModuleInit();
     assert.equal((await fetch(urls[0])).headers.get("x-ratelimit-remaining"), "1");
     assert.equal((await fetch(urls[1])).headers.get("x-ratelimit-remaining"), "0");
     assert.equal((await fetch(urls[0])).status, 429);
@@ -41,6 +36,19 @@ test("two HTTP instances share a limit, expire together, and fail closed on Redi
   assert.equal((await fetch(urls[1])).status, 200);
   counter[0].onModuleDestroy();
   assert.equal((await fetch(urls[0])).status, 503);
+});
+
+test("the API doesn't listen before Redis answers, so the visitor who wakes it isn't refused", async (t) => {
+  // Redis on the internet needs a moment to connect.
+  const slow = net.createServer((socket) => setTimeout(() => socket.pipe(net.connect(16387, "127.0.0.1").on("error", () => {})).pipe(socket), 300));
+  await new Promise((resolve) => slow.listen(0, "127.0.0.1", resolve));
+  const values = { REDIS_URL: "redis://127.0.0.1:" + slow.address().port, QUEUE_PREFIX: randomUUID() };
+  const shared = new SharedRateCounter(new RedisConnectionFactory({ get: (key) => values[key] }));
+  t.after(() => { shared.onModuleDestroy(); slow.close(); });
+
+  await assert.rejects(shared.increment("visitor", 1000));
+  await shared.onModuleInit();
+  assert.equal((await shared.increment("visitor", 1000)).count, 1);
 });
 
 test("the API counts what each visitor asks for, and nothing else", async (t) => {
