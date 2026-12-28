@@ -17,4 +17,6 @@ The front page for administrators lists every single thing that waits for a deci
 
 Each kind has its rule in one place, such as `stuckRefund` or `whyLookAtReturn()`. The list, the counts in the menu and the page of each kind all use that rule, so they agree. Only payouts are counted in two ways: the menu says how many stalls wait for money, and the front page counts a whole Friday as one decision. A new kind needs a finder in `admin-work.service.ts`, and a count in `admin-dashboard.service.ts`.
 
+What breaks in the shop isn't in the list, because nobody waits for a decision about it. A line above the list leads to it. See [alerts.md](alerts.md).
+
 `GET /admin/work` asks for the oldest of every kind and then sorts them together. It does that again for each page, so it stops after 50 pages of 20.

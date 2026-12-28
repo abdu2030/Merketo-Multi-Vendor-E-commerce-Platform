@@ -125,6 +125,10 @@ Principles applied:
 | GET | `/admin/returns/:returnId/messages` | Yes | ADMIN, SUPPORT | The same; only while the return waits for an administrator, otherwise 404; every look is in the audit log | What the buyer and the stall wrote about that order |
 | POST | `/admin/orders/:orderId/refunds` | Yes | ADMIN | Admin role gate; actor from `user.id` | None |
 | POST | `/admin/orders/:orderId/refunds/:refundId/settle` | Yes | ADMIN | Admin role gate; `Refund.id + orderId`; only when it didn't get through | None |
+| POST | `/problems` | No | Anyone, for a page that broke | 30 an hour for each address; at most 50 different ones are kept; who it happened to is taken out | None |
+| GET | `/admin/problems` | Yes | ADMIN | Admin role gate | What went wrong and where in the code, without who it happened to |
+| DELETE | `/admin/problems/:id` | Yes | ADMIN | Admin role gate | None |
+| POST | `/visits` | No | Anyone | Only counts; at most 100 different sites in an hour | None |
 | GET | `/admin/stuck-payments` | Yes | ADMIN | Admin role gate | Payments without an order, with the buyer's name and email address and the provider ref |
 | POST | `/admin/stuck-payments/:id/settle` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 during a try, or when it was already settled | None |
 | GET | `/admin/payouts` | Yes | ADMIN | Admin role gate | Payouts; the whole account number only while there is something to send |
@@ -157,7 +161,7 @@ Principles applied:
 | GET | `/admin/team` | Yes | ADMIN | Admin role gate | Names and email addresses of the team |
 | POST | `/admin/team` | Yes | ADMIN | Admin role gate; actor from `user.id`; only a buyer with a confirmed email address and no stall; signs them out everywhere | None |
 | DELETE | `/admin/team/:userId` | Yes | ADMIN | Admin role gate; actor from `user.id`; only support staff, never an administrator; signs them out everywhere | None |
-| GET | `/admin/reports`, `/admin/reports/files/:file` | Yes | ADMIN | Admin role gate | What everyone sold together and each stall apart, without names, email addresses or street addresses of buyers |
+| GET | `/admin/reports`, `/admin/reports/files/:file` | Yes | ADMIN | Admin role gate | What everyone sold together and each stall apart, and the number of visits, without names, email addresses or street addresses of buyers |
 | GET, PUT | `/admin/fees` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 if someone else changed it first | What the marketplace keeps of each sale |
 | GET, PUT | `/admin/tax` | Yes | ADMIN | Admin role gate; actor from `user.id`; 409 if someone else changed it first | The tax for each country |
 

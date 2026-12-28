@@ -42,6 +42,8 @@ Errors use:
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | GET | `/health` | No | API health check |
+| POST | `/problems` | No | A page broke: its pattern as `page`, such as `/products/[slug]`, and a `message`. See [alerts.md](alerts.md) |
+| POST | `/visits` | No | Someone came to the shop, with the site they came `from` |
 
 ## Auth
 
@@ -354,7 +356,7 @@ Admin routes require an authenticated `ADMIN` user. Support staff (`SUPPORT`) ca
 | PATCH | `/admin/categories/:id` | Update category |
 | PATCH | `/admin/categories/:id/activate` | Activate category |
 | PATCH | `/admin/categories/:id/deactivate` | Deactivate category |
-| GET | `/admin/reports?from=2026-12-01&to=2026-12-31&timeZone=Africa/Addis_Ababa` | Sales, orders, best stalls and searches without results, for a year at most. See [reports.md](reports.md) |
+| GET | `/admin/reports?from=2026-12-01&to=2026-12-31&timeZone=Africa/Addis_Ababa` | Sales, orders, best stalls, searches without results and visits, for a year at most. See [reports.md](reports.md) |
 | GET | `/admin/reports/files/:file` | The text of a CSV file for the same days: `orders`, `stalls`, `days` or `searches` |
 | GET | `/admin/fees` | The usual fee, and the categories with another one |
 | PUT | `/admin/fees` | Replace all fees. Send them as they were (`from`) and as they should be (`to`); 409 when someone else changed them first |
@@ -380,6 +382,8 @@ Admin routes require an authenticated `ADMIN` user. Support staff (`SUPPORT`) ca
 | GET | `/admin/team` | Administrators and support staff |
 | POST | `/admin/team` | Make the account with this `email` one of the support staff. Answers 404 when there is no account, and 409 when they can't join, with the reason |
 | DELETE | `/admin/team/:userId` | Take someone off the support staff. They stay a buyer |
+| GET | `/admin/problems` | What went wrong in the shop, 20 on a `page`, with the newest first. See [alerts.md](alerts.md) |
+| DELETE | `/admin/problems/:id` | It is solved. Answers 404 when someone else has already said so |
 | GET | `/admin/stuck-payments` | Payments that never became an order, and whose refund doesn't get to the buyer, 20 on a `page` |
 | POST | `/admin/stuck-payments/:id/settle` | Note that the buyer got the money another way, so that we stop trying. Answers 409 during a try, and when it was already settled |
 
