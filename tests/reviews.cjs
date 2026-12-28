@@ -235,6 +235,17 @@ test("everyone sees the newest reviews first, six at a time, and none that we to
   await assert.rejects(shop.listForProduct(shoe.id), { status: 404 });
 });
 
+test("someone who still has version 1 open sees the reviews too, without anybody's full name", async () => {
+  const cup = await createProduct();
+  const { items: [item], theirs } = await createOrder(await createBuyer("Marta Haile"), [cup]);
+  await write(theirs, item);
+  const { items: [review], product, reviews: [old] } = await shop.listForProduct(cup.id);
+
+  assert.deepEqual(product, { averageRating: review.rating, reviewCount: 1 });
+  assert.deepEqual(old, { ...review, buyer: { fullName: "Marta H." }, images: review.photos, verifiedPurchase: true });
+  assert.deepEqual(Object.keys(await shop.listForProduct(cup.id, 1)), ["items", "hasMore", "fit"]);
+});
+
 test("a stall replies once, can change it, and the buyer hears about the first time", async () => {
   const other = await createStall();
   const pot = await createProduct({ storeId: other.id, title: "Pot" });
