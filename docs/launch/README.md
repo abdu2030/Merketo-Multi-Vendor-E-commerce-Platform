@@ -19,7 +19,7 @@ We practised it on 28 December 2026, on our own computer, with a made-up databas
 5. **Let a lawyer read Terms, Privacy and Returns**, somebody who knows the law of Ethiopia. We wrote them from what the shop does, and we aren't lawyers. Ask about the Personal Data Protection Proclamation (1321/2024) in particular: whether you have to register, and whether people's details may be kept on servers outside Ethiopia, as they are now. The pages also say some things that the code doesn't know, so look whether they are still true:
    - Render deletes its log after 7 days. That is [its free plan](https://render.com/docs/logging). Paid plans keep it longer.
    - Vercel, Render, Cloudinary, Google and Stripe work for the shop.
-   - Someone who wants to see or delete what you keep about them writes to you. There is no button for it, so you do it by hand.
+   - People close their own account under "Your details". Someone with a stall, someone who bought without an account, and someone who wants to see what you keep about them writes to you, and you do it by hand. [Closing an account](../closing-an-account.md) says what goes and what stays. Ask the lawyer how long you have to keep where an order was sent, and how long you may.
 6. **Tell the sellers** which day it is, and what they do afterwards: set delivery prices, and say which bank account their money goes to. Without delivery prices they send for free, as they do now.
 
 ## On the day

@@ -22,6 +22,7 @@ Principles applied:
 | GET | `/auth/me` | Yes | Any authenticated user | Verified token subject only | Minimal token user claims |
 | GET | `/users/profile` | Yes | Any authenticated user | `user.id` from verified token | Own profile only; no password/session fields |
 | PUT | `/users/profile` | Yes | Any authenticated user | `user.id` from verified token | Own name and phone number; email, role and status not accepted |
+| POST | `/users/profile/close` | Yes | Any authenticated user without a stall or a place in the team | `user.id` from verified token, and the password | Password only |
 | GET | `/users/addresses` | Yes | Any authenticated user | `Address.userId = user.id` | Own addresses only |
 | POST | `/users/addresses` | Yes | Any authenticated user | Created with `user.id`; body userId ignored/not accepted | Own address fields |
 | PUT | `/users/addresses/:addressId` | Yes | Any authenticated user | `Address.id + userId`; returns 404 if not owned | Own address fields |

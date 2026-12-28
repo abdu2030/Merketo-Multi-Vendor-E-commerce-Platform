@@ -4,6 +4,7 @@ import Link from "@/components/ui/link";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { AddressBook } from "@/components/account/address-book";
+import { CloseAccount } from "@/components/account/close-account";
 import { DetailsDialog } from "@/components/account/details-dialog";
 import { DetailInput } from "@/components/checkout/detail-fields";
 import { problemsWith } from "@/components/checkout/details";
@@ -88,6 +89,7 @@ export function ProfileDetails() {
         </dl>
       ) : null}
       {accessToken ? <AddressBook token={accessToken} /> : null}
+      {accessToken && profile ? <CloseAccount role={profile.role} token={accessToken} /> : null}
       {isChanging && profile && accessToken ? (
         <DetailsDialog
           findProblems={(details) => problemsWith(details, ["fullName", "phone"])}

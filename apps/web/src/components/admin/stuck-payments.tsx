@@ -83,7 +83,7 @@ function PaymentRow({ onSettle, payment }: { onSettle: () => void; payment: Stuc
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <div className="min-w-0">
           <h2 className="break-words text-xl">{nameOf(payment)}</h2>
-          {buyer ? (
+          {buyer?.email ? (
             <a className="link break-all text-sm" href={`mailto:${buyer.email}`}>
               {buyer.email}
             </a>

@@ -12,6 +12,8 @@ export type ChatTopic = {
   stall: NamedStall & { pause: StallPause | null };
   /** A first name and an initial. */
   buyerName: string;
+  /** They closed their account, so nobody would read what the stall writes. */
+  isBuyerGone: boolean;
   /** Why an administrator closed it. Null while people can write in it. */
   closedFor: string | null;
 };
