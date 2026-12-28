@@ -161,9 +161,13 @@ export function AdminOrder({ orderId }: { orderId: string }) {
         viewer="admin"
       >
         <p className="break-words text-muted">
-          <a className="link" href={`mailto:${order.buyer.email}`}>
-            {order.buyer.email}
-          </a>
+          {order.buyer.email ? (
+            <a className="link" href={`mailto:${order.buyer.email}`}>
+              {order.buyer.email}
+            </a>
+          ) : (
+            "The buyer closed their account, so we don’t have their name or email address any more."
+          )}
           {order.buyer.id ? null : ", bought without an account"}
         </p>
         {problem ? <Notice className="mt-6">We couldn’t load the newest version of this order. Reload the page before you decide something.</Notice> : null}

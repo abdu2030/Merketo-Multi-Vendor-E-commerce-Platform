@@ -118,7 +118,7 @@ export function AdminOrders({ page, refunds, returns, search, status }: AdminOrd
                   <span className="min-w-0">
                     <span className="block truncate font-medium underline-offset-4 group-hover:underline">{orderNumber}</span>
                     <span className="block truncate text-sm text-muted">
-                      {buyer.fullName}, {buyer.email}
+                      {[buyer.fullName, buyer.email].filter(Boolean).join(", ")}
                     </span>
                     <span className="block text-sm text-muted">
                       {formatDate(placedAt)}, {plural(itemCount, "item")}

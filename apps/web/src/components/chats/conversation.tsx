@@ -58,6 +58,8 @@ export function Conversation({ access, backTo, id }: { access: ChatAccess; backT
       <div className="mt-6">
         {chat.closedFor !== null ? (
           <Notice tone="note">We closed this conversation, so nobody can write in it any more.{chat.closedFor ? ` The reason: ${chat.closedFor}` : ""}</Notice>
+        ) : chat.isBuyerGone ? (
+          <Notice tone="note">This buyer closed their account, so nobody would read your message.</Notice>
         ) : (
           <>
             {pause && access.side === "BUYER" ? (
