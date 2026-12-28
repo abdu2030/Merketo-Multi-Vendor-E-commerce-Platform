@@ -289,6 +289,15 @@ function OrderRow({ children, items }: { children: ReactNode; items: SellerOrder
 
 const nameOf = ({ optionLabel, productTitle }: SellerOrderItem) => (optionLabel ? `${productTitle} (${optionLabel})` : productTitle);
 
+/** Everything that was paid for something cancelled has usually gone back already. */
+function canGiveBack(item: SellerOrderItem) {
+  if (item.sellerFulfillmentStatus === "CANCELLED") {
+    return item.left.items.some(({ amountCents, itemId }) => itemId === item.id && amountCents > 0);
+  }
+
+  return item.left.totalCents > 0 || needsSending(item);
+}
+
 /** What goes together, or went, with the form that moves all of it. */
 function Parcel({ children, hasOthers, items, onRefund }: { children: ReactNode; hasOthers: boolean; items: SellerOrderItem[]; onRefund: (itemId: string) => void }) {
   const [first] = items;
@@ -317,7 +326,7 @@ function Parcel({ children, hasOthers, items, onRefund }: { children: ReactNode;
               </h3>
               {item.optionLabel ? <p className="break-words font-semibold">{item.optionLabel}</p> : null}
               {hasOthers ? <p className="text-sm text-muted">{formatMoney(item.totalCents, item.payment?.currency ?? "USD")}</p> : null}
-              {item.left.totalCents || needsSending(item) ? (
+              {canGiveBack(item) ? (
                 <button className="link py-1 text-sm" onClick={() => onRefund(item.id)} type="button">
                   {needsSending(item) ? "Cancel or give money back" : "Give money back"}
                   <span className="sr-only"> for {nameOf(item)}</span>
