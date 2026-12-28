@@ -41,6 +41,7 @@ import { ReportsModule } from "./modules/reports/reports.module";
 import { TaxModule } from "./modules/tax/tax.module";
 import { TeamModule } from "./modules/team/team.module";
 import { UsersModule } from "./modules/users/users.module";
+import { VisitsModule } from "./modules/visits/visits.module";
 
 const nodeEnv = process.env.NODE_ENV?.trim() || "development";
 
@@ -89,7 +90,8 @@ const nodeEnv = process.env.NODE_ENV?.trim() || "development";
     ReportsModule,
     TaxModule,
     TeamModule,
-    UsersModule
+    UsersModule,
+    VisitsModule
   ],
   controllers: [AppController]
 })

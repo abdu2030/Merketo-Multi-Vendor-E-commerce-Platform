@@ -13,6 +13,7 @@ const { OldRecordsCleaner } = require("../apps/api/dist/modules/reports/old-reco
 const { ReportsService } = require("../apps/api/dist/modules/reports/reports.service");
 const { MOST_IN_AN_HOUR, noteEmptySearch } = require("../apps/api/dist/modules/products/empty-searches");
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
+const { MOST_SOURCES_IN_AN_HOUR, VisitsService } = require("../apps/api/dist/modules/visits/visits.service");
 const { database } = require("./browser/fixture.cjs");
 
 const db = new PrismaClient({ datasourceUrl: database });
@@ -27,6 +28,7 @@ before(async () => {
   // From an earlier run in this database.
   const inThoseYears = { placedAt: { gte: new Date("2040-01-01") } };
   await db.emptySearch.deleteMany({ where: { hour: { gte: new Date("2040-01-01") } } });
+  await db.visit.deleteMany({ where: { hour: { gte: new Date("2040-01-01") } } });
   await db.payment.deleteMany({ where: { order: inThoseYears } });
   await db.order.deleteMany({ where: inThoseYears });
   const { id: categoryId } = await db.category.create({ data: { name: "Reports fixture", slug: randomUUID() } });
@@ -36,6 +38,7 @@ before(async () => {
 
 after(async () => {
   await db.emptySearch.deleteMany({ where: { hour: { gte: new Date("2040-01-01") } } });
+  await db.visit.deleteMany({ where: { hour: { gte: new Date("2040-01-01") } } });
   await Promise.all([db.$disconnect(), prisma.$disconnect()]);
 });
 
@@ -63,10 +66,10 @@ test("sales leave out delivery, tax and what went back, and so does our fee", as
     cents: 6750 + 9900 + 300, orders: 2, closedOrders: 1, feeCents: 675 + 990, refundedCents: 2588 + 800,
     by: "day", parts: [16650, 300, 0].map((cents, index) => ({ from: `2041-03-1${index}`, to: `2041-03-1${index}`, cents }))
   });
-  assert.deepEqual((await read("days", "2041-03-10", "2041-03-12")).slice(1), [["2041-03-10", "1", "166.50"], ["2041-03-11", "1", "3.00"], ["2041-03-12", "0", "0.00"]]);
-  assert.deepEqual(earlier, { days: 3, cents: 0, orders: 0 });
+  assert.deepEqual((await read("days", "2041-03-10", "2041-03-12")).slice(1), [["2041-03-10", "0", "1", "166.50"], ["2041-03-11", "0", "1", "3.00"], ["2041-03-12", "0", "0", "0.00"]]);
+  assert.deepEqual(earlier, { days: 3, cents: 0, orders: 0, visits: 0 });
   assert.deepEqual(stalls, { count: 2, best: [{ id: rugs.storeId, name: "Rugs", slug: rugs.slug, isOpen: false, cents: 10200, orders: 2 }, { id: pots.storeId, name: "Pots", slug: pots.slug, isOpen: true, cents: 6750, orders: 1 }] });
-  assert.deepEqual((await see("2041-03-13", "2041-03-15")).before, { days: 3, cents: 16950, orders: 2 });
+  assert.deepEqual((await see("2041-03-13", "2041-03-15")).before, { days: 3, cents: 16950, orders: 2, visits: 0 });
 
   // Its only order was cancelled, so it didn't sell anything. The file still says what went back.
   const vases = await createStall("Vases");
@@ -132,7 +135,7 @@ test("the files have everything about the money, and nobody's name or address", 
     ["'=1+1", `/stalls/${pots.slug}`, "1", "45.00", "7.00", "4.50", "47.50", "0.00"],
     ['Rugs, "fine" ones', `/stalls/${rugs.slug}`, "2", "15.00", "0.00", "1.50", "13.50", "4.50"]
   ]);
-  assert.deepEqual(await read("days", "2045-01-02", "2045-01-03"), [["Day", "Orders", "Sales"], ["2045-01-02", "1", "55.00"], ["2045-01-03", "1", "5.00"]]);
+  assert.deepEqual(await read("days", "2045-01-02", "2045-01-03"), [["Day", "Visits", "Orders", "Sales"], ["2045-01-02", "0", "1", "55.00"], ["2045-01-03", "0", "1", "5.00"]]);
 });
 
 test("a search of the shop that finds nothing is counted, and no other one is", async () => {
@@ -191,25 +194,53 @@ test("made-up words can't fill the database, and old ones go away", async () => 
   // Only this hour's, so that the clock of this test doesn't take away what others need.
   const removed = [];
   const others = { deleteMany: async () => undefined };
-  const spy = new OldRecordsCleaner({ emptySearch: { deleteMany: async ({ where }) => removed.push(await db.emptySearch.deleteMany({ where: { AND: [where, { hour }] } })) }, problem: others, moneyAlert: others });
+  const spy = new OldRecordsCleaner({ emptySearch: { deleteMany: async ({ where }) => removed.push(await db.emptySearch.deleteMany({ where: { AND: [where, { hour }] } })) }, visit: others, problem: others, moneyAlert: others });
   await spy.clean(hour.getTime() + 400 * day);
   await spy.clean(hour.getTime() + 400 * day + 1);
   assert.deepEqual(removed, [{ count: 0 }, { count: MOST_IN_AN_HOUR }]);
 });
 
-test("solved problems and reminders about money don't stay for ever", async () => {
+test("visits are added up for the administrator's days, with the sites that sent most people", async () => {
+  const visits = new VisitsService(prisma);
+  const come = async (source, moment, times = 1) => { while (times--) await visits.note(source, Date.parse(moment)); };
+  // In Addis Ababa, the first of February begins at 21:00 the evening before.
+  await come("google.com", "2047-01-31T20:59:59Z");
+  await come("", "2047-01-31T21:00:00Z", 2);
+  await come("google.com", "2047-02-01T09:30:00Z", 3);
+  await Promise.all([1, 2, 3].map(() => come("telegram.org", "2047-02-02T20:59:59Z")));
+  await come("telegram.org", "2047-02-02T21:00:00Z");
+
+  const { before, visits: seen } = await see("2047-02-01", "2047-02-02", "Africa/Addis_Ababa");
+  assert.deepEqual(seen, { count: 8, sources: [{ name: "google.com", count: 3 }, { name: "telegram.org", count: 3 }, { name: "", count: 2 }] });
+  assert.equal(before.visits, 1);
+  assert.deepEqual((await read("days", "2047-02-01", "2047-02-02", "Africa/Addis_Ababa")).slice(1).map((line) => line.slice(0, 2)), [["2047-02-01", "5"], ["2047-02-02", "3"]]);
+});
+
+test("made-up sites can't make the list of visits endless, and are still counted", async () => {
+  const visits = new VisitsService(prisma);
+  const hour = new Date("2048-05-01T10:00:00Z");
+  for (let number = 0; number < MOST_SOURCES_IN_AN_HOUR + 5; number++) await visits.note(`s${number}.example`, hour.getTime());
+  await visits.note("s1.example", hour.getTime());
+
+  const countOf = async (source) => (await db.visit.findUnique({ where: { hour_source: { hour, source } } }))?.count;
+  assert.deepEqual([await countOf("s1.example"), await countOf(""), await countOf("s104.example")], [2, 5, undefined]);
+});
+
+test("old visits, solved problems and reminders about money don't stay for ever", async () => {
   const day = 86_400_000;
   const now = Date.now();
   const at = (days) => new Date(now - days * day);
   const [old, young] = [randomUUID(), randomUUID()];
+  await db.visit.createMany({ data: [{ hour: at(401), source: old }, { hour: at(399), source: young }] });
   await db.problem.createMany({ data: [[old, 31], [young, 29]].map(([key, days]) => ({ key, kind: "PAGE", place: "/", message: "", firstAt: at(90), lastAt: at(days) })) });
   await db.moneyAlert.createMany({ data: [{ about: old, createdAt: at(8) }, { about: young, createdAt: at(6) }] });
   await new OldRecordsCleaner(prisma).clean(now);
 
   const either = { in: [old, young] };
+  assert.deepEqual((await db.visit.findMany({ where: { source: either } })).map(({ source }) => source), [young]);
   assert.deepEqual((await db.problem.findMany({ where: { key: either } })).map(({ key }) => key), [young]);
   assert.deepEqual((await db.moneyAlert.findMany({ where: { about: either } })).map(({ about }) => about), [young]);
-  await Promise.all([db.problem.deleteMany({ where: { key: young } }), db.moneyAlert.deleteMany({ where: { about: young } })]);
+  await Promise.all([db.visit.deleteMany({ where: { source: young } }), db.problem.deleteMany({ where: { key: young } }), db.moneyAlert.deleteMany({ where: { about: young } })]);
 });
 
 test("a search still works when counting it goes wrong", async () => {

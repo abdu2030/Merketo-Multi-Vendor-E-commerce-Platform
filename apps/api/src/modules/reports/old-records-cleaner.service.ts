@@ -33,6 +33,7 @@ export class OldRecordsCleaner implements OnApplicationBootstrap, OnModuleDestro
 
     try {
       await this.prisma.emptySearch.deleteMany({ where: { hour: before(NUMBERS_KEPT_FOR_DAYS) } });
+      await this.prisma.visit.deleteMany({ where: { hour: before(NUMBERS_KEPT_FOR_DAYS) } });
       await this.prisma.problem.deleteMany({ where: { lastAt: before(PROBLEMS_KEPT_FOR_DAYS) } });
       await this.prisma.moneyAlert.deleteMany({ where: { createdAt: before(MONEY_REMINDER_DAYS) } });
     } catch {

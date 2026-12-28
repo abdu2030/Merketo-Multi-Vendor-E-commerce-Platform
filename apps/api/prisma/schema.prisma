@@ -371,6 +371,18 @@ model EmptySearch {
   @@map("empty_searches")
 }
 
+/// How often someone came to the shop, and from where. We keep nothing that tells who it was, not even an address.
+model Visit {
+  /// The start of the hour.
+  hour   DateTime
+  /// The site with the link, such as "google.com". Empty when the browser didn't say.
+  source String
+  count  Int      @default(1)
+
+  @@id([hour, source])
+  @@map("visits")
+}
+
 enum ProblemKind {
   /// We couldn't do what someone asked.
   REQUEST
