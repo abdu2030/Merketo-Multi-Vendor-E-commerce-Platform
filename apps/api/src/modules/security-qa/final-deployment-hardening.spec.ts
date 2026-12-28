@@ -33,7 +33,8 @@ describe("final deployment hardening", () => {
       expect(renderYaml).toMatch(new RegExp(`- key: ${key}\\r?\\n\\s+sync: false`));
     }
 
-    expect(renderYaml).toContain('value: "false"');
+    // Only the owner allows test payments, by hand. Without the setting, the server refuses a test key: env.validation.spec.ts.
+    expect(renderYaml).not.toContain("- key: ALLOW_TEST_STRIPE_KEYS");
     expect(renderYaml).not.toMatch(/sk_(live|test)_[A-Za-z0-9]/);
     expect(renderYaml).not.toMatch(/postgres(?:ql)?:\/\/[^\s]+:[^\s]+@/);
     expect(renderYaml).not.toMatch(/rediss?:\/\/[^\s]+:[^\s]+@/);

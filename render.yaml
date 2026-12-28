@@ -60,8 +60,8 @@ services:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
-      - key: ALLOW_TEST_STRIPE_KEYS
-        value: "false"
+      # ALLOW_TEST_STRIPE_KEYS isn't here on purpose. Render puts every value of this file back whenever the file changes,
+      # and the server doesn't start with a test key of Stripe and "false". Set it by hand on Render.
       - key: GMAIL_USER
         sync: false
       - key: GMAIL_APP_PASSWORD
