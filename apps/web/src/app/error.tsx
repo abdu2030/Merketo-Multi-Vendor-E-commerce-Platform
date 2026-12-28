@@ -2,8 +2,10 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useTransition } from "react";
+import { type ReactNode, useEffect, useTransition } from "react";
 import Link from "@/components/ui/link";
+import { usePageName } from "@/components/ui/use-page-name";
+import { reportProblem } from "@/lib/report-problem";
 
 // Every page has this one at hand, so the header and footer are only loaded when something goes wrong.
 const Frame = dynamic<{ children: ReactNode }>(() =>
@@ -13,9 +15,17 @@ const Frame = dynamic<{ children: ReactNode }>(() =>
   )
 );
 
-export default function ErrorPage({ reset }: { reset: () => void }) {
+export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const router = useRouter();
+  const page = usePageName();
   const [isTrying, startTrying] = useTransition();
+
+  useEffect(() => {
+    // With a digest it went wrong on the web server, which has reported it with the real reason.
+    if (!error.digest) {
+      void reportProblem(error, page);
+    }
+  }, [error, page]);
 
   function tryAgain() {
     startTrying(() => {

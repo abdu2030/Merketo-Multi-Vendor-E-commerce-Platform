@@ -15,6 +15,7 @@ export class ApiError extends Error {
     readonly retryAfterMs = 0
   ) {
     super(message);
+    this.name = "ApiError";
   }
 }
 
@@ -42,6 +43,8 @@ let readServerHeaders: (() => Promise<Record<string, string>>) | null = null;
 export function setServerHeaders(read: () => Promise<Record<string, string>>) {
   readServerHeaders = read;
 }
+
+export const CANT_REACH = "Couldn’t reach the marketplace. Check your connection and try again.";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
 
@@ -77,7 +80,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}) 
       ...options,
       headers
     }).catch(() => {
-      throw new Error("Couldn’t reach the marketplace. Check your connection and try again.");
+      throw new Error(CANT_REACH);
     });
 
     return { payload: (await response.json().catch(() => ({}))) as ApiResult<T>, response };

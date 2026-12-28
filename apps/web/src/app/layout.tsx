@@ -5,6 +5,7 @@ import { preconnect } from "react-dom";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { SavedProvider } from "@/components/saved/saved-provider";
 import { KeepFocus } from "@/components/ui/keep-focus";
+import { WatchPage } from "@/components/ui/watch-page";
 import { API_URL } from "@/lib/api";
 import "@/lib/visitor-server";
 import { BRAND } from "@/lib/brand";
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html className={`${display.variable} ${text.variable}`} lang="en">
       <body>
         <KeepFocus />
+        <WatchPage />
         <AuthProvider>
           <SavedProvider>{children}</SavedProvider>
         </AuthProvider>
