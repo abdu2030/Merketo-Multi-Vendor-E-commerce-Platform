@@ -1,6 +1,11 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { ReturnStatus } from "@prisma/client";
+import { countUnread } from "../chats/whose-chat";
 import { PrismaService } from "../prisma/prisma.service";
+import { withPause } from "../stalls/stall-pause";
+import { findSetup } from "../stalls/stall-setup";
 import { UpdateStoreSettingsDto } from "./dto/update-store-settings.dto";
+import { unsentAt } from "./seller-today.service";
 
 @Injectable()
 export class SellerDashboardService {
@@ -9,12 +14,16 @@ export class SellerDashboardService {
   async getDashboard(userId: string) {
     const sellerProfile = await this.findSellerProfile(userId);
     const store = sellerProfile.store;
-    const [productCount, orderItemCount] = store
+    const [productCount, orderItemCount, ordersToSend, returnsToAnswer, unreadMessages] = store
       ? await Promise.all([
           this.prisma.product.count({ where: { storeId: store.id } }),
           this.prisma.orderItem.count({ where: { storeId: store.id } }),
+          this.prisma.order.count({ where: { items: { some: unsentAt(store.id) } } }),
+          // The buyer waits for an answer, or for the money.
+          this.prisma.orderReturn.count({ where: { storeId: store.id, status: { in: [ReturnStatus.ASKED, ReturnStatus.SENT] } } }),
+          countUnread(this.prisma, { side: "STALL", userId }),
         ])
-      : [0, 0];
+      : [0, 0, 0, 0, 0];
 
     return {
       sellerProfile: {
@@ -24,10 +33,14 @@ export class SellerDashboardService {
         phone: sellerProfile.phone,
       },
       store,
+      /** What the stall has of everything it needs. Null once it is open. */
+      setup: store && !store.openedAt ? await findSetup(this.prisma, store.id) : null,
       metrics: {
         products: productCount,
         orderItems: orderItemCount,
       },
+      /** What the seller has to do something about. */
+      waiting: { messages: unreadMessages, orders: ordersToSend, returns: returnsToAnswer },
     };
   }
 
@@ -62,12 +75,15 @@ export class SellerDashboardService {
 
     const store = sellerProfile.store;
     const sellerProfileUpdates = {
-      bio: dto.bio?.trim(),
-      phone: dto.phone?.trim(),
+      bio: trimOrClear(dto.bio),
+      phone: trimOrClear(dto.phone),
     };
     const storeUpdates = {
       name: dto.name?.trim(),
       description: dto.description?.trim(),
+      deliveryNote: trimOrClear(dto.deliveryNote),
+      returnsNote: trimOrClear(dto.returnsNote),
+      awningColor: dto.awningColor,
     };
     const sellerProfileChanges = buildChanges(
       {
@@ -80,6 +96,9 @@ export class SellerDashboardService {
       {
         name: store.name,
         description: store.description,
+        deliveryNote: store.deliveryNote,
+        returnsNote: store.returnsNote,
+        awningColor: store.awningColor,
       },
       storeUpdates,
     );
@@ -138,8 +157,13 @@ export class SellerDashboardService {
       throw new NotFoundException("Seller profile was not found.");
     }
 
-    return sellerProfile;
+    return { ...sellerProfile, store: sellerProfile.store && withPause(sellerProfile.store) };
   }
+}
+
+/** Leaves out what wasn't sent, and empties what was sent as null or as nothing but spaces. */
+function trimOrClear(value: string | null | undefined) {
+  return value === undefined ? undefined : value?.trim() || null;
 }
 
 type AuditFieldValue = string | null | undefined;

@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, v2]
   pull_request:
-    branches: [main]
+    branches: [main, v2]
 
 permissions:
   contents: read
@@ -91,6 +91,25 @@ jobs:
       - run: npm run prisma:deploy -w apps/api
       - run: npm run build
       - run: node --test tests/shared-limit.cjs
+      - run: node --test tests/product-options.cjs
+      - run: node --test tests/products.cjs
+      - run: node --test tests/account.cjs
+      - run: node --test tests/close-account.cjs
+      - run: node --test tests/buy-again.cjs
+      - run: node --test tests/today.cjs
+      - run: node --test tests/payouts.cjs
+      - run: node --test tests/stalls.cjs
+      - run: node --test tests/stall-opening.cjs
+      - run: node --test tests/chats.cjs
+      - run: node --test tests/sale-prices.cjs
+      - run: node --test tests/parcels.cjs
+      - run: node --test tests/reviews.cjs
+      - run: node --test tests/work-list.cjs
+      - run: node --test tests/alerts.cjs
+      - run: node --test tests/disputes.cjs
+      - run: node --test tests/team.cjs
+      - run: node --test tests/fees.cjs
+      - run: node --test tests/reports.cjs
       - run: node --test tests/checkout-payments.cjs
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser

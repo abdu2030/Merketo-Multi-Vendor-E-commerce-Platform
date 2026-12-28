@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException, ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { SellerStatus } from "@prisma/client";
+import { createHash } from "crypto";
 import { createValidationException } from "../../common/validation/validation-errors";
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { CreateSellerApplicationDto } from "../seller-applications/dto/create-seller-application.dto";
@@ -92,6 +93,27 @@ describe("File upload security", () => {
     expect(uploadedFile.name).toBe("upload.png");
   });
 
+  it("signs what it asks Cloudinary to delete, and says when that fails", async () => {
+    const service = createCloudinaryService();
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true });
+
+    global.fetch = fetchMock as never;
+
+    await service.deleteImage("uploads/reviews/one");
+
+    const [address, { body, method }] = fetchMock.mock.calls[0];
+    const { api_key, signature, ...signed } = Object.fromEntries(body as URLSearchParams);
+    const base = `invalidate=true&public_id=uploads/reviews/one&timestamp=${signed.timestamp}`;
+
+    expect([method, address]).toEqual(["POST", "https://api.cloudinary.com/v1_1/cloud/image/destroy"]);
+    expect(signed).toEqual({ invalidate: "true", public_id: "uploads/reviews/one", timestamp: expect.stringMatching(/^\d{10}$/) });
+    expect(signature).toBe(createHash("sha1").update(`${base}api-secret`).digest("hex"));
+    expect(api_key).toBeTruthy();
+
+    fetchMock.mockResolvedValue({ ok: false });
+    await expect(service.deleteImage("uploads/one")).rejects.toMatchObject({ status: 503 });
+  });
+
   it("prevents a seller from uploading onto another seller's product", async () => {
     const cloudinary = { uploadImage: jest.fn() };
     const prisma = {
@@ -99,7 +121,7 @@ describe("File upload security", () => {
         findUnique: jest.fn().mockResolvedValue(buildSellerProduct({ sellerUserId: "seller_other" }))
       }
     };
-    const service = new SellerUploadsService(cloudinary as never, prisma as never);
+    const service = new SellerUploadsService(cloudinary as never, prisma as never, {} as never);
 
     await expect(service.uploadProductImage("seller_owner", "product_1", { file: validPngDataUri }))
       .rejects.toBeInstanceOf(NotFoundException);
@@ -111,7 +133,7 @@ describe("File upload security", () => {
       uploadImage: jest.fn().mockResolvedValue({ publicId: "public_1", url: "https://cdn.example.test/logo.png" })
     };
     const prisma = createStoreUploadPrisma();
-    const service = new SellerUploadsService(cloudinary as never, prisma as never);
+    const service = new SellerUploadsService(cloudinary as never, prisma as never, {} as never);
 
     for (let index = 0; index < 20; index += 1) {
       await service.uploadStoreLogo("seller_owner", { file: validPngDataUri });

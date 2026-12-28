@@ -50,10 +50,13 @@ export class EmailQueueService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+const DAY_S = 86_400;
+
 export const EMAIL_QUEUE_DEFAULT_JOB_OPTIONS = {
   attempts: 5,
   backoff: { type: "exponential", delay: 3_000 },
-  removeOnComplete: { count: 2_000 },
-  removeOnFail: { count: 5_000 },
+  // Each one holds someone's name and address. email_job_deliveries still knows after that what was sent, so nothing goes out twice.
+  removeOnComplete: { age: 7 * DAY_S, count: 2_000 },
+  removeOnFail: { age: 30 * DAY_S, count: 5_000 },
   timeout: 30_000
 } as const;

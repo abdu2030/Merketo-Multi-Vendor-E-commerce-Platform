@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccountCard, accountButtonClass, AccountText } from "@/components/auth/account-card";
+import { AccountCard, AccountText } from "@/components/auth/account-card";
 import { useAuth } from "@/components/auth/auth-provider";
 import { EmailLinkCard } from "@/components/auth/email-link-card";
 import { confirmEmail, isBadEmailLink, requestEmailVerification } from "@/lib/auth";
@@ -39,7 +39,7 @@ export function VerifyEmailClient({ token }: { token: string }) {
         buttonLabel="Send confirmation link"
         notice={token ? "This link has expired or was already used. If you’ve confirmed your email before, you don’t need to do anything." : undefined}
         send={requestEmailVerification}
-        sentText=" that isn’t confirmed yet, we’ve sent a new link. Only the newest link works."
+        sentText=" has an account that isn’t confirmed yet, we’ve sent a new link. Only the newest link works."
         text="Enter your account email and we’ll send you a link to confirm it."
         title="Confirm your email"
       />
@@ -50,7 +50,7 @@ export function VerifyEmailClient({ token }: { token: string }) {
     return (
       <AccountCard title="Your email is confirmed">
         <AccountText>Thanks. There’s nothing else you need to do.</AccountText>
-        <Link className={`mt-6 ${accountButtonClass}`} href={user ? "/dashboard" : "/login"}>
+        <Link className="btn mt-6" href={user ? "/dashboard" : "/login"}>
           {user ? "Go to your account" : "Sign in"}
         </Link>
       </AccountCard>
@@ -61,7 +61,7 @@ export function VerifyEmailClient({ token }: { token: string }) {
     return (
       <AccountCard title="We couldn’t confirm your email">
         <AccountText>Your link may still be fine. Check your connection, then try again.</AccountText>
-        <button className={`mt-6 ${accountButtonClass}`} onClick={() => void confirm()} type="button">
+        <button className="btn mt-6" onClick={() => void confirm()} type="button">
           Try again
         </button>
       </AccountCard>

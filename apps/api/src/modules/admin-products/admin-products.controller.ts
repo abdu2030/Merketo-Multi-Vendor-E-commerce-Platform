@@ -7,6 +7,7 @@ import { ParseCuidPipe } from "../../common/validation/cuid";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
 import { AdminProductsService } from "./admin-products.service";
+import { ApproveProductDto } from "./dto/approve-product.dto";
 import { RejectProductDto } from "./dto/reject-product.dto";
 
 @Controller("admin/products")
@@ -26,8 +27,12 @@ export class AdminProductsController {
   }
 
   @Patch(":id/approve")
-  approve(@CurrentUser() admin: AuthenticatedUser, @Param("id", ParseCuidPipe) id: string) {
-    return this.adminProductsService.approve(id, admin.id);
+  approve(
+    @CurrentUser() admin: AuthenticatedUser,
+    @Param("id", ParseCuidPipe) id: string,
+    @Body() dto?: ApproveProductDto
+  ) {
+    return this.adminProductsService.approve(id, admin.id, dto?.seenAt);
   }
 
   @Patch(":id/reject")

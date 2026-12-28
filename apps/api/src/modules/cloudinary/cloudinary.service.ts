@@ -96,6 +96,20 @@ export class CloudinaryService {
     };
   }
 
+  /** Also takes away the copies that are kept closer to visitors. */
+  async deleteImage(publicId: string) {
+    const params = { invalidate: "true", public_id: publicId, timestamp: Math.floor(Date.now() / 1000).toString() };
+    const signature = this.sign(params, this.requiredConfig("CLOUDINARY_API_SECRET"));
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${this.requiredConfig("CLOUDINARY_CLOUD_NAME")}/image/destroy`, {
+      method: "POST",
+      body: new URLSearchParams({ ...params, api_key: this.requiredConfig("CLOUDINARY_API_KEY"), signature })
+    });
+
+    if (!response.ok) {
+      throw new ServiceUnavailableException("Cloudinary couldn’t delete the photo.");
+    }
+  }
+
   private requiredConfig(key: string) {
     const value = this.config.get<string>(key)?.trim();
 

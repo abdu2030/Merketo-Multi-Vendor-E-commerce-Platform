@@ -4,8 +4,6 @@ import { PrismaClient } from "@prisma/client";
 const { api, database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
-// Pages wait for a web font. Skip it, so a slow connection cannot slow this test down.
-test.use({ launchOptions: { args: ["--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND"] } });
 test.afterAll(() => db.$disconnect());
 
 test("a main category shows the products filed beneath it", async ({ page, request }) => {

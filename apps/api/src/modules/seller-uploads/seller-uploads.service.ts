@@ -1,9 +1,13 @@
-import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from "@nestjs/common";
-import { SellerStatus } from "@prisma/client";
+import { ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from "@nestjs/common";
+import { ProductStatus, SellerStatus } from "@prisma/client";
 import { SecurityLoggerService } from "../../common/logging/security-logger.service";
 import { CloudinaryService } from "../cloudinary/cloudinary.service";
 import { PrismaService } from "../prisma/prisma.service";
-import { UploadImageDto } from "./dto/upload-image.dto";
+import { lockProducts } from "../products/product-stock";
+import { assertSameStatus } from "../seller-products/product-check";
+import { MOST_PHOTOS } from "../seller-products/product-photos";
+import { StallOpeningService } from "../stalls/stall-opening.service";
+import { UploadImageDto, UploadProductImageDto } from "./dto/upload-image.dto";
 
 const uploadRateLimitWindowMs = 60_000;
 const maxUploadsPerWindow = 20;
@@ -20,6 +24,7 @@ export class SellerUploadsService {
   constructor(
     private readonly cloudinary: CloudinaryService,
     private readonly prisma: PrismaService,
+    private readonly opening: StallOpeningService,
     private readonly securityLogger: SecurityLoggerService = new SecurityLoggerService()
   ) {}
 
@@ -56,23 +61,21 @@ export class SellerUploadsService {
     this.assertUploadRateLimit(userId);
     const store = await this.findApprovedStore(userId);
     const uploaded = await this.cloudinary.uploadImage(dto.file, `stores/${store.id}/banner`);
-    const updatedStore = await this.prisma.store.update({
-      where: { id: store.id },
-      data: { bannerUrl: uploaded.url },
-      select: storeUploadSelect
-    });
-
-    await this.prisma.auditLog.create({
-      data: {
-        actorUserId: userId,
-        action: "STORE_BANNER_UPLOADED",
-        entity: "Store",
-        entityId: store.id,
-        metadata: {
-          publicId: uploaded.publicId,
-          url: uploaded.url
+    const updatedStore = await this.opening.change(store.id, async (tx) => {
+      await tx.auditLog.create({
+        data: {
+          actorUserId: userId,
+          action: "STORE_BANNER_UPLOADED",
+          entity: "Store",
+          entityId: store.id,
+          metadata: {
+            publicId: uploaded.publicId,
+            url: uploaded.url
+          }
         }
-      }
+      });
+
+      return tx.store.update({ where: { id: store.id }, data: { bannerUrl: uploaded.url }, select: storeUploadSelect });
     });
 
     return {
@@ -81,23 +84,42 @@ export class SellerUploadsService {
     };
   }
 
-  async uploadProductImage(userId: string, productId: string, dto: UploadImageDto) {
+  async uploadProductImage(userId: string, productId: string, dto: UploadProductImageDto) {
     this.assertUploadRateLimit(userId);
     const product = await this.findOwnedProduct(userId, productId);
+    assertSameStatus(product.status, dto.statusSeen);
+    assertRoomForPhoto(product._count.images);
     const uploaded = await this.cloudinary.uploadImage(
       dto.file,
       `stores/${product.storeId}/products/${product.id}`
     );
-    const sortOrder = dto.sortOrder ?? (await this.getNextProductImageSortOrder(product.id));
-    const image = await this.prisma.productImage.create({
-      data: {
-        productId: product.id,
-        url: uploaded.url,
-        publicId: uploaded.publicId,
-        altText: dto.altText?.trim() || product.title,
-        sortOrder
-      },
-      select: productImageSelect
+    const { image, status } = await this.prisma.$transaction(async (tx) => {
+      await lockProducts(tx, [productId]);
+      const { images, status: before } = await tx.product.findUniqueOrThrow({
+        where: { id: productId },
+        select: { images: { orderBy: { sortOrder: "desc" }, select: { sortOrder: true } }, status: true }
+      });
+      assertSameStatus(before, dto.statusSeen);
+      assertRoomForPhoto(images.length);
+      // Shoppers only see photos that we have checked. The time tells an administrator that something changed while they looked.
+      const { status } = await tx.product.update({
+        where: { id: productId },
+        data: { ...(before === ProductStatus.APPROVED ? { status: ProductStatus.PENDING_REVIEW, leftShopAt: new Date() } : {}), updatedAt: new Date() },
+        select: { status: true }
+      });
+      const image = await tx.productImage.create({
+        data: {
+          productId,
+          url: uploaded.url,
+          publicId: uploaded.publicId,
+          // Without its own words, pages use the product's name, which can still change.
+          altText: dto.altText?.trim() || null,
+          sortOrder: dto.sortOrder ?? (images[0]?.sortOrder ?? -1) + 1
+        },
+        select: productImageSelect
+      });
+
+      return { image, status };
     });
 
     await this.prisma.auditLog.create({
@@ -116,7 +138,9 @@ export class SellerUploadsService {
 
     return {
       upload: uploaded,
-      image
+      image,
+      /** Of the product, because a new photo can take it off sale. */
+      status
     };
   }
 
@@ -171,7 +195,8 @@ export class SellerUploadsService {
       select: {
         id: true,
         storeId: true,
-        title: true,
+        status: true,
+        _count: { select: { images: true } },
         store: {
           select: {
             sellerProfile: {
@@ -199,15 +224,11 @@ export class SellerUploadsService {
 
     return product;
   }
+}
 
-  private async getNextProductImageSortOrder(productId: string) {
-    const latestImage = await this.prisma.productImage.findFirst({
-      where: { productId },
-      orderBy: { sortOrder: "desc" },
-      select: { sortOrder: true }
-    });
-
-    return (latestImage?.sortOrder ?? -1) + 1;
+function assertRoomForPhoto(count: number) {
+  if (count >= MOST_PHOTOS) {
+    throw new ConflictException(`A product can have ${MOST_PHOTOS} photos. Remove one first.`);
   }
 }
 

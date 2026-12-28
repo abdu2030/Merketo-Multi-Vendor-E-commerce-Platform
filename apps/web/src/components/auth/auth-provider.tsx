@@ -23,6 +23,8 @@ import {
   login,
   register
 } from "@/lib/auth";
+import { keepTypedDetails } from "@/lib/checkout";
+import { forgetViewed } from "@/lib/viewed";
 
 type AuthState = {
   user: AuthUser | null;
@@ -40,6 +42,8 @@ type AuthState = {
   signUp: (input: RegisterInput) => Promise<void>;
   signOut: () => Promise<void>;
   refreshCurrentSession: () => Promise<AuthSession | null>;
+  /** For someone who changed their own details. */
+  keepUser: (user: AuthUser) => void;
 };
 
 /** One sign-in. Pages only ever see `token`, because many of them load their data again when it changes. */
@@ -187,6 +191,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (session: AuthSession) => {
       // The new cookie has replaced the one an unfinished sign-out was about.
       localStorage.removeItem(SIGNING_OUT_KEY);
+      // What a visitor typed at checkout may be someone else's address.
+      keepTypedDetails(null);
       persistSession(session);
     },
     [persistSession]
@@ -209,10 +215,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     localStorage.setItem(SIGNING_OUT_KEY, "true");
     localStorage.removeItem(USER_KEY);
+    // The next person on this device shouldn't see what this one looked at.
+    forgetViewed();
+    keepTypedDetails(null);
     replaceToken(null);
     setUser(null);
     await checkSession();
   }, [checkSession, replaceToken]);
+
+  const keepUser = useCallback((changed: AuthUser) => {
+    // They may have signed out while it was being saved.
+    if (signedIn.current?.userId === changed.id) {
+      localStorage.setItem(USER_KEY, JSON.stringify(changed));
+      setUser(changed);
+    }
+  }, []);
 
   const renewSignIn = useCallback(async (current: SignedIn) => {
     // Another tab couldn’t finish signing out, so this one must not keep the session going.
@@ -291,7 +308,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       signOut,
-      refreshCurrentSession
+      refreshCurrentSession,
+      keepUser
     }),
     [
       accessToken,
@@ -299,6 +317,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       isSessionUnknown,
       isSigningOut,
+      keepUser,
       refreshCurrentSession,
       retrySession,
       signIn,

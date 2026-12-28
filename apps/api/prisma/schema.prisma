@@ -61,10 +61,54 @@ enum PaymentStatus {
   REFUNDED
 }
 
+/// OWED is saved together with the decision, and SENT once the payment company has taken it.
+/// FAILED means that the buyer's bank refused it: the buyer still has to get it, and a person decides how.
+enum RefundStatus {
+  OWED
+  SENT
+  FAILED
+}
+
+/// Who decided that a buyer gets money back.
+enum RefundDecider {
+  BUYER
+  SELLER
+  ADMIN
+}
+
+enum ReturnReason {
+  FAULTY
+  NOT_AS_SHOWN
+  WRONG_THING
+  DOES_NOT_FIT
+  CHANGED_MIND
+  /// There is nothing to send back.
+  NOT_ARRIVED
+}
+
+enum ReturnStatus {
+  /// The stall has to answer.
+  ASKED
+  /// The buyer has to send it back.
+  ACCEPTED
+  /// It is on its way back.
+  SENT
+  REFUNDED
+  REFUSED
+  /// The buyer keeps it after all.
+  WITHDRAWN
+}
+
 enum StockHoldStatus {
   HELD
   USED
   RELEASED
+}
+
+enum DiscountKind {
+  PERCENT
+  AMOUNT
+  FREE_DELIVERY
 }
 
 enum PayoutStatus {
@@ -75,10 +119,46 @@ enum PayoutStatus {
   CANCELLED
 }
 
+enum AwningColor {
+  GREEN
+  TOMATO
+  COBALT
+  MARIGOLD
+  SKY
+}
+
 enum ReviewStatus {
   PENDING
   APPROVED
+  /// An administrator took it down.
   REJECTED
+}
+
+enum ReviewFit {
+  SMALL
+  AS_EXPECTED
+  LARGE
+}
+
+enum ReportReason {
+  FAKE
+  RUDE
+  PRIVATE_DETAILS
+  NOT_ABOUT_IT
+  OTHER
+}
+
+/// Who writes in a conversation. A stall has one seller.
+enum ChatSide {
+  BUYER
+  STALL
+}
+
+enum ChatReportReason {
+  RUDE
+  PAY_ELSEWHERE
+  SPAM
+  OTHER
 }
 
 enum NotificationType {
@@ -98,12 +178,17 @@ model User {
   role                Role                @default(BUYER)
   phone               String?
   adminTotpLastStep   Int?
+  /// Only for support staff. It works once.
+  signInCodeHash      String?
+  signInCodeExpiresAt DateTime?
   emailVerifiedAt     DateTime?
   emailVerificationTokenHash      String?
   emailVerificationTokenExpiresAt DateTime?
   refreshTokenHash    String?
   resetTokenHash      String?
   resetTokenExpiresAt DateTime?
+  /// When they closed it. Nothing in here says who they were since then.
+  closedAt            DateTime?
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
   addresses           Address[]
@@ -113,11 +198,16 @@ model User {
   orders              Order[]
   payments            Payment[]
   reviews             Review[]
+  reviewReports       ReviewReport[]
   notifications       Notification[]
   auditLogs           AuditLog[]          @relation("AuditActor")
   inventoryLogs       InventoryLog[]      @relation("InventoryActor")
+  refundsDecided      Refund[]            @relation("RefundActor")
   refreshTokens       RefreshToken[]
   emailJobDeliveries  EmailJobDelivery[]
+  follows             StoreFollow[]
+  savedProducts       SavedProduct[]
+  chats               Chat[]
 
   @@index([role])
   @@index([emailVerificationTokenHash])
@@ -154,6 +244,8 @@ model Address {
   state      String?
   country    String
   postalCode String?
+  /// For the courier. Addresses that were saved before we asked don't have one.
+  phone      String?
   isDefault  Boolean  @default(false)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -206,16 +298,176 @@ model Store {
   description     String
   logoUrl         String?
   bannerUrl       String?
+  /// Null until the seller chooses one. The site then picks one from the stall's web address.
+  awningColor     AwningColor?
+  /// How the seller sends orders and takes them back, in their own words.
+  deliveryNote    String?
+  returnsNote     String?
+  /// Working days until an order leaves the stall. Null until the seller sets delivery prices.
+  dispatchDays    Int?
+  /// The seller closed the stall for a while. It opens again when the day in reopensOn starts, or when the seller opens it.
+  pausedAt        DateTime?
+  reopensOn       DateTime?     @db.Date
   status          SellerStatus  @default(APPROVED)
+  /// When shoppers could first visit it. Null while the seller is still setting it up, which starts when we accept their application.
+  openedAt        DateTime?     @default(now())
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   sellerProfile   SellerProfile @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
   products        Product[]
   orderItems      OrderItem[]
   payouts         Payout[]
+  followers       StoreFollow[]
+  deliveryRates   DeliveryRate[]
+  orderDeliveries OrderDelivery[]
+  discountCodes   DiscountCode[]
+  paidDiscounts   Order[]
+  refunds         Refund[]
+  returns         OrderReturn[]
+  balanceLines    BalanceLine[]
+  payoutAccounts  PayoutAccount[]
+  chats           Chat[]
 
   @@index([status])
   @@map("stores")
+}
+
+/// What a stall charges for sending one order to a place. A stall without any delivers everywhere for nothing.
+model DeliveryRate {
+  id            String @id @default(cuid())
+  storeId       String
+  /// A country's code, a continent, or "everywhere-else". The closest one counts.
+  place         String
+  priceCents    Int
+  /// Delivery is free for orders of at least this much. Null when it never is.
+  freeFromCents Int?
+  /// Working days on the way, after the order has left the stall.
+  minDays       Int
+  maxDays       Int
+  store         Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, place])
+  @@map("delivery_rates")
+}
+
+/// The tax that is added to orders for one country. Countries that aren't here have none.
+model TaxRate {
+  /// A country's code.
+  country     String  @id
+  /// Hundredths of a percent: 1550 is 15.5%.
+  basisPoints Int
+  /// Whether the price of delivery is taxed as well.
+  onDelivery  Boolean
+
+  @@map("tax_rates")
+}
+
+/// What people looked for in the whole shop without finding anything. We keep the words and how often, never who it was.
+model EmptySearch {
+  /// The start of the hour.
+  hour  DateTime
+  words String
+  count Int      @default(1)
+
+  @@id([hour, words])
+  @@map("empty_searches")
+}
+
+/// How often someone came to the shop, and from where. We keep nothing that tells who it was, not even an address.
+model Visit {
+  /// The start of the hour.
+  hour   DateTime
+  /// The site with the link, such as "google.com". Empty when the browser didn't say.
+  source String
+  count  Int      @default(1)
+
+  @@id([hour, source])
+  @@map("visits")
+}
+
+enum ProblemKind {
+  /// We couldn't do what someone asked.
+  REQUEST
+  /// Something that we do by ourselves, such as sending emails.
+  BACKGROUND
+  /// A page that couldn't be shown, or that broke while someone used it.
+  PAGE
+}
+
+/// Something that went wrong, until an administrator says that it is solved. It never says who it happened to.
+model Problem {
+  id        String      @id @default(cuid())
+  /// The same for whatever goes wrong in the same way, so that it is one problem however often it happens.
+  key       String      @unique
+  kind      ProblemKind
+  /// Such as "POST /checkout/session".
+  place     String
+  /// For whoever repairs it.
+  message   String
+  count     Int         @default(1)
+  firstAt   DateTime
+  lastAt    DateTime
+  emailedAt DateTime?
+
+  @@map("problems")
+}
+
+/// Money that we emailed the administrators about, so that they get one email about it.
+model MoneyAlert {
+  /// What it was about, such as "refund:" with its id.
+  about     String   @id
+  createdAt DateTime @default(now())
+
+  @@map("money_alerts")
+}
+
+/// What the marketplace keeps of the price of a thing, in categories where it isn't the usual fee.
+model FeeRate {
+  id          String    @id @default(cuid())
+  /// Null for the usual fee, of everything else.
+  categoryId  String?   @unique
+  /// Hundredths of a percent: 1250 is 12.5%.
+  basisPoints Int
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@map("fee_rates")
+}
+
+/// A word that shoppers type at checkout to pay less.
+model DiscountCode {
+  id            String       @id @default(cuid())
+  /// It counts for this stall's things, and the stall pays for it. Null when it counts for everything and the marketplace pays.
+  storeId       String?
+  /// In capitals. No two stalls can have the same one, so that a shopper only has to type the code.
+  code          String       @unique
+  kind          DiscountKind
+  /// The percentage, or the amount in cents. 0 for free delivery.
+  amount        Int
+  minSpendCents Int?
+  startsAt      DateTime     @default(now())
+  endsAt        DateTime?
+  maxUses       Int?
+  oncePerBuyer  Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  store         Store?       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  /// The ones that hold stock or have used it are the code's uses.
+  payments      Payment[]
+
+  @@index([storeId])
+  @@map("discount_codes")
+}
+
+model StoreFollow {
+  userId    String
+  storeId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storeId])
+  @@index([storeId])
+  @@map("store_follows")
 }
 
 model Category {
@@ -230,6 +482,7 @@ model Category {
   parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id])
   children    Category[] @relation("CategoryTree")
   products    Product[]
+  feeRate     FeeRate?
 
   @@index([parentId])
   @@index([isActive])
@@ -245,11 +498,18 @@ model Product {
   description   String
   priceCents    Int
   currency      String           @default("USD")
+  /// For a product with options, the stock of all its variants together.
   stockQuantity Int
+  /// What a buyer chooses, such as ["Colour", "Size"]. Empty when there is nothing to choose.
+  optionNames   String[]         @default([])
   status        ProductStatus    @default(DRAFT)
   tags          String[]         @default([])
   averageRating Decimal          @default(0) @db.Decimal(3, 2)
   reviewCount   Int              @default(0)
+  /// When it first came into the shop, later by all the days that it was out again. Null for something that has never been there.
+  inShopSince   DateTime?
+  /// Null while it is in the shop.
+  leftShopAt    DateTime?
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
   store         Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
@@ -259,7 +519,12 @@ model Product {
   cartItems     CartItem[]
   orderItems    OrderItem[]
   reviews       Review[]
+  chats         Chat[]
   inventoryLogs InventoryLog[]
+  savedBy       SavedProduct[]
+  stockAlerts   StockAlert[]
+  sales         ProductSale[]
+  priceChanges  PriceChange[]
 
   @@index([status, createdAt])
   @@index([categoryId])
@@ -269,34 +534,111 @@ model Product {
   @@map("products")
 }
 
+model SavedProduct {
+  userId    String
+  productId String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([userId, productId])
+  @@index([productId])
+  @@map("saved_products")
+}
+
+/// Someone who wants one email when something sold out is back. It is deleted once that email is on its way.
+model StockAlert {
+  id        String          @id @default(cuid())
+  email     String
+  productId String
+  /// The colour, size or other choice. Null means any of them, or that there is nothing to choose.
+  variantId String?
+  createdAt DateTime        @default(now())
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  /// The migration adds a second rule, for alerts without a variantId.
+  @@unique([email, productId, variantId])
+  @@index([productId])
+  @@index([variantId])
+  @@map("stock_alerts")
+}
+
 model ProductImage {
-  id        String   @id @default(cuid())
+  id        String           @id @default(cuid())
   productId String
   url       String
   publicId  String?
   altText   String?
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sortOrder Int              @default(0)
+  createdAt DateTime         @default(now())
+  product   Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variants  ProductVariant[]
 
   @@index([productId])
   @@map("product_images")
 }
 
+/// A lower price for a while. A product has at most one that hasn't ended, and the ones that have ended stay.
+model ProductSale {
+  id         String   @id @default(cuid())
+  productId  String
+  /// What the product costs during the sale. With options, every choice gets cheaper by the same amount.
+  priceCents Int
+  startsAt   DateTime
+  /// The first moment after its last day.
+  endsAt     DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, endsAt])
+  @@index([startsAt, endsAt])
+  @@map("product_sales")
+}
+
+/// Every new price of something that has been in the shop. An old price next to a sale has to be one that shoppers really paid.
+model PriceChange {
+  id        String   @id @default(cuid())
+  productId String
+  fromCents Int
+  toCents   Int
+  /// Later than it really was when the product has been out of the shop since.
+  createdAt DateTime @default(now())
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, createdAt])
+  @@map("price_changes")
+}
+
 model ProductVariant {
   id              String         @id @default(cuid())
   productId       String
-  name            String
-  value           String
+  /// One value for each of the product's option names, in the same order, such as ["Blue", "42"].
+  optionValues    String[]       @default([])
+  sortOrder       Int            @default(0)
   sku             String?
+  /// The photo of this variant. Without one, the product's first photo is used.
+  imageId         String?
+  /// Added to the product's price, which is the price of its cheapest variant.
   priceDeltaCents Int            @default(0)
+  /// The last time its price went up, or when it was added. Later by the days that the product was out of the shop since.
+  pricedSince     DateTime       @default(now())
   stockQuantity   Int            @default(0)
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   product         Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
   inventoryLogs   InventoryLog[]
+  cartItems       CartItem[]
+  orderItems      OrderItem[]
+  image           ProductImage?  @relation(fields: [imageId], references: [id], onDelete: SetNull)
+  stockAlerts     StockAlert[]
+  /// Replaced by optionValues. Kept so that the API version before options still works. Drop them later.
+  name            String         @default("")
+  value           String         @default("")
 
   @@index([productId])
+  @@index([imageId])
   @@map("product_variants")
 }
 
@@ -318,84 +660,273 @@ model InventoryLog {
   @@map("inventory_logs")
 }
 
+/// Belongs to an account, or to a visitor whose browser holds the key to it. The database checks that it is one of the two.
 model Cart {
-  id        String     @id @default(cuid())
-  userId    String     @unique
-  status    CartStatus @default(ACTIVE)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items     CartItem[]
+  id             String     @id @default(cuid())
+  userId         String?    @unique
+  visitorKeyHash String?    @unique
+  status         CartStatus @default(ACTIVE)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  user           User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items          CartItem[]
+  payments       Payment[]
 
   @@map("carts")
 }
 
 model CartItem {
-  id        String   @id @default(cuid())
+  id        String          @id @default(cuid())
   cartId    String
   productId String
+  /// What the buyer chose. Null for a product without options, or when the seller has removed the choice.
+  variantId String?
   quantity  Int
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  product   Product  @relation(fields: [productId], references: [id])
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  cart      Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product         @relation(fields: [productId], references: [id])
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 
-  @@unique([cartId, productId])
+  @@unique([cartId, productId, variantId])
   @@index([productId])
+  @@index([variantId])
   @@map("cart_items")
 }
 
+/// Bought by an account, or by a visitor who left a name and an email address. The database checks that it has one of the two.
 model Order {
   id              String      @id @default(cuid())
-  buyerId         String
+  buyerId         String?
+  contactName     String?
+  contactEmail    String?
+  /// The secret part of the link in a visitor's emails. Whoever has it can see the order.
+  linkKey         String?     @unique
   orderNumber     String      @unique
   status          OrderStatus @default(PENDING)
   subtotalCents   Int
   shippingCents   Int         @default(0)
   taxCents        Int         @default(0)
+  /// The percentage behind the tax, in hundredths of a percent. Null when there was none.
+  taxBasisPoints  Int?
   discountCents   Int         @default(0)
+  /// What the buyer typed. The code itself can be changed or deleted later.
+  discountCode    String?
+  /// The stall that pays for the discount. Null when the marketplace does.
+  discountStoreId String?
   totalCents      Int
   shippingAddress Json
   placedAt        DateTime    @default(now())
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
-  buyer           User        @relation(fields: [buyerId], references: [id])
+  buyer           User?       @relation(fields: [buyerId], references: [id], onDelete: Restrict)
   items           OrderItem[]
   payment         Payment?
+  deliveries      OrderDelivery[]
+  refunds         Refund[]
+  returns         OrderReturn[]
+  returnPhotos    OrderReturnPhoto[]
+  balanceLines    BalanceLine[]
+  discountStore   Store?      @relation(fields: [discountStoreId], references: [id], onDelete: Restrict)
+  chats           Chat[]
 
   @@index([buyerId])
+  @@index([contactEmail])
   @@index([status])
+  @@index([placedAt])
   @@map("orders")
 }
 
+/// What the buyer was promised about one stall's part of an order. Later price changes don't touch it.
+model OrderDelivery {
+  id          String   @id @default(cuid())
+  orderId     String
+  storeId     String
+  priceCents  Int
+  sendBy      DateTime @db.Date
+  arrivesFrom DateTime @db.Date
+  arrivesTo   DateTime @db.Date
+  /// What the buyer really paid for it: after a discount, and with tax. Null on orders older than this column, which had neither.
+  paidCents   Int?
+  /// What the stall gets for it. Null on orders from before payouts.
+  earnedCents Int?
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  store       Store    @relation(fields: [storeId], references: [id])
+
+  @@unique([orderId, storeId])
+  @@index([storeId])
+  @@map("order_deliveries")
+}
+
 model OrderItem {
-  id                      String      @id @default(cuid())
+  id                      String          @id @default(cuid())
   orderId                 String
   productId               String
   storeId                 String
   productTitle            String
   productImage            String?
+  variantId               String?
+  /// What the buyer chose, in words, such as "Colour: Blue, Size: 42". It outlives the variant.
+  optionLabel             String?
   unitPriceCents          Int
   quantity                Int
   totalCents              Int
-  sellerFulfillmentStatus OrderStatus @default(PAID)
+  /// What the buyer really paid for it: after a discount, and with tax. Null on orders older than this column, which had neither.
+  paidCents               Int?
+  /// What the stall sold it for: the price, less the stall's own discount. Null on orders from before payouts, which aren't paid out here.
+  soldCents               Int?
+  /// What the marketplace keeps of that.
+  feeCents                Int?
+  sellerFulfillmentStatus OrderStatus     @default(PAID)
+  /// Who brings it: a courier from our list, or a name that the seller typed.
+  courier                 String?
   trackingNumber          String?
-  createdAt               DateTime    @default(now())
-  updatedAt               DateTime    @updatedAt
-  order                   Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product                 Product     @relation(fields: [productId], references: [id])
-  store                   Store       @relation(fields: [storeId], references: [id])
+  /// When each step began. Null for a step that was skipped, or that came before these dates were kept.
+  packingAt               DateTime?
+  sentAt                  DateTime?
+  deliveredAt             DateTime?
+  /// The buyer said that it never came, and then that they have it.
+  buyerGotItAt            DateTime?
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
+  order                   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product                 Product         @relation(fields: [productId], references: [id])
+  store                   Store           @relation(fields: [storeId], references: [id])
+  variant                 ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  refundLines             RefundLine[]
+  returnItems             OrderReturnItem[]
+  review                  Review?
+  reviewPhotos            ReviewPhoto[]
 
   @@index([orderId])
   @@index([productId])
+  @@index([variantId])
   @@index([storeId])
   @@map("order_items")
+}
+
+/// Money that a buyer gets back from one stall's part of an order. Stalls don't see each other's.
+model Refund {
+  id          String        @id @default(cuid())
+  orderId     String
+  storeId     String
+  decidedBy   RefundDecider
+  /// Null for someone who bought without an account.
+  actorUserId String?
+  /// For the buyer to read. Null when they cancelled it themselves.
+  reason      String?
+  amountCents Int
+  status      RefundStatus  @default(OWED)
+  /// What the payment company calls it.
+  providerRef String?       @unique
+  attempts    Int           @default(0)
+  attemptedAt DateTime?
+  sentAt      DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  store       Store         @relation(fields: [storeId], references: [id])
+  actor       User?         @relation("RefundActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  /// The return that it is for.
+  returnId    String?
+  return      OrderReturn?  @relation(fields: [returnId], references: [id], onDelete: SetNull)
+  lines       RefundLine[]
+
+  @@index([orderId])
+  @@index([storeId])
+  @@index([actorUserId])
+  @@index([returnId])
+  @@index([status, attemptedAt])
+  @@map("refunds")
+}
+
+/// What the money is for: one item, or the delivery when there is no item.
+model RefundLine {
+  id          String     @id @default(cuid())
+  refundId    String
+  orderItemId String?
+  amountCents Int
+  refund      Refund     @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([refundId])
+  @@index([orderItemId])
+  @@map("refund_lines")
+}
+
+/// What a buyer wants to give back to one stall.
+model OrderReturn {
+  id             String             @id @default(cuid())
+  orderId        String
+  storeId        String
+  reason         ReturnReason
+  /// In the buyer's own words.
+  note           String?
+  /// The part of the delivery that comes back with it.
+  deliveryCents  Int                @default(0)
+  status         ReturnStatus       @default(ASKED)
+  /// For the buyer to read: where to send it, or why not.
+  answer         String?
+  answeredBy     RefundDecider?
+  answeredAt     DateTime?
+  courier        String?
+  trackingNumber String?
+  sentAt         DateTime?
+  /// Why the buyer thinks that the stall is wrong. Then the marketplace decides.
+  helpNote       String?
+  helpAskedAt    DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  order          Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  store          Store              @relation(fields: [storeId], references: [id])
+  /// The money that ended it, and what an administrator added to that.
+  refunds        Refund[]
+  items          OrderReturnItem[]
+  photos         OrderReturnPhoto[]
+
+  @@index([orderId])
+  @@index([storeId, status])
+  @@index([status, createdAt])
+  @@map("order_returns")
+}
+
+model OrderReturnItem {
+  id          String      @id @default(cuid())
+  returnId    String
+  orderItemId String
+  quantity    Int
+  /// What the buyer was told they get back for it.
+  amountCents Int
+  return      OrderReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem   @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@unique([returnId, orderItemId])
+  @@index([orderItemId])
+  @@map("order_return_items")
+}
+
+/// A buyer adds these one by one, before they ask. Until then they belong to no return.
+model OrderReturnPhoto {
+  id        String       @id @default(cuid())
+  orderId   String
+  returnId  String?
+  url       String
+  publicId  String
+  createdAt DateTime     @default(now())
+  order     Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  return    OrderReturn? @relation(fields: [returnId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([returnId])
+  @@map("order_return_photos")
 }
 
 model Payment {
   id               String           @id @default(cuid())
   orderId          String?          @unique
-  buyerId          String
+  /// Null while a visitor pays. The cart then tells whose payment it is.
+  buyerId          String?
+  cartId           String?
   provider         String           @default("stripe")
   providerRef      String           @unique
   amountCents      Int
@@ -404,6 +935,7 @@ model Payment {
   rawEventId       String?
   /// What the buyer agreed to buy, saved when checkout starts. Null on payments older than this column.
   checkoutSnapshot Json?
+  discountCodeId   String?
   /// Whether the snapshot's items are currently taken out of product stock.
   holdStatus       StockHoldStatus?
   holdExpiresAt    DateTime?
@@ -414,55 +946,218 @@ model Payment {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   order            Order?           @relation(fields: [orderId], references: [id])
-  buyer            User             @relation(fields: [buyerId], references: [id])
-  payouts          Payout[]
+  buyer            User?            @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+  cart             Cart?            @relation(fields: [cartId], references: [id], onDelete: SetNull)
+  discountCode     DiscountCode?    @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
 
   @@index([buyerId])
+  @@index([cartId])
   @@index([status])
   @@index([holdStatus, holdExpiresAt])
+  @@index([discountCodeId])
   @@map("payments")
 }
 
-model Payout {
-  id            String       @id @default(cuid())
+/// What a sale or a refund does to the money that a stall is owed. Only ever added, and never changed after that except to say which payout it is in. The amount is the items plus the delivery, less the fee.
+model BalanceLine {
+  id            String   @id @default(cuid())
   storeId       String
-  paymentId     String?
-  provider      String       @default("stripe")
-  providerRef   String?      @unique
-  amountCents   Int
-  currency      String       @default("USD")
-  status        PayoutStatus @default(PENDING)
-  scheduledAt   DateTime?
-  paidAt        DateTime?
-  failureReason String?
-  metadata      Json?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  store         Store        @relation(fields: [storeId], references: [id])
-  payment       Payment?     @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  orderId       String
+  /// What the things sold for. All three are below zero when money went back.
+  itemsCents    Int
+  deliveryCents Int
+  feeCents      Int
+  createdAt     DateTime @default(now())
+  /// Null while the stall still has to get this money.
+  payoutId      String?
+  store         Store    @relation(fields: [storeId], references: [id])
+  order         Order    @relation(fields: [orderId], references: [id])
+  payout        Payout?  @relation(fields: [payoutId], references: [id], onDelete: Restrict)
 
-  @@index([storeId])
-  @@index([paymentId])
+  @@index([storeId, payoutId])
+  @@index([orderId])
+  @@index([payoutId])
+  @@map("balance_lines")
+}
+
+/// Where a stall gets its money. Every change is a new one and the newest counts, so an older payout still shows where it went.
+model PayoutAccount {
+  id        String   @id @default(cuid())
+  storeId   String
+  /// A bank, or a mobile money service such as Telebirr.
+  bank      String
+  /// The name on the account.
+  holder    String
+  number    String
+  createdAt DateTime @default(now())
+  store     Store    @relation(fields: [storeId], references: [id])
+  payouts   Payout[]
+
+  @@index([storeId, createdAt])
+  @@map("payout_accounts")
+}
+
+/// What a stall gets on one Friday. Its amount is that of its lines, and neither changes any more.
+model Payout {
+  id            String         @id @default(cuid())
+  storeId       String
+  dueOn         DateTime       @db.Date
+  amountCents   Int
+  currency      String         @default("USD")
+  /// PENDING until an administrator has sent the money. FAILED when it came back, or couldn't be sent.
+  status        PayoutStatus   @default(PENDING)
+  paidAt        DateTime?
+  /// Where the money went. Null until it was sent.
+  accountId     String?
+  /// What the bank calls it, so that both sides can find it.
+  reference     String?
+  /// Why it didn't get through, for the seller to read.
+  failureReason String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  store         Store          @relation(fields: [storeId], references: [id])
+  account       PayoutAccount? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  lines         BalanceLine[]
+
+  @@unique([storeId, dueOn])
+  @@index([accountId])
   @@index([status])
   @@map("payouts")
 }
 
+/// Written by an account, or by someone who bought without one. The database checks that it belongs to one of the two.
 model Review {
-  id        String       @id @default(cuid())
-  productId String
-  buyerId   String
-  rating    Int
-  comment   String
-  images    String[]     @default([])
-  status    ReviewStatus @default(APPROVED)
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
-  product   Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
-  buyer     User         @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  id           String         @id @default(cuid())
+  productId    String
+  /// Null for someone who bought without an account. Their name is on the order.
+  buyerId      String?
+  /// What they bought. Null on reviews older than this column.
+  orderItemId  String?        @unique
+  rating       Int
+  comment      String
+  fit          ReviewFit?
+  /// The size that this person usually wears, in their own words.
+  usualSize    String?
+  /// Web addresses, from before people could add their own photos.
+  images       String[]       @default([])
+  status       ReviewStatus   @default(APPROVED)
+  /// For the buyer to read: why an administrator took it down.
+  takenDownFor String?
+  /// What the stall says to it.
+  reply        String?
+  repliedAt    DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  product      Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  buyer        User?          @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  orderItem    OrderItem?     @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  photos       ReviewPhoto[]
+  reports      ReviewReport[]
 
   @@unique([productId, buyerId])
   @@index([status])
   @@map("reviews")
+}
+
+/// A buyer adds these one by one, before they post their review. Until then they belong to no review.
+model ReviewPhoto {
+  id          String    @id @default(cuid())
+  orderItemId String
+  reviewId    String?
+  url         String
+  publicId    String
+  createdAt   DateTime  @default(now())
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  review      Review?   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@index([orderItemId])
+  @@index([reviewId])
+  @@map("review_photos")
+}
+
+/// Someone thinks that a review, or the stall's reply to it, shouldn't be here. It goes away when an administrator decides.
+model ReviewReport {
+  id        String       @id @default(cuid())
+  reviewId  String
+  /// Null for someone who wasn't signed in.
+  userId    String?
+  reason    ReportReason
+  note      String?
+  createdAt DateTime     @default(now())
+  review    Review       @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  user      User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([reviewId, userId])
+  @@index([userId])
+  @@map("review_reports")
+}
+
+/// A conversation between one buyer and one stall, about one product or one order.
+model Chat {
+  id             String        @id @default(cuid())
+  storeId        String
+  /// Null for someone who bought without an account. The link in their emails opens it.
+  buyerId        String?
+  orderId        String?
+  productId      String?
+  /// What the product was called when they asked. The seller can delete it later.
+  productTitle   String?
+  buyerWroteAt   DateTime?
+  stallWroteAt   DateTime?
+  /// Up to where each side has read what the other wrote.
+  buyerReadAt    DateTime?
+  stallReadAt    DateTime?
+  /// The message that each side last got an email about.
+  buyerEmailedAt DateTime?
+  stallEmailedAt DateTime?
+  lastMessageAt  DateTime      @default(now())
+  /// An administrator closed it, so that nobody can write in it any more. Both sides read why.
+  closedAt       DateTime?
+  closedFor      String?
+  /// When the first report came that nobody decided about yet.
+  reportedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  store          Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  buyer          User?         @relation(fields: [buyerId], references: [id], onDelete: Restrict)
+  order          Order?        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product        Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  messages       ChatMessage[]
+  reports        ChatReport[]
+
+  @@unique([orderId, storeId])
+  @@unique([productId, buyerId])
+  @@index([storeId, lastMessageAt])
+  @@index([buyerId, lastMessageAt])
+  @@index([lastMessageAt])
+  @@index([reportedAt])
+  @@map("chats")
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  chatId    String
+  side      ChatSide
+  text      String
+  createdAt DateTime @default(now())
+  chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@index([chatId, createdAt])
+  @@map("chat_messages")
+}
+
+/// One side finds that something in a conversation isn't right. It goes away when an administrator decides.
+model ChatReport {
+  id        String           @id @default(cuid())
+  chatId    String
+  /// Who reported it.
+  side      ChatSide
+  reason    ChatReportReason
+  note      String?
+  createdAt DateTime         @default(now())
+  chat      Chat             @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@unique([chatId, side])
+  @@map("chat_reports")
 }
 
 model WebhookEvent {
@@ -496,7 +1191,6 @@ model Notification {
   @@map("notifications")
 }
 
-
 model EmailJobDelivery {
   id           String    @id @default(cuid())
   jobId        String    @unique
@@ -514,6 +1208,33 @@ model EmailJobDelivery {
   @@index([userId])
   @@map("email_job_deliveries")
 }
+
+/// What the marketplace team chose for the home page. There is only one row.
+model HomePage {
+  id          String    @id @default("home")
+  /// Changes that shoppers can't see yet. Null when there are none.
+  draft       Json?
+  published   Json?
+  publishedAt DateTime?
+  /// Goes up with every change, so that two people can't overwrite each other.
+  revision    Int       @default(0)
+  updatedAt   DateTime  @updatedAt
+
+  @@map("home_page")
+}
+
+/// A photo for the home page or one of its collections.
+model SitePhoto {
+  id        String   @id @default(cuid())
+  url       String
+  publicId  String
+  width     Int
+  height    Int
+  createdAt DateTime @default(now())
+
+  @@map("site_photos")
+}
+
 model AuditLog {
   id          String   @id @default(cuid())
   actorUserId String?

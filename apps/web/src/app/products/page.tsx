@@ -1,396 +1,343 @@
-import Link from "next/link";
-import { unstable_noStore as noStore } from "next/cache";
-import { MarketplaceHeader } from "@/components/marketplace/marketplace-header";
-import {
-  ArrowRight,
-  BadgeCheck,
-  Package,
-  Search,
-  Shield,
-  Star,
-} from "@/components/imported/design-icons";
-import { getCategories } from "@/lib/categories";
-import { PublicProduct, getPublicProducts } from "@/lib/public-products";
+import type { Metadata } from "next";
+import Link from "@/components/ui/link";
+import { redirect } from "next/navigation";
+import { ColourDot, FilterChoices } from "@/components/shop/filter-choices";
+import { FilterPanel, SortSelect } from "@/components/shop/filter-panel";
+import { PageLinks } from "@/components/shop/page-links";
+import { ProductGrid } from "@/components/shop/product-card";
+import { ShopFrame } from "@/components/shop/shop-frame";
+import { Awning, stallColor } from "@/components/ui/awning";
+import { Close } from "@/components/ui/icons";
+import { Empty } from "@/components/ui/states";
+import { Category, getCategories } from "@/lib/categories";
+import { getDeliverTo } from "@/lib/deliver-to-server";
+import { plural, toCents } from "@/lib/format";
+import { placeName } from "@/lib/places";
+import { getPublicProducts } from "@/lib/public-products";
+import { describePage, unlisted } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
-type ProductsPageProps = {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-};
+type Params = Record<string, string | string[] | undefined>;
 
-const sortOptions = [
+const FILTER_FORM = "filters";
+const waits: Record<string, string> = { "3": "3 days", "7": "a week", "14": "2 weeks", "30": "a month" };
+const bestMatch = { value: "relevance", label: "Best match" };
+const usualSortOptions = [
   { value: "newest", label: "Newest" },
-  { value: "price_asc", label: "Price low to high" },
-  { value: "price_desc", label: "Price high to low" },
-  { value: "rating_desc", label: "Top rated" },
+  { value: "rating_desc", label: "Best reviewed" },
+  { value: "price_asc", label: "Lowest price" },
+  { value: "price_desc", label: "Highest price" }
 ];
 
-export default async function ProductsPage({
-  searchParams,
-}: ProductsPageProps) {
-  noStore();
-  const params = await searchParams;
-  const query = toProductQuery(params);
+type Props = { searchParams: Promise<Params> };
+
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const { category, onlySale, page, products, search, title } = await loadList(await searchParams);
+  const query = new URLSearchParams({ ...(category ? { categorySlug: category.slug } : {}), ...(onlySale ? { sale: "true" } : {}), ...(page > 1 ? { page: String(page) } : {}) });
+  const isEmpty = products?.items.length === 0;
+  const preview = describePage({
+    title: page > 1 ? `${title}, page ${page}` : title,
+    description: category?.description || `${title} from independent stalls. Fill one cart from as many as you like and pay once.`,
+    path: query.size ? `/products?${query}` : "/products",
+    photo: products?.items[0]?.image?.url
+  });
+
+  return search || isEmpty ? { ...preview, robots: unlisted } : preview;
+}
+
+/** The page and its preview both ask for this. Next.js sends the same request only once while it makes a page. */
+async function loadList(params: Params) {
+  const search = read(params.q).trim();
+  const categorySlug = read(params.categorySlug);
+  const minPrice = read(params.minPrice);
+  const maxPrice = read(params.maxPrice);
+  const inStock = read(params.inStock) === "true";
+  const onlySale = read(params.sale) === "true";
+  const stalls = readAll(params.stall);
+  const colours = readAll(params.colour);
+  const sizes = readAll(params.size);
+  const arrivesWithin = waits[read(params.arrivesWithin)] ? read(params.arrivesWithin) : "";
+  const country = await getDeliverTo();
+  const sortOptions = search ? [bestMatch, ...usualSortOptions] : usualSortOptions;
+  const sort = sortOptions.some(({ value }) => value === read(params.sort)) ? read(params.sort) : sortOptions[0].value;
+
+  const page = Math.max(1, Math.floor(Number(read(params.page))) || 1);
   const [productsResult, categoriesResult] = await Promise.allSettled([
-    getPublicProducts(query),
-    getCategories(),
+    getPublicProducts({
+      q: search || undefined,
+      categorySlug: categorySlug || undefined,
+      minPriceCents: toCents(minPrice),
+      maxPriceCents: toCents(maxPrice),
+      inStock,
+      sale: onlySale,
+      stalls,
+      colours,
+      sizes,
+      arrivesWithin: Number(arrivesWithin) || undefined,
+      deliverTo: country,
+      withChoices: true,
+      sort,
+      page,
+      limit: 12
+    }),
+    getCategories()
   ]);
-  const products =
-    productsResult.status === "fulfilled"
-      ? productsResult.value
-      : emptyProductsResponse(
-          query.page ?? 1,
-          query.limit ?? 12,
-          query.sort ?? "newest",
-        );
-  const categories =
-    categoriesResult.status === "fulfilled" ? categoriesResult.value : [];
-  const loadError =
-    productsResult.status === "rejected" ? productsResult.reason : null;
+  const products = productsResult.status === "fulfilled" ? productsResult.value : null;
+  const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : [];
+  const category = categories.find(({ slug }) => slug === categorySlug);
+  const correctedSearch = products?.meta.correctedSearch;
+  const title = category?.name || (search ? `Results for “${correctedSearch ?? search}”` : onlySale ? "Sale" : params.sort === "newest" ? "New in" : "Everything");
+
+  return { arrivesWithin, categories, category, colours, correctedSearch, country, inStock, maxPrice, minPrice, onlySale, page, products, search, sizes, sort, sortOptions, stalls, title };
+}
+
+export default async function ProductsPage({ searchParams }: Props) {
+  const params = await searchParams;
+  const storeSlug = read(params.storeSlug);
+
+  if (storeSlug) {
+    // Stalls used to live here, and people may have shared or saved the address.
+    redirect(`/stalls/${encodeURIComponent(storeSlug)}`);
+  }
+
+  const list = await loadList(params);
+  const { arrivesWithin, categories, category, colours, correctedSearch, country, inStock, maxPrice, minPrice, onlySale, products, search, sizes, sort, sortOptions, stalls, title } = list;
+  const mainCategory = category?.parentId ? categories.find(({ id }) => id === category.parentId) : category;
+  const choices = products?.choices ?? { stalls: [], colours: [], sizes: [], arrivesWithin: [] };
+  // What was chosen before may not be possible for another country. It stays here, so that it can be changed.
+  const times = Object.keys(waits).filter((days) => days === arrivesWithin || choices.arrivesWithin.includes(Number(days)));
+  const filters = [
+    ...stalls.map((slug) => ({ label: choices.stalls.find((stall) => stall.slug === slug)?.name ?? slug, without: [`stall=${slug}`] })),
+    ...colours.map((colour) => ({ label: colour, without: [`colour=${colour}`] })),
+    ...sizes.map((size) => ({ label: `Size ${size}`, without: [`size=${size}`] })),
+    minPrice && { label: `From $${minPrice}`, without: ["minPrice"] },
+    maxPrice && { label: `Up to $${maxPrice}`, without: ["maxPrice"] },
+    onlySale && { label: "Sale prices", without: ["sale"] },
+    arrivesWithin && { label: `Arrives within ${waits[arrivesWithin]}`, without: ["arrivesWithin"] },
+    inStock && { label: "In stock", without: ["inStock"] }
+  ].filter((filter) => typeof filter === "object");
+  const active = search ? undefined : (mainCategory?.slug ?? (onlySale ? "sale" : params.sort === "newest" ? "new" : maxPrice === "50" ? "gifts" : undefined));
 
   return (
-    <main className="min-h-screen bg-stone-50 text-stone-900">
-      <MarketplaceHeader active="products" />
-
-      <section className="border-b border-stone-200 bg-white">
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:px-8 lg:py-14">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-600">
-              Public marketplace
-            </p>
-            <h1 className="mt-3 max-w-3xl text-4xl font-extrabold leading-tight tracking-tight text-stone-950 sm:text-5xl">
-              Browse products from verified Marketo sellers.
-            </h1>
-            <p className="mt-4 max-w-2xl text-base leading-relaxed text-stone-500">
-              Every public product here is approved, attached to an active
-              category, and sold by an approved store.
-            </p>
-          </div>
-          <div className="relative min-h-48 overflow-hidden rounded-3xl border border-stone-200 bg-stone-100">
-            <img
-              alt="Colorful collection of marketplace products"
-              className="absolute inset-0 h-full w-full object-cover"
-              src="/images/catalog-collection.webp"
-            />
-            <div className="absolute inset-x-4 bottom-4 flex items-center gap-3 rounded-2xl bg-white/95 p-4 shadow-sm backdrop-blur">
-              <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white">
-                <Shield className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-sm font-extrabold text-stone-900">
-                  Approved listings only
-                </p>
-                <p className="text-xs font-semibold leading-relaxed text-stone-500">
-                  Every public product has passed marketplace review.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <form
-          className="grid gap-3 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:grid-cols-[minmax(0,1.3fr)_220px_180px_140px_140px_auto]"
-          action="/products"
-        >
-          <label className="relative block">
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-stone-400" />
-            <input
-              className="h-12 w-full rounded-2xl border border-stone-200 bg-stone-50 pl-12 pr-4 text-sm font-semibold text-stone-800 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
-              defaultValue={getString(params.q)}
-              name="q"
-              placeholder="Search products, stores, categories"
-            />
-          </label>
-
-          <select
-            className={filterClassName}
-            defaultValue={getString(params.categorySlug)}
-            name="categorySlug"
-          >
-            <option value="">All categories</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.slug}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className={filterClassName}
-            defaultValue={query.sort ?? "newest"}
-            name="sort"
-          >
-            {sortOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-
-          <input
-            className={filterClassName}
-            defaultValue={getString(params.minPrice)}
-            inputMode="decimal"
-            name="minPrice"
-            placeholder="Min $"
-          />
-          <input
-            className={filterClassName}
-            defaultValue={getString(params.maxPrice)}
-            inputMode="decimal"
-            name="maxPrice"
-            placeholder="Max $"
-          />
-
-          <div className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4">
-            <input
-              className="h-4 w-4 accent-emerald-600"
-              defaultChecked={query.inStock}
-              id="inStock"
-              name="inStock"
-              type="checkbox"
-              value="true"
-            />
-            <label
-              className="text-sm font-bold text-stone-700"
-              htmlFor="inStock"
-            >
-              In stock
-            </label>
-          </div>
-
-          <button
-            className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 text-sm font-extrabold text-white transition hover:bg-emerald-700 lg:col-start-6"
-            type="submit"
-          >
-            Search
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </form>
-
-        <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-600">
-              {products.meta.total} approved listing
-              {products.meta.total === 1 ? "" : "s"}
-            </p>
-            <h2 className="mt-1 text-2xl font-extrabold text-stone-950">
-              Product catalog
-            </h2>
-          </div>
-          <Link
-            className="text-sm font-extrabold text-stone-500 transition hover:text-stone-900"
-            href="/products"
-          >
-            Reset filters
+    <ShopFrame active={active} categories={categories} searchText={search}>
+      <div className="page pt-5">
+        <nav aria-label="Breadcrumb" className="text-sm text-muted">
+          <Link className="py-1 hover:underline" href="/">
+            Shop
           </Link>
+          {" / "}
+          {mainCategory && mainCategory !== category ? (
+            <>
+              <Link className="py-1 hover:underline" href={`/products?categorySlug=${mainCategory.slug}`}>
+                {mainCategory.name}
+              </Link>
+              {" / "}
+            </>
+          ) : null}
+          {title}
+        </nav>
+
+        <div className="mb-7 mt-2 flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+          <h1 className="min-w-0 break-words text-4xl lg:text-6xl">{title}</h1>
+          <CategoryChips categories={categories} category={category} mainCategory={mainCategory} params={params} />
         </div>
 
-        {loadError ? (
-          <div className="mt-6 rounded-3xl border border-red-200 bg-red-50 p-5 text-sm font-semibold text-red-700">
-            Products could not load. Start the API server on port 5000 and
-            refresh this page.
-          </div>
-        ) : null}
+        <div className="grid gap-6 lg:grid-cols-[230px_1fr] lg:gap-11">
+          <FilterPanel count={filters.length}>
+            {/* A new form for every address, so that removing a filter also unticks its box. */}
+            <form action="/products" id={FILTER_FORM} key={linkWith(params, [])}>
+              {(["q", "categorySlug"] as const).map((name) =>
+                read(params[name]) ? <input key={name} name={name} type="hidden" value={read(params[name])} /> : null
+              )}
+              <fieldset className="border-t border-line py-5">
+                <legend className="float-left mb-2.5 w-full font-semibold">Price in dollars</legend>
+                <div className="clear-both flex items-center gap-2.5">
+                  <input aria-label="Lowest price" className="field h-[42px]" defaultValue={minPrice} inputMode="decimal" name="minPrice" placeholder="From" />
+                  <span className="text-muted">to</span>
+                  <input aria-label="Highest price" className="field h-[42px]" defaultValue={maxPrice} inputMode="decimal" name="maxPrice" placeholder="Up to" />
+                </div>
+                <label className="mt-2.5 flex h-9 w-fit items-center gap-2.5">
+                  <input className="tick" defaultChecked={onlySale} name="sale" type="checkbox" value="true" />
+                  Only sale prices
+                </label>
+              </fieldset>
+              {choices.stalls.length < 2 && !stalls.length ? null : (
+                <FilterChoices
+                  chosen={stalls}
+                  items={choices.stalls.map((stall) => ({ label: stall.name, picture: <Awning color={stallColor(stall)} size="small" />, value: stall.slug }))}
+                  legend="Stall"
+                  name="stall"
+                />
+              )}
+              <FilterChoices
+                chosen={colours}
+                items={choices.colours.map((colour) => ({ label: colour, picture: <ColourDot name={colour} />, value: colour }))}
+                legend="Colour"
+                name="colour"
+              />
+              <FilterChoices asChips chosen={sizes} items={choices.sizes.map((size) => ({ label: size, value: size }))} legend="Size" name="size" />
+              {times.length ? (
+                <fieldset className="border-t border-line py-5">
+                  <legend className="float-left mb-1 w-full font-semibold">Arrives in {placeName(country)}</legend>
+                  <div className="clear-both">
+                    {["", ...times].map((days) => (
+                      <label className="flex min-h-9 w-fit items-center gap-2.5" key={days}>
+                        <input className="tick" defaultChecked={days === arrivesWithin} name="arrivesWithin" type="radio" value={days} />
+                        {days ? `Within ${waits[days]}` : "Any time"}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              ) : null}
+              <fieldset className="border-t border-line py-5">
+                <legend className="float-left mb-1 w-full font-semibold">Availability</legend>
+                <label className="clear-both flex h-9 w-fit items-center gap-2.5">
+                  <input className="tick" defaultChecked={inStock} name="inStock" type="checkbox" value="true" />
+                  In stock
+                </label>
+              </fieldset>
+              <button className="btn btn-outline btn-small w-full" type="submit">
+                Show products
+              </button>
+            </form>
+          </FilterPanel>
 
-        {products.items.length ? (
-          <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {products.items.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
-        ) : (
-          <div className="mt-6 rounded-3xl border border-stone-200 bg-white p-10 text-center shadow-sm">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-stone-100">
-              <Package className="h-7 w-7 text-stone-400" />
-            </div>
-            <h3 className="mt-4 text-lg font-extrabold text-stone-950">
-              No approved products found
-            </h3>
-            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-stone-500">
-              Try clearing filters, or approve a seller product from the admin
-              workflow before testing public visibility.
-            </p>
-          </div>
-        )}
+          <section aria-label="Products" className="min-w-0">
+            {correctedSearch ? (
+              <p className="mb-3">
+                Nothing matches “{search}”, so here is what we found for <strong>“{correctedSearch}”</strong>.
+              </p>
+            ) : null}
+            {products ? (
+              <div className="mb-5 flex min-h-[42px] flex-wrap items-center justify-between gap-x-6 gap-y-2">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                  <p className="font-semibold">{plural(products.meta.total, "piece")}</p>
+                  {filters.map(({ label, without }) => (
+                    <Link className="flex min-h-9 items-center gap-1.5 text-sm" href={linkWith(params, without)} key={without[0]}>
+                      <span className="border-b-[1.5px] border-ink">{label}</span>
+                      <Close className="text-muted" size={15} />
+                      <span className="sr-only">Remove this filter</span>
+                    </Link>
+                  ))}
+                  {filters.length > 1 ? (
+                    <Link className="flex min-h-9 items-center text-sm text-muted hover:underline" href={linkWith(params, filters.flatMap(({ without }) => without))}>
+                      Clear all
+                    </Link>
+                  ) : null}
+                </div>
+                <SortSelect form={FILTER_FORM} key={sort} options={sortOptions} value={sort} />
+              </div>
+            ) : null}
 
-        <Pagination
-          params={params}
-          page={products.meta.page}
-          totalPages={products.meta.totalPages}
-        />
-      </section>
-    </main>
+            {!products ? (
+              <Empty action={<Link className="btn" href={linkWith(params, [])}>Try again</Link>} title="We couldn’t load the products">
+                Check your connection, wait a minute, then try again.
+              </Empty>
+            ) : products.items.length ? (
+              <ProductGrid className="sm:grid-cols-3" heading="h2" isFirst products={products.items} />
+            ) : (
+              <Empty
+                action={
+                  filters.length ? (
+                    <Link className="btn" href={linkWith(params, filters.flatMap(({ without }) => without))}>
+                      {onlySale && filters.length === 1 ? "See everything" : "Clear the filters"}
+                    </Link>
+                  ) : (
+                    <Link className="btn" href="/products">
+                      See everything
+                    </Link>
+                  )
+                }
+                title={search ? `Nothing matches “${search}”` : onlySale && filters.length === 1 ? "No sale prices right now" : filters.length ? "Nothing matches these filters" : "Nothing on sale here yet"}
+              >
+                {search ? "Check the spelling, or try a simpler word such as “mug” or “shoes”." : onlySale ? "Stalls choose their own days for a sale, so look again soon." : "New pieces go on sale all the time, so look again soon."}
+              </Empty>
+            )}
+
+            {products ? (
+              <PageLinks
+                hrefFor={(other) => linkWith(params, ["page"], { page: String(other) })}
+                page={products.meta.page}
+                totalPages={products.meta.totalPages}
+              />
+            ) : null}
+          </section>
+        </div>
+      </div>
+    </ShopFrame>
   );
 }
 
-function ProductCard({ product }: { product: PublicProduct }) {
-  return (
-    <Link
-      className="group overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
-      href={`/products/${product.slug}`}
-    >
-      <div className="relative aspect-[4/3] bg-stone-100">
-        {product.image ? (
-          <img
-            alt={product.image.altText ?? product.title}
-            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-            src={product.image.url}
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center">
-            <Package className="h-10 w-10 text-stone-300" />
-          </div>
-        )}
-        <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 text-[11px] font-extrabold text-emerald-700 shadow-sm">
-          {product.category.name}
-        </span>
-      </div>
-      <div className="p-4">
-        <div className="flex items-center gap-1.5 text-[11px] font-bold text-stone-400">
-          <BadgeCheck className="h-3.5 w-3.5 text-emerald-500" />
-          {product.store.name}
-        </div>
-        <h3 className="mt-2 line-clamp-2 min-h-11 text-base font-extrabold leading-snug text-stone-950">
-          {product.title}
-        </h3>
-        <div className="mt-3 flex items-center justify-between gap-3">
-          <span className="text-lg font-extrabold text-emerald-700">
-            {formatMoney(product.priceCents, product.currency)}
-          </span>
-          <span className="flex items-center gap-1 text-xs font-bold text-amber-600">
-            <Star className="h-3.5 w-3.5" />
-            {product.averageRating.toFixed(1)}
-          </span>
-        </div>
-        <div className="mt-3 flex items-center justify-between text-xs font-bold text-stone-400">
-          <span>
-            {product.stockQuantity > 0
-              ? `${product.stockQuantity} in stock`
-              : "Out of stock"}
-          </span>
-          <span>
-            {product.counts.variants} variant
-            {product.counts.variants === 1 ? "" : "s"}
-          </span>
-        </div>
-      </div>
-    </Link>
-  );
-}
-
-function Pagination({
-  params,
-  page,
-  totalPages,
+function CategoryChips({
+  categories,
+  category,
+  mainCategory,
+  params
 }: {
-  params: Record<string, string | string[] | undefined>;
-  page: number;
-  totalPages: number;
+  categories: Category[];
+  category?: Category;
+  mainCategory?: Category;
+  params: Params;
 }) {
-  if (totalPages <= 1) {
+  const chips = categories.filter(({ parentId }) => parentId === (mainCategory?.id ?? null));
+
+  if (!chips.length) {
     return null;
   }
 
   return (
-    <div className="mt-8 flex items-center justify-between rounded-3xl border border-stone-200 bg-white p-3 shadow-sm">
+    <nav aria-label="Categories" className="-mx-4 flex max-w-[100vw] gap-2.5 overflow-x-auto px-4 pb-1 lg:mx-0 lg:max-w-[62%] lg:flex-wrap lg:justify-end lg:overflow-visible lg:px-0 lg:pb-0">
       <Link
-        className={`rounded-2xl px-4 py-2 text-sm font-extrabold ${page <= 1 ? "pointer-events-none text-stone-300" : "text-stone-700 hover:bg-stone-100"}`}
-        href={withPage(params, page - 1)}
+        aria-current={category === mainCategory ? "page" : undefined}
+        className="chip"
+        href={linkWith(params, ["categorySlug", "page"], mainCategory ? { categorySlug: mainCategory.slug } : {})}
       >
-        Previous
+        All
       </Link>
-      <span className="text-sm font-bold text-stone-500">
-        Page {page} of {totalPages}
-      </span>
-      <Link
-        className={`rounded-2xl px-4 py-2 text-sm font-extrabold ${page >= totalPages ? "pointer-events-none text-stone-300" : "text-stone-700 hover:bg-stone-100"}`}
-        href={withPage(params, page + 1)}
-      >
-        Next
-      </Link>
-    </div>
+      {chips.map((chip) => (
+        <Link
+          aria-current={chip.id === category?.id ? "page" : undefined}
+          className="chip"
+          href={linkWith(params, ["categorySlug", "page"], { categorySlug: chip.slug })}
+          key={chip.id}
+        >
+          {chip.name}
+        </Link>
+      ))}
+    </nav>
   );
 }
 
-const filterClassName =
-  "h-12 rounded-2xl border border-stone-200 bg-stone-50 px-4 text-sm font-semibold text-stone-800 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10";
-
-function toProductQuery(params: Record<string, string | string[] | undefined>) {
-  const minPrice = dollarsToCents(getString(params.minPrice));
-  const maxPrice = dollarsToCents(getString(params.maxPrice));
-
-  return {
-    q: getString(params.q) || undefined,
-    categorySlug: getString(params.categorySlug) || undefined,
-    minPriceCents: minPrice,
-    maxPriceCents: maxPrice,
-    inStock: getString(params.inStock) === "true",
-    sort: getString(params.sort) || "newest",
-    page: Math.max(1, Number(getString(params.page) || 1)),
-    limit: 12,
-  };
+function read(value: string | string[] | undefined) {
+  return readAll(value)[0] ?? "";
 }
 
-function emptyProductsResponse(page: number, limit: number, sort: string) {
-  return {
-    items: [],
-    meta: {
-      page,
-      limit,
-      total: 0,
-      totalPages: 0,
-      hasNextPage: false,
-      hasPreviousPage: false,
-      sort,
-    },
-  };
+function readAll(value: string | string[] | undefined) {
+  return [value ?? []].flat().filter(Boolean);
 }
 
-function getString(value: string | string[] | undefined) {
-  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
-}
-
-function dollarsToCents(value: string) {
-  const trimmed = value.trim();
-
-  if (!trimmed) {
-    return undefined;
-  }
-
-  const number = Number(trimmed);
-
-  return Number.isFinite(number) && number >= 0
-    ? Math.round(number * 100)
-    : undefined;
-}
-
-function withPage(
-  params: Record<string, string | string[] | undefined>,
-  page: number,
-) {
+/** The same list with some choices changed, such as without "size" or only without "size=42". Any change goes back to the first page. */
+function linkWith(params: Params, without: string[], changes: Record<string, string> = {}) {
   const next = new URLSearchParams();
 
-  for (const [key, value] of Object.entries(params)) {
-    const text = getString(value);
+  for (const key of Object.keys(params)) {
+    if (without.includes(key) || (key === "page" && without.length)) {
+      continue;
+    }
 
-    if (text && key !== "page") {
-      next.set(key, text);
+    for (const value of readAll(params[key])) {
+      if (!without.includes(`${key}=${value}`)) {
+        next.append(key, value);
+      }
     }
   }
 
-  next.set("page", String(page));
+  for (const [key, value] of Object.entries(changes)) {
+    next.set(key, value);
+  }
 
-  return `/products?${next.toString()}`;
-}
-
-function formatMoney(cents: number, currency: string) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-  }).format(cents / 100);
+  return next.size ? `/products?${next}` : "/products";
 }

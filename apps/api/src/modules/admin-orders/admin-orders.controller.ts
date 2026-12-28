@@ -17,13 +17,15 @@ export class AdminOrdersController {
   constructor(private readonly adminOrdersService: AdminOrdersService) {}
 
   @Get()
+  @Roles(Role.ADMIN, Role.SUPPORT)
   getAll(@Query() query: ListAdminOrdersQueryDto) {
     return this.adminOrdersService.getAll(query);
   }
 
   @Get(":id")
-  getOne(@Param("id", ParseCuidPipe) id: string) {
-    return this.adminOrdersService.getOne(id);
+  @Roles(Role.ADMIN, Role.SUPPORT)
+  getOne(@CurrentUser() { role }: AuthenticatedUser, @Param("id", ParseCuidPipe) id: string) {
+    return role === Role.ADMIN ? this.adminOrdersService.getOne(id) : this.adminOrdersService.getOneForSupport(id);
   }
 
   @Patch(":id/status")

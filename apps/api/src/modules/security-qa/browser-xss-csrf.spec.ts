@@ -3,10 +3,10 @@ import { readdirSync, readFileSync, statSync } from "fs";
 import path from "path";
 import { createValidationException } from "../../common/validation/validation-errors";
 import { renderSellerDecisionEmail } from "../mail/email-templates";
-import { CreateReviewDto } from "../reviews/dto/create-review.dto";
+import { WriteReviewDto } from "../reviews/dto/write-review.dto";
 import { CreateSellerApplicationDto } from "../seller-applications/dto/create-seller-application.dto";
 import { UpdateStoreSettingsDto } from "../seller-dashboard/dto/update-store-settings.dto";
-import { ProductImageInputDto } from "../seller-products/dto/product-image-input.dto";
+import { UpdateSellerProductDto } from "../seller-products/dto/update-seller-product.dto";
 
 describe("Browser XSS and CSRF security", () => {
   it("escapes script tags in generated HTML email content", () => {
@@ -45,13 +45,14 @@ describe("Browser XSS and CSRF security", () => {
       { type: "body", metatype: CreateSellerApplicationDto }
     )).rejects.toMatchObject({ response: { errors: expect.arrayContaining([expect.objectContaining({ field: "businessDocument" })]) } });
     await expect(pipe.transform(
-      { url: "ftp://cdn.example.test/product.png" },
-      { type: "body", metatype: ProductImageInputDto }
-    )).rejects.toMatchObject({ response: { errors: expect.arrayContaining([expect.objectContaining({ field: "url" })]) } });
-    await expect(pipe.transform(
-      { rating: 5, comment: "A verified review with images.", images: ["javascript:alert(1)"] },
-      { type: "body", metatype: CreateReviewDto }
+      // The picture at someone else's address can change after we have checked it.
+      { images: [{ url: "https://cdn.example.test/product.png" }] },
+      { type: "body", metatype: UpdateSellerProductDto }
     )).rejects.toMatchObject({ response: { errors: expect.arrayContaining([expect.objectContaining({ field: "images" })]) } });
+    await expect(pipe.transform(
+      { itemId: "cexampleitem1", rating: 5, comment: "A verified review with images.", photoIds: ["javascript:alert(1)"] },
+      { type: "body", metatype: WriteReviewDto }
+    )).rejects.toMatchObject({ response: { errors: expect.arrayContaining([expect.objectContaining({ field: "photoIds" })]) } });
   });
 
   it("does not persist sensitive access or refresh tokens in browser storage", () => {

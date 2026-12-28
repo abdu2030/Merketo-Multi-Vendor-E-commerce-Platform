@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
   poweredByHeader: false,
+  // Link previews in chat apps only read the top of a page, so always put the title, words and photo there.
+  htmlLimitedBots: /.*/,
   // Keep "next dev" from writing an AGENTS.md file into the repository.
   agentRules: false,
   experimental: { agentUpgrade: false },
@@ -47,8 +49,8 @@ function securityHeaders() {
     "frame-ancestors 'none'",
     "form-action 'self'",
     `script-src ${scriptSrc.join(" ")}`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com data:",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
     "img-src 'self' data: blob: https:",
     `connect-src ${connectSrc.join(" ")}`,
     ...(isDevelopment ? [] : ["upgrade-insecure-requests"])

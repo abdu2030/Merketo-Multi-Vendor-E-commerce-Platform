@@ -1,11 +1,20 @@
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { PaymentStatus } from "@prisma/client";
+import { GUARDS_METADATA, PATH_METADATA } from "@nestjs/common/constants";
+import { PaymentStatus, Role } from "@prisma/client";
 import { readdirSync, readFileSync, statSync } from "fs";
 import path from "path";
+import { ROLES_KEY } from "../../common/decorators/roles.decorator";
+import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
+import { RolesGuard } from "../../common/guards/roles.guard";
 import { CartCacheService } from "../cart/cart-cache.service";
 import { CheckoutService } from "../checkout/checkout.service";
 import { EmailQueueService } from "../jobs/email-queue.service";
+import { OrdersController } from "../orders/orders.controller";
+import { AdminPayoutsController } from "../payouts/admin-payouts.controller";
+import { SellerPayoutsController } from "../payouts/seller-payouts.controller";
+import { AdminProblemsController } from "../problems/problems.controller";
+import { AdminRefundsController, SellerRefundsController, StuckPaymentsController } from "../refunds/refunds.controller";
 
 describe("Payment and webhook security", () => {
   it("rejects invalid Stripe webhook signatures before recording events", async () => {
@@ -128,19 +137,43 @@ describe("Payment and webhook security", () => {
     expect(checkoutDto).not.toMatch(/paymentStatus|orderStatus|status|paid/i);
   });
 
-  it("does not expose refund or payout mutation endpoints", () => {
+  it("names every endpoint that moves money or says where it goes, and who may use it", () => {
     const controllerFiles = getSourceFiles(path.resolve(process.cwd(), "src/modules"))
       .filter((file) => file.endsWith(".controller.ts"));
     const exposedMoneyMutations = controllerFiles.flatMap((file) => {
       const source = readFileSync(file, "utf8");
-      const matches = Array.from(source.matchAll(/@(Post|Patch|Delete)\(([^)]*)\)/g));
+      const matches = Array.from(source.matchAll(/@(Post|Put|Patch|Delete)\(([^)]*)\)/g));
 
       return matches
         .map((match) => `${path.basename(file)}:${match[1]}:${match[2]}`)
-        .filter((route) => /refund|payout/i.test(route));
+        .filter((route) => /cancel|refund|payout|account/i.test(route));
     });
 
-    expect(exposedMoneyMutations).toEqual([]);
+    expect(exposedMoneyMutations.sort()).toEqual([
+      'admin-payouts.controller.ts:Post:":id/failed"',
+      'admin-payouts.controller.ts:Post:":id/sent"',
+      'orders.controller.ts:Post:":id/cancel"',
+      'refunds.controller.ts:Post:":id/settle"',
+      'refunds.controller.ts:Post:":orderId/refunds"',
+      'refunds.controller.ts:Post:":orderId/refunds"',
+      'refunds.controller.ts:Post:":orderId/refunds/:refundId/settle"',
+      'seller-payouts.controller.ts:Put:"account"',
+      // Whoever has the secret link from the email, and only for that order.
+      'visitor-orders.controller.ts:Post:":linkKey/cancel"'
+    ]);
+    expect([OrdersController, SellerRefundsController, AdminRefundsController, StuckPaymentsController, SellerPayoutsController, AdminPayoutsController, AdminProblemsController].map((controller) => [
+      Reflect.getMetadata(PATH_METADATA, controller),
+      Reflect.getMetadata(GUARDS_METADATA, controller),
+      Reflect.getMetadata(ROLES_KEY, controller)
+    ])).toEqual([
+      ["orders", [JwtAuthGuard], undefined],
+      ["seller/orders", [JwtAuthGuard, RolesGuard], [Role.SELLER]],
+      ["admin/orders", [JwtAuthGuard, RolesGuard], [Role.ADMIN]],
+      ["admin/stuck-payments", [JwtAuthGuard, RolesGuard], [Role.ADMIN]],
+      ["seller/payouts", [JwtAuthGuard, RolesGuard], [Role.SELLER]],
+      ["admin/payouts", [JwtAuthGuard, RolesGuard], [Role.ADMIN]],
+      ["admin/problems", [JwtAuthGuard, RolesGuard], [Role.ADMIN]]
+    ]);
   });
 });
 

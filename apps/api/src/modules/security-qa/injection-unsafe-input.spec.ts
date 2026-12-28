@@ -74,7 +74,7 @@ function createProductPrisma() {
   return {
     product: {
       count: jest.fn().mockReturnValue("count-query"),
-      findMany: jest.fn().mockReturnValue("find-many-query")
+      findMany: jest.fn().mockResolvedValue([])
     },
     $transaction: jest.fn().mockResolvedValue([0, []])
   };

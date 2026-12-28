@@ -44,6 +44,12 @@ describe("validateEnv", () => {
     expect(validated.PORT).toBe(5000);
   });
 
+  it("starts without a key for the web server, but not with one that is easy to guess", () => {
+    expect(() => validateEnv(productionConfig)).not.toThrow();
+    expect(() => validateEnv({ ...productionConfig, WEB_SERVER_KEY: strongSecret })).not.toThrow();
+    expect(() => validateEnv({ ...productionConfig, WEB_SERVER_KEY: "short" })).toThrow("WEB_SERVER_KEY must be at least 32 characters.");
+  });
+
   it("rejects production configuration that still uses placeholder secrets", () => {
     expect(() =>
       validateEnv({

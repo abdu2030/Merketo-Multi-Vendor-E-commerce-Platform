@@ -85,6 +85,8 @@ export class AdminSellerApplicationsService {
           slug,
           description: application.storeDescription,
           status: SellerStatus.APPROVED,
+          // It opens by itself, once it has everything it needs.
+          openedAt: null,
         },
         update: {
           name: application.storeName,

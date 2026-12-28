@@ -49,6 +49,24 @@ export function refreshSession() {
   });
 }
 
+export function getProfile(accessToken: string) {
+  return apiRequest<AuthUser>("/users/profile", { token: accessToken });
+}
+
+/** An empty phone number takes the old one away. */
+export function updateProfile(accessToken: string, changed: { fullName: string; phone: string }) {
+  return apiRequest<AuthUser>("/users/profile", {
+    method: "PUT",
+    token: accessToken,
+    body: JSON.stringify(changed)
+  });
+}
+
+/** For good. The password is there because someone who finds an open computer mustn’t be able to do this. */
+export function closeAccount(accessToken: string, password: string) {
+  return apiRequest<void>("/users/profile/close", { method: "POST", token: accessToken, body: JSON.stringify({ password }) });
+}
+
 const RETRY_PAUSES_MS = [1000, 4000];
 const LONGEST_PAUSE_MS = 10_000;
 

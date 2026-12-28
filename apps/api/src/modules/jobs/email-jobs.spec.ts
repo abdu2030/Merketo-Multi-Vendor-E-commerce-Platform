@@ -20,8 +20,8 @@ describe("email jobs", () => {
     expect(EMAIL_QUEUE_DEFAULT_JOB_OPTIONS).toEqual({
       attempts: 5,
       backoff: { type: "exponential", delay: 3_000 },
-      removeOnComplete: { count: 2_000 },
-      removeOnFail: { count: 5_000 },
+      removeOnComplete: { age: 604_800, count: 2_000 },
+      removeOnFail: { age: 2_592_000, count: 5_000 },
       timeout: 30_000
     });
     expect(NOTIFICATION_QUEUE_DEFAULT_JOB_OPTIONS).toEqual({

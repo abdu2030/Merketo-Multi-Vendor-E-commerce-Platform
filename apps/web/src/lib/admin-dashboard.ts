@@ -49,6 +49,21 @@ export type AdminDashboardStats = {
       paymentCount: number;
     }>;
   };
+  /** Refunds that didn't get through, so that someone has to look at them. */
+  stuckRefunds: number;
+  /** People who paid and have no order, and whose money doesn't get back to them. */
+  stuckPayments: number;
+  /** Returns that the buyer asked us to look at, or that a stall leaves waiting. */
+  waitingReturns: number;
+  /** Reviews that someone reported, and nobody decided about yet. */
+  reportedReviews: number;
+  reportedChats: number;
+  /** What went wrong in the shop, and nobody has solved yet. */
+  problems: number;
+  /** Payouts that a stall doesn't have yet. */
+  unsentPayouts: number;
+  /** How many decisions those are: someone sends a whole Friday at once, and looks at each one that came back. */
+  payoutTasks: number;
   pendingApprovals: {
     sellerApplications: number;
     products: number;

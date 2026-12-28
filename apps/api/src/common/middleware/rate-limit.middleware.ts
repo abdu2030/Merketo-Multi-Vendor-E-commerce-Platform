@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { NextFunction, Request, Response } from "express";
 
 import type { SharedRateCounter } from "./shared-rate-counter";
@@ -15,6 +16,8 @@ type RateLimitOptions = {
   now?: () => number;
   keyGenerator?: (request: Request) => string;
 };
+
+const logger = new Logger("RequestLimit");
 
 export function createRateLimitMiddleware(options: RateLimitOptions) {
   const windowMs = Math.max(1_000, options.windowMs);
@@ -40,8 +43,9 @@ export function createRateLimitMiddleware(options: RateLimitOptions) {
       try {
         entry = await options.shared.increment(key, windowMs);
       } catch {
+        logger.error("Redis doesn't answer, so the shop refuses what people ask.");
         response.setHeader("Retry-After", "2");
-        response.status(503).json({ success: false, message: "Request limiting is temporarily unavailable." });
+        response.status(503).json({ success: false, message: "The marketplace is busy. Try again in a moment." });
         return;
       }
     } else {
@@ -58,7 +62,7 @@ export function createRateLimitMiddleware(options: RateLimitOptions) {
       response.status(429).json({
         success: false,
         statusCode: 429,
-        message: "Too many requests. Try again later.",
+        message: "Too many requests from your connection. Wait a minute, then try again.",
         path: route,
         timestamp: new Date().toISOString()
       });
@@ -67,6 +71,11 @@ export function createRateLimitMiddleware(options: RateLimitOptions) {
 
     next();
   };
+}
+
+/** For what one address should do only so often in an hour, on top of the limit on everything together. */
+export function limitEachAddress(shared: SharedRateCounter, name: string, max: number) {
+  return createRateLimitMiddleware({ keyGenerator: (request) => `${name}:${getClientIp(request)}`, max, shared, windowMs: 60 * 60_000 });
 }
 
 function getClientIp(request: Request) {

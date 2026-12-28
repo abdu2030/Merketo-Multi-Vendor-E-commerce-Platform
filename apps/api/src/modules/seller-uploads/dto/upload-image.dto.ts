@@ -1,4 +1,5 @@
-import { IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from "class-validator";
+import { ProductStatus } from "@prisma/client";
+import { IsEnum, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from "class-validator";
 
 const allowedImageSourcePattern = /^(data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+|https:\/\/[^\s]+)$/i;
 const imageSourceMessage = "file must be an HTTPS image URL or a base64 data URI for png, jpg, jpeg, webp, or gif.";
@@ -19,6 +20,13 @@ export class UploadImageDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+}
+
+export class UploadProductImageDto extends UploadImageDto {
+  /** What the seller's page says the product is now. If that isn't true any more, the photo isn't added. */
+  @IsOptional()
+  @IsEnum(ProductStatus)
+  statusSeen?: ProductStatus;
 }
 
 export class UploadRemoteImageDto {

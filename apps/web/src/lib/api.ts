@@ -15,6 +15,7 @@ export class ApiError extends Error {
     readonly retryAfterMs = 0
   ) {
     super(message);
+    this.name = "ApiError";
   }
 }
 
@@ -36,9 +37,18 @@ export function setTokenKeeper(keeper: TokenKeeper | null) {
   tokenKeeper = keeper;
 }
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
+let readServerHeaders: (() => Promise<Record<string, string>>) | null = null;
 
-type RequestOptions = RequestInit & {
+/** Only for our web server, which has something to say about each request it makes. */
+export function setServerHeaders(read: () => Promise<Record<string, string>>) {
+  readServerHeaders = read;
+}
+
+export const CANT_REACH = "Couldn’t reach the marketplace. Check your connection and try again.";
+
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
+
+export type RequestOptions = RequestInit & {
   token?: string | null;
   next?: {
     revalidate?: number | false;
@@ -53,6 +63,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}) 
     headers.set("Content-Type", "application/json");
   }
 
+  for (const [name, value] of Object.entries((await readServerHeaders?.()) ?? {})) {
+    headers.set(name, value);
+  }
+
   const send = async (token?: string | null) => {
     if (token) {
       headers.set("Authorization", `Bearer ${token}`);
@@ -60,12 +74,13 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}) 
 
     const response = await fetch(`${API_URL}${path}`, {
       credentials: options.credentials ?? "include",
-      cache: options.cache ?? "no-store",
+      // The API already tells browsers to keep no answers. Saying it here too would also make them ask for permission each time.
+      cache: options.cache ?? (typeof window === "undefined" ? "no-store" : "default"),
       next: options.next ?? { revalidate: 0 },
       ...options,
       headers
     }).catch(() => {
-      throw new Error("Couldn’t reach the marketplace. Check your connection and try again.");
+      throw new Error(CANT_REACH);
     });
 
     return { payload: (await response.json().catch(() => ({}))) as ApiResult<T>, response };
@@ -96,4 +111,17 @@ function readRetryAfter(response: Response) {
   const wait = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
 
   return wait > 0 ? wait : 0;
+}
+
+/** Null when the API says there is no such thing. Any other problem stays an error. */
+export async function orNull<T>(request: Promise<T>) {
+  try {
+    return await request;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+
+    throw error;
+  }
 }

@@ -91,6 +91,14 @@ copy apps\web\.env.production.example apps\web\.env.production
 
 Next.js embeds `NEXT_PUBLIC_*` values at build time, so rebuild the web app after changing staging or production API URLs.
 
+Search engines and shared links need the site's own address. On Vercel it is set by itself, as long as access to system environment variables is on in the project's settings. Anywhere else, set it for the build and for the running app:
+
+```text
+SITE_URL=https://your-shop.example.com
+```
+
+The API limits how much each visitor may ask for. To count the pages that the web server makes for the visitor who opened them, give the API and the web server the same `WEB_SERVER_KEY`. See `docs/request-limits.md`.
+
 ## Cloudinary Uploads
 
 Product images, store logos, and store banners use signed Cloudinary uploads from the API. Add these values to `apps/api/.env`:
@@ -237,11 +245,15 @@ checkout.session.completed
 checkout.session.expired
 checkout.session.async_payment_succeeded
 checkout.session.async_payment_failed
+refund.failed
+refund.updated
 ```
 
 `checkout.session.expired` puts the items from an unpaid checkout back on sale as soon as the payment page closes. Without it, the API still does this itself, but up to 10 minutes later.
 
-The Stripe key needs permission to create refunds. When a buyer has paid and the order can no longer be made, the API refunds the payment automatically.
+Without `refund.failed` and `refund.updated`, nobody hears that a bank refused a refund, and the buyer keeps waiting for the money. [refunds.md](refunds.md) says what happens then.
+
+The Stripe key needs permission to create and read refunds. When a buyer has paid and the order can no longer be made, the API refunds the payment automatically.
 
 After creating the webhook endpoint, copy its signing secret into Render:
 
@@ -328,22 +340,15 @@ CORS_ORIGIN=https://YOUR_VERCEL_APP.vercel.app
 
 Then redeploy the Render API and verify the frontend can log in, load products, and call dashboard APIs.
 
-## Production QA
+## Looking at the live shop
 
-Use the production QA runbook after backend and frontend deployment:
+After a deploy, this opens pages and photos of the running shop and says what is wrong. It changes nothing and needs no password:
 
-```text
-docs/production-qa.md
+```powershell
+node apps/api/scripts/check-live.js https://THE-SHOP.vercel.app https://THE-API.onrender.com/api
 ```
 
-The automated API smoke flow can be run with:
-
-```bash
-set PRODUCTION_API_URL=https://YOUR_RENDER_SERVICE.onrender.com/api
-npm run qa:production -w apps/api
-```
-
-In PowerShell, set the URL with `$env:PRODUCTION_API_URL="https://YOUR_RENDER_SERVICE.onrender.com/api"` before running the command.
+With a test key, Stripe's payment page takes the card `4242 4242 4242 4242`, with any future date and any CVC.
 
 ## Local Development
 

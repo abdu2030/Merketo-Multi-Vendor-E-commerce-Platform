@@ -1,74 +1,73 @@
 "use client";
 
-import Link from "next/link";
-import { MarketplaceHeader } from "@/components/marketplace/marketplace-header";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SessionRetryCard } from "@/components/auth/session-retry";
-import {
-  AlertCircle,
-  ArrowRight,
-  CheckCircle,
-  CreditCard,
-  MapPin,
-  RefreshCw,
-  Shield,
-  ShoppingBag,
-  Truck
-} from "@/components/imported/design-icons";
+import { AddressChoice } from "@/components/checkout/address-choice";
+import { CheckoutSection } from "@/components/checkout/checkout-section";
+import { DeliverySection } from "@/components/checkout/delivery-section";
+import { AddressFields, DetailInput, PhoneInput } from "@/components/checkout/detail-fields";
+import { DetailName, DetailsForm, emptyDetails, findProblems, isRight, Problems, readProblems, toAddressInput } from "@/components/checkout/details";
+import { DiscountField } from "@/components/checkout/discount-field";
+import { OrderSummary } from "@/components/checkout/order-summary";
+import { sumUp, TotalRows, totalWith } from "@/components/checkout/total-rows";
+import { useCartDelivery } from "@/components/checkout/use-cart-delivery";
+import { useDiscount } from "@/components/checkout/use-discount";
+import { Agree } from "@/components/shop/agree";
+import { useDeliverTo } from "@/components/shop/deliver-to";
+import { ShopFrame } from "@/components/shop/shop-frame";
+import { SimpleFrame } from "@/components/shop/simple-frame";
+import Link from "@/components/ui/link";
+import { Empty, Loading, Notice } from "@/components/ui/states";
+import { useOnReturn } from "@/components/ui/use-on-return";
 import { Address, createAddress, getAddresses, setDefaultAddress } from "@/lib/addresses";
+import { signInPath } from "@/lib/after-sign-in";
+import { ApiError } from "@/lib/api";
 import { CartSummary, getCartSummary } from "@/lib/cart";
-import { createCheckoutSession } from "@/lib/checkout";
+import { createCheckoutSession, createVisitorCheckoutSession, keepTypedDetails, readTypedDetails } from "@/lib/checkout";
+import { messageFrom } from "@/lib/format";
 
-type AddressFormState = {
-  label: string;
-  line1: string;
-  line2: string;
-  city: string;
-  state: string;
-  country: string;
-  postalCode: string;
-  isDefault: boolean;
-};
-
-const emptyAddressForm: AddressFormState = {
-  label: "Home",
-  line1: "",
-  line2: "",
-  city: "",
-  state: "",
-  country: "United States",
-  postalCode: "",
-  isDefault: true
-};
-
+/** Starts again for each person, so that nobody sees the cart or addresses of whoever was signed in before them. */
 export function CheckoutPageClient() {
-  const { accessToken, isLoading: authLoading, isSessionUnknown } = useAuth();
+  const { user } = useAuth();
+
+  return <CheckoutPage key={user?.id ?? "visitor"} />;
+}
+
+function CheckoutPage() {
+  const { accessToken, hasSessionEnded, isLoading: authLoading, isSessionUnknown, user } = useAuth();
+  const formRef = useRef<HTMLFormElement>(null);
+  const payButtonRef = useRef<HTMLButtonElement>(null);
   const [cart, setCart] = useState<CartSummary | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
-  const [selectedAddressId, setSelectedAddressId] = useState<string>("");
-  const [form, setForm] = useState<AddressFormState>(emptyAddressForm);
+  /** Empty while someone types an address that isn't saved yet. */
+  const [selectedAddressId, setSelectedAddressId] = useState("");
+  // A number that couldn't be used would stop someone at a field they never touched.
+  const [typed, setTyped] = useState({ ...emptyDetails, phone: user?.phone && isRight("phone", user.phone) ? user.phone : "" });
+  const [isNextTimeToo, setIsNextTimeToo] = useState(true);
+  const [problems, setProblems] = useState<Problems>({});
   const [isLoading, setIsLoading] = useState(true);
-  const [isSavingAddress, setIsSavingAddress] = useState(false);
-  const [isRedirecting, setIsRedirecting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [isPaying, setIsPaying] = useState(false);
+  const [error, setError] = useState("");
+  const [payError, setPayError] = useState("");
+  const [hasComeBack, setHasComeBack] = useState(false);
+  const [mustLookAgain, setMustLookAgain] = useState(false);
+  const usualCountry = useDeliverTo();
+  const details = { ...typed, country: typed.country || (usualCountry ?? "") };
+  const selectedAddress = addresses.find(({ id }) => id === selectedAddressId);
+  const country = selectedAddress?.country ?? details.country;
+  const quote = useCartDelivery(accessToken, cart, country);
+  const discount = useDiscount(accessToken, cart, country || null);
 
   const loadCheckout = useCallback(async () => {
-    if (!accessToken) {
-      setCart(null);
-      setAddresses([]);
-      setIsLoading(false);
-      return;
-    }
-
     setIsLoading(true);
-    setError(null);
+    setError("");
 
     try {
       const [nextCart, nextAddresses] = await Promise.all([
         getCartSummary(accessToken),
-        getAddresses(accessToken)
+        accessToken ? getAddresses(accessToken) : []
       ]);
       setCart(nextCart);
       setAddresses(nextAddresses);
@@ -77,10 +76,10 @@ export function CheckoutPageClient() {
           return current;
         }
 
-        return nextAddresses.find((address) => address.isDefault)?.id ?? nextAddresses[0]?.id ?? "";
+        return usualOf(nextAddresses);
       });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Checkout could not load.");
+      setError(messageFrom(caught, "We couldn’t load your checkout. Please try again."));
     } finally {
       setIsLoading(false);
     }
@@ -92,372 +91,359 @@ export function CheckoutPageClient() {
     }
   }, [authLoading, isSessionUnknown, loadCheckout]);
 
-  useEffect(() => {
-    const query = new URLSearchParams(window.location.search);
+  /** An order goes to the address as it is saved, so this page has to show it as it is. */
+  const refreshAddresses = useCallback(async () => {
+    const saved = accessToken && (await getAddresses(accessToken).catch(() => null));
 
-    if (query.get("checkout") === "cancelled") {
-      setNotice("Checkout was cancelled. Your cart is still saved.");
+    if (saved) {
+      setAddresses(saved);
+      // Empty means that they are typing another one.
+      setSelectedAddressId((current) => (!current || saved.some(({ id }) => id === current) ? current : usualOf(saved)));
     }
+  }, [accessToken]);
+
+  useOnReturn(refreshAddresses);
+
+  useEffect(() => {
+    setHasComeBack(new URLSearchParams(window.location.search).get("checkout") === "cancelled");
   }, []);
 
-  const canCheckout = useMemo(() => {
-    return Boolean(
-      accessToken &&
-        selectedAddressId &&
-        cart &&
-        cart.items.length > 0 &&
-        cart.totals.invalidItemCount === 0 &&
-        !cart.totals.hasStockIssues
-    );
-  }, [accessToken, cart, selectedAddressId]);
+  useEffect(() => {
+    // Until we know whether someone is signed in, these could be another person's details.
+    if (!authLoading && !accessToken) {
+      setTyped((current) => ({ ...current, ...readTypedDetails() }));
+    }
+  }, [accessToken, authLoading]);
 
-  const handleCreateAddress = async (event: FormEvent<HTMLFormElement>) => {
+  useEffect(() => {
+    // Some browsers bring this page back exactly as it was when someone left for the payment page.
+    const wake = ({ persisted }: PageTransitionEvent) => persisted && setIsPaying(false);
+
+    window.addEventListener("pageshow", wake);
+
+    return () => window.removeEventListener("pageshow", wake);
+  }, []);
+
+  useEffect(() => {
+    // The button couldn't be pressed while we looked, and the keyboard lost its place on it.
+    if (mustLookAgain && !discount.isChecking && document.activeElement === document.body) {
+      payButtonRef.current?.focus();
+    }
+  }, [discount.isChecking, mustLookAgain]);
+
+  const handleSelectAddress = (addressId: string) => {
+    setSelectedAddressId(addressId);
+    setProblems({});
+  };
+
+  /** Saves the address that someone typed, so that a second try doesn't have to. */
+  const saveTypedAddress = async (token: string) => {
+    const address = await createAddress(token, { ...toAddressInput(details), isDefault: isNextTimeToo, label: details.label });
+
+    setAddresses((current) => [address, ...current.map((other) => (address.isDefault ? { ...other, isDefault: false } : other))]);
+    setSelectedAddressId(address.id);
+    setTyped({ ...emptyDetails, phone: typed.phone });
+
+    return address.id;
+  };
+
+  const showProblems = (found: Problems) => {
+    flushSync(() => setProblems(found));
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  };
+
+  const canPay = Boolean(
+    cart?.items.length &&
+      !cart.totals.invalidItemCount &&
+      !cart.totals.hasStockIssues &&
+      !discount.isChecking &&
+      // Without a country there is no price yet, and pressing the button says that the country is missing.
+      (!country || (quote.delivery && !quote.isChecking && quote.delivery.stalls.every(({ delivers }) => delivers)))
+  );
+
+  const handlePay = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!accessToken || isSavingAddress) {
+    if (!canPay || isPaying) {
       return;
     }
 
-    setIsSavingAddress(true);
-    setError(null);
+    setMustLookAgain(discount.isUntried);
 
-    try {
-      const address = await createAddress(accessToken, {
-        label: form.label,
-        line1: form.line1,
-        line2: form.line2 || undefined,
-        city: form.city,
-        state: form.state || undefined,
-        country: form.country,
-        postalCode: form.postalCode || undefined,
-        isDefault: form.isDefault
-      });
-      const nextAddresses = await getAddresses(accessToken);
-
-      setAddresses(nextAddresses);
-      setSelectedAddressId(address.id);
-      setForm({ ...emptyAddressForm, isDefault: false });
-      setNotice("Shipping address saved.");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Address could not be saved.");
-    } finally {
-      setIsSavingAddress(false);
-    }
-  };
-
-  const handleSelectAddress = async (addressId: string) => {
-    if (!accessToken) {
+    // Someone who typed a code and forgot to press Apply still wants it.
+    if (discount.isUntried) {
+      discount.apply();
       return;
     }
 
-    setSelectedAddressId(addressId);
+    const found = selectedAddress ? {} : findProblems(details, !accessToken);
 
-    try {
-      const selected = addresses.find((address) => address.id === addressId);
+    setPayError("");
 
-      if (selected && !selected.isDefault) {
-        await setDefaultAddress(accessToken, addressId);
-        setAddresses(await getAddresses(accessToken));
+    if (Object.keys(found).length || !cart || !quote.delivery) {
+      showProblems(found);
+      return;
+    }
+
+    const terms = {
+      discountCode: discount.applied?.code,
+      expected: {
+        totalCents: sumUp(cart, quote, discount.applied).totalCents,
+        arrivals: quote.delivery.stalls.flatMap(({ arrivesTo }) => arrivesTo ?? [])
       }
-    } catch {
-      setAddresses((current) => current.map((address) => ({ ...address, isDefault: address.id === addressId })));
-    }
-  };
+    };
 
-  const handleCheckout = async () => {
-    if (!accessToken || !canCheckout || isRedirecting) {
-      return;
-    }
-
-    setIsRedirecting(true);
-    setError(null);
+    setIsPaying(true);
+    setProblems({});
 
     try {
-      const session = await createCheckoutSession(accessToken, selectedAddressId);
-
-      if (!session.url) {
-        throw new Error("Stripe did not return a checkout URL.");
+      if (!accessToken) {
+        keepTypedDetails(typed);
+      } else if (selectedAddress && !selectedAddress.isDefault) {
+        // The one they pay with is there next time. If that can't be saved, this order still goes where they said.
+        void setDefaultAddress(accessToken, selectedAddress.id).catch(() => undefined);
       }
 
-      window.location.assign(session.url);
+      const { url } = accessToken
+        ? await createCheckoutSession(accessToken, selectedAddress?.id ?? (await saveTypedAddress(accessToken)), terms)
+        : await createVisitorCheckoutSession({ ...toAddressInput(details), ...terms, email: details.email.trim(), fullName: details.fullName });
+
+      if (!url) {
+        throw new Error("We couldn’t open the payment page. Please try again.");
+      }
+
+      window.location.assign(url);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Checkout could not start.");
-      setIsRedirecting(false);
+      const refused = readProblems(caught);
+
+      if (caught instanceof ApiError && caught.status === 409) {
+        // Something here isn't true any more, so show what is.
+        await getCartSummary(accessToken).then(setCart, () => undefined);
+      }
+
+      if (selectedAddress) {
+        await refreshAddresses();
+      }
+
+      setIsPaying(false);
+
+      if (Object.keys(refused).length) {
+        showProblems(refused);
+      } else {
+        setPayError(messageFrom(caught, "We couldn’t open the payment page. Please try again."));
+      }
     }
   };
 
   if (isSessionUnknown) {
     return (
-      <CheckoutShell>
+      <ShopFrame>
         <SessionRetryCard title="We couldn’t load your checkout" />
-      </CheckoutShell>
+      </ShopFrame>
     );
   }
 
-  if (authLoading || isLoading) {
+  if (authLoading || (isLoading && !cart)) {
     return (
-      <CheckoutShell>
-        <div className="rounded-3xl border border-stone-200 bg-white p-10 shadow-sm">
-          <div className="flex items-center gap-3 text-sm font-extrabold text-stone-600">
-            <RefreshCw className="h-5 w-5 animate-spin text-emerald-600" />
-            Loading checkout
+      <CheckoutFrame>
+        <div className={columns}>
+          <div className={firstColumn}>
+            {pageTitle}
+            <Loading>Loading your checkout...</Loading>
           </div>
         </div>
-      </CheckoutShell>
+      </CheckoutFrame>
     );
   }
 
-  if (!accessToken) {
+  if (!cart) {
     return (
-      <CheckoutShell>
-        <div className="grid gap-6 rounded-3xl border border-stone-200 bg-white p-8 shadow-sm md:grid-cols-[1fr_320px] md:items-center">
-          <div>
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-              <CreditCard className="h-7 w-7" />
-            </div>
-            <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-stone-950">Sign in to checkout</h1>
-            <p className="mt-3 max-w-xl text-sm leading-7 text-stone-500">
-              Checkout uses your saved cart and shipping address, so you need an active buyer session first.
-            </p>
-          </div>
-          <Link className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-stone-950 px-5 text-sm font-extrabold text-white transition hover:bg-stone-700" href="/login">
-            Sign in
-            <ArrowRight className="h-4 w-4" />
-          </Link>
+      <CheckoutFrame>
+        <div className="page py-12">
+          <Empty
+            action={
+              <button className="btn" onClick={() => void loadCheckout()} type="button">
+                Try again
+              </button>
+            }
+            isPage
+            title="We couldn’t load your checkout"
+          >
+            {error}
+          </Empty>
         </div>
-      </CheckoutShell>
+      </CheckoutFrame>
     );
   }
+
+  if (!cart.items.length) {
+    return (
+      <CheckoutFrame>
+        <div className="page py-12">
+          {hasSessionEnded ? (
+            <Empty
+              action={
+                <Link className="btn" href={signInPath("checkout")}>
+                  Sign in
+                </Link>
+              }
+              isPage
+              title="You’ve been signed out"
+            >
+              Sign in again to check out with the cart in your account.
+            </Empty>
+          ) : (
+            <Empty
+              action={
+                <Link className="btn" href={payError && accessToken ? "/dashboard/orders" : "/products"}>
+                  {payError && accessToken ? "See your orders" : "Find something you like"}
+                </Link>
+              }
+              isPage
+              title="Your cart is empty"
+            >
+              {payError}
+            </Empty>
+          )}
+        </div>
+      </CheckoutFrame>
+    );
+  }
+
+  const form: DetailsForm = {
+    change: (name: DetailName, value: string) => {
+      setTyped((current) => ({ ...current, [name]: value }));
+      setProblems((current) => ({ ...current, [name]: undefined }));
+    },
+    details,
+    problems
+  };
 
   return (
-    <CheckoutShell>
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-600">Checkout</p>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-stone-950">Shipping and payment</h1>
-        </div>
-        <Link className="inline-flex h-11 items-center justify-center rounded-2xl border border-stone-200 bg-white px-4 text-sm font-extrabold text-stone-700 transition hover:border-stone-300" href="/cart">
-          Back to cart
-        </Link>
-      </div>
+    <CheckoutFrame>
+      <div className={columns}>
+        <div className={firstColumn}>
+          {pageTitle}
+          {hasComeBack ? (
+            <Notice className="mt-6" tone="good">
+              You haven’t paid. Your cart is still saved, so you can try again.
+            </Notice>
+          ) : null}
 
-      {error ? <Alert tone="red" message={error} /> : null}
-      {notice ? <Alert tone="emerald" message={notice} /> : null}
+          <form className="mt-7" noValidate onSubmit={handlePay} ref={formRef}>
+            {/* What is on the page has to stay what is being paid for. */}
+            <fieldset className="min-w-0" disabled={isPaying}>
+              <CheckoutSection title="Contact">
+                {accessToken ? (
+                  <p className="mt-3 break-words">We’ll send your order to {user?.email}.</p>
+                ) : (
+                  <>
+                    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                      <DetailInput
+                        autoComplete="email"
+                        form={form}
+                        hint="We’ll send your order here, and tell you when it’s on the way."
+                        label="Email"
+                        name="email"
+                        required
+                        type="email"
+                      />
+                      <PhoneInput form={form} />
+                    </div>
+                    <p className="mt-4 text-muted">
+                      You don’t need an account.{" "}
+                      <Link className="link text-ink" href={signInPath("checkout")}>
+                        Sign in instead
+                      </Link>{" "}
+                      to use the addresses you saved.
+                    </p>
+                  </>
+                )}
+              </CheckoutSection>
 
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="space-y-5">
-          <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-            <div className="flex items-start gap-4">
-              <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-                <MapPin className="h-6 w-6" />
-              </div>
-              <div>
-                <h2 className="text-xl font-extrabold text-stone-950">Shipping address</h2>
-                <p className="mt-1 text-sm leading-6 text-stone-500">
-                  Choose where this order should ship. This address is attached to the Stripe session metadata for fulfillment.
-                </p>
-              </div>
-            </div>
+              <CheckoutSection title="Deliver to">
+                {addresses.length ? <AddressChoice addresses={addresses} onSelect={handleSelectAddress} selectedId={selectedAddressId} /> : null}
+                {selectedAddress ? null : accessToken ? (
+                  <>
+                    <AddressFields form={form} hasPhone>
+                      <DetailInput form={form} hint="Such as Home or Work." label="Name for this address" name="label" required />
+                    </AddressFields>
+                    {addresses.length ? (
+                      <label className="mt-4 flex w-fit items-center gap-2.5 py-1.5">
+                        <input checked={isNextTimeToo} className="tick" onChange={(event) => setIsNextTimeToo(event.target.checked)} type="checkbox" />
+                        Use this address next time
+                      </label>
+                    ) : null}
+                  </>
+                ) : (
+                  <AddressFields form={form}>
+                    <DetailInput autoComplete="name" form={form} hint="The stalls write this on your parcels." label="Full name" name="fullName" required />
+                  </AddressFields>
+                )}
+              </CheckoutSection>
 
-            <div className="mt-6 grid gap-3">
-              {addresses.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-5 text-sm font-bold text-stone-500">
-                  Add a shipping address to continue.
+              <DeliverySection cart={cart} quote={quote} />
+
+              <CheckoutSection title="Payment">
+                <p className="mt-3">You’ll enter your card on Stripe’s secure page, then come straight back here.</p>
+                {/* On a wide screen, the order beside the form has the same rows. */}
+                <div className="mt-5 lg:hidden">
+                  <DiscountField discount={discount} />
+                  <TotalRows cart={cart} discount={discount} quote={quote} />
                 </div>
-              ) : (
-                addresses.map((address) => (
-                  <AddressOption
-                    address={address}
-                    isSelected={selectedAddressId === address.id}
-                    key={address.id}
-                    onSelect={() => void handleSelectAddress(address.id)}
-                  />
-                ))
-              )}
-            </div>
-          </div>
-
-          <form className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6" onSubmit={handleCreateAddress}>
-            <div className="flex items-start gap-4">
-              <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-stone-100 text-stone-700">
-                <MapPin className="h-6 w-6" />
-              </div>
-              <div>
-                <h2 className="text-xl font-extrabold text-stone-950">Add address</h2>
-                <p className="mt-1 text-sm leading-6 text-stone-500">Save a delivery address without leaving checkout.</p>
-              </div>
-            </div>
-
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              <TextInput label="Label" value={form.label} onChange={(value) => setForm((current) => ({ ...current, label: value }))} required />
-              <TextInput label="Country" value={form.country} onChange={(value) => setForm((current) => ({ ...current, country: value }))} required />
-              <div className="sm:col-span-2">
-                <TextInput label="Address line 1" value={form.line1} onChange={(value) => setForm((current) => ({ ...current, line1: value }))} required />
-              </div>
-              <div className="sm:col-span-2">
-                <TextInput label="Address line 2" value={form.line2} onChange={(value) => setForm((current) => ({ ...current, line2: value }))} />
-              </div>
-              <TextInput label="City" value={form.city} onChange={(value) => setForm((current) => ({ ...current, city: value }))} required />
-              <TextInput label="State" value={form.state} onChange={(value) => setForm((current) => ({ ...current, state: value }))} />
-              <TextInput label="Postal code" value={form.postalCode} onChange={(value) => setForm((current) => ({ ...current, postalCode: value }))} />
-              <label className="flex h-12 items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 text-sm font-extrabold text-stone-700">
-                <input
-                  checked={form.isDefault}
-                  className="h-4 w-4 accent-emerald-600"
-                  onChange={(event) => setForm((current) => ({ ...current, isDefault: event.target.checked }))}
-                  type="checkbox"
-                />
-                Use as default
-              </label>
-            </div>
-
-            <button
-              className="mt-5 inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-stone-950 px-5 text-sm font-extrabold text-white transition hover:bg-stone-700 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500"
-              disabled={isSavingAddress}
-              type="submit"
-            >
-              {isSavingAddress ? "Saving..." : "Save address"}
-            </button>
+                {cart.totals.invalidItemCount || cart.totals.hasStockIssues ? (
+                  <Notice className="mt-5">
+                    Something in your cart can’t be bought right now.{" "}
+                    <Link className="link" href="/cart">
+                      Check your cart
+                    </Link>
+                  </Notice>
+                ) : null}
+                {payError ? <Notice className="mt-5">{payError}</Notice> : null}
+                {mustLookAgain && !discount.isChecking ? (
+                  <Notice className="mt-5" tone="good">
+                    We’ve looked up your discount code first. Check the total, then press the button again.
+                  </Notice>
+                ) : null}
+                <button className="btn mt-5 h-[60px] w-full text-lg" disabled={!canPay} ref={payButtonRef} type="submit">
+                  {isPaying ? "Opening the payment page..." : `Continue to Stripe, ${totalWith(cart, quote, discount.applied)}`}
+                </button>
+                <p className="mb-2 mt-3 text-sm text-muted">We hold your items for 30 minutes while you pay.</p>
+                <Agree by="paying" />
+              </CheckoutSection>
+            </fieldset>
           </form>
         </div>
 
-        <aside className="h-fit rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex items-center justify-between gap-4 border-b border-stone-100 pb-5">
-            <div>
-              <p className="text-xs font-extrabold uppercase tracking-widest text-stone-400">Total due</p>
-              <p className="mt-1 text-3xl font-extrabold text-stone-950">
-                {formatMoney(cart?.totals.subtotalCents ?? 0, cart?.totals.currency ?? "USD")}
-              </p>
-            </div>
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-              <ShoppingBag className="h-6 w-6" />
-            </div>
-          </div>
-
-          <div className="mt-5 grid gap-3 text-sm font-bold text-stone-600">
-            <SummaryRow label="Items" value={String(cart?.totals.itemCount ?? 0)} />
-            <SummaryRow label="Quantity" value={String(cart?.totals.totalQuantity ?? 0)} />
-            <SummaryRow label="Shipping" value="Calculated later" />
-          </div>
-
-          {cart && cart.items.length === 0 ? (
-            <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold leading-6 text-amber-800">
-              Your cart is empty. Add products before checkout.
-            </div>
-          ) : null}
-
-          {cart?.totals.invalidItemCount || cart?.totals.hasStockIssues ? (
-            <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold leading-6 text-amber-800">
-              Resolve unavailable or overstocked items in your cart before payment.
-            </div>
-          ) : null}
-
-          <button
-            className="checkout-action"
-            disabled={!canCheckout || isRedirecting}
-            onClick={() => void handleCheckout()}
-            type="button"
-          >
-            {isRedirecting ? "Redirecting..." : "Continue to Stripe"}
-            <ArrowRight className="h-4 w-4" />
-          </button>
-          <p className="mt-3 text-center text-sm text-stone-500">We hold your items for 30 minutes while you pay.</p>
-
-          <div className="mt-5 grid gap-3 border-t border-stone-100 pt-5">
-            {[
-              { Icon: Shield, text: "Server-side cart validation" },
-              { Icon: Truck, text: "Selected address saved" },
-              { Icon: CreditCard, text: "Stripe test checkout" }
-            ].map(({ Icon, text }) => (
-              <div className="flex items-center gap-3 text-sm font-bold text-stone-500" key={text}>
-                <Icon className="h-4 w-4 text-emerald-600" />
-                {text}
-              </div>
-            ))}
-          </div>
-        </aside>
-      </section>
-    </CheckoutShell>
-  );
-}
-
-function CheckoutShell({ children }: { children: React.ReactNode }) {
-  return (
-    <main className="min-h-screen bg-stone-50 text-stone-900">
-      <MarketplaceHeader active="checkout" />
-      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">{children}</section>
-    </main>
-  );
-}
-
-function AddressOption({ address, isSelected, onSelect }: { address: Address; isSelected: boolean; onSelect: () => void }) {
-  return (
-    <button
-      className={`grid gap-3 rounded-2xl border p-4 text-left transition ${
-        isSelected ? "border-emerald-300 bg-emerald-50" : "border-stone-200 bg-white hover:border-stone-300"
-      }`}
-      onClick={onSelect}
-      type="button"
-    >
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-extrabold text-stone-950">{address.label}</span>
-            {address.isDefault ? (
-              <span className="rounded-full bg-white px-3 py-1 text-[11px] font-extrabold text-emerald-700">Default</span>
-            ) : null}
-          </div>
-          <p className="mt-2 text-sm font-bold leading-6 text-stone-600">{formatAddress(address)}</p>
-        </div>
-        {isSelected ? <CheckCircle className="h-5 w-5 flex-shrink-0 text-emerald-700" /> : null}
+        <OrderSummary cart={cart} discount={discount} isPaying={isPaying} quote={quote} />
       </div>
-    </button>
+    </CheckoutFrame>
   );
 }
 
-function TextInput({ label, value, onChange, required = false }: { label: string; value: string; onChange: (value: string) => void; required?: boolean }) {
+/** The one that is chosen until someone picks another. */
+function usualOf(addresses: Address[]) {
+  return addresses.find(({ isDefault }) => isDefault)?.id ?? addresses[0]?.id ?? "";
+}
+
+// The same while the page loads, so that its title is there at once and stays where it is.
+const columns = "grid flex-1 lg:grid-cols-[1fr_540px]";
+const firstColumn = "min-w-0 px-4 py-8 sm:px-6 lg:py-10 lg:pl-12 lg:pr-[72px] 2xl:pl-[calc((100vw-90rem)/2+3rem)]";
+const pageTitle = <h1 className="text-4xl lg:text-5xl">Checkout</h1>;
+
+function CheckoutFrame({ children }: { children: React.ReactNode }) {
   return (
-    <label className="grid gap-2 text-sm font-extrabold text-stone-700">
-      {label}
-      <input
-        className="h-12 rounded-2xl border border-stone-200 bg-white px-4 text-sm font-bold text-stone-900 outline-none transition placeholder:text-stone-300 focus:border-emerald-400 focus:ring-4 focus:ring-emerald-100"
-        onChange={(event) => onChange(event.target.value)}
-        required={required}
-        value={value}
-      />
-    </label>
+    <SimpleFrame
+      aside={
+        <>
+          <p className="hidden text-muted sm:block">Secure checkout</p>
+          <Link className="link" href="/cart">
+            Back to cart
+          </Link>
+        </>
+      }
+    >
+      {children}
+    </SimpleFrame>
   );
-}
-
-function Alert({ message, tone }: { message: string; tone: "red" | "emerald" }) {
-  const className = tone === "red" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-100 bg-emerald-50 text-emerald-800";
-
-  return (
-    <div className={`mb-5 flex items-start gap-3 rounded-3xl border p-5 text-sm font-bold ${className}`}>
-      <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
-      {message}
-    </div>
-  );
-}
-
-function SummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <span>{label}</span>
-      <span className="font-extrabold text-stone-950">{value}</span>
-    </div>
-  );
-}
-
-function formatAddress(address: Address) {
-  return [address.line1, address.line2, address.city, address.state, address.postalCode, address.country]
-    .filter(Boolean)
-    .join(", ");
-}
-
-function formatMoney(cents: number, currency: string) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency
-  }).format(cents / 100);
 }

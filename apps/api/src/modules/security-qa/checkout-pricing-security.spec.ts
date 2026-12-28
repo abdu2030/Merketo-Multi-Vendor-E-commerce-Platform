@@ -106,6 +106,8 @@ describe("Checkout and pricing security", () => {
     const stripeCreate = jest.fn().mockResolvedValue({ id: "cs_backend_price", url: "https://stripe.example.test/session" });
     const tx = {
       product: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      productVariant: { count: jest.fn().mockResolvedValue(0) },
+      cart: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       payment: { create: jest.fn() }
     };
     const prisma = {
@@ -116,7 +118,7 @@ describe("Checkout and pricing security", () => {
     };
     const service = createCheckoutService(prisma, stripeCreate);
 
-    const result = await service.createCheckoutSession("buyer_1", "cm12345678901234567890123");
+    const result = await service.createCheckoutSession("buyer_1", { addressId: "cm12345678901234567890123" });
 
     expect(stripeCreate).toHaveBeenCalledWith(expect.objectContaining({
       line_items: [expect.objectContaining({
@@ -202,7 +204,7 @@ describe("Checkout and pricing security", () => {
     };
     const service = createCheckoutService(prisma, stripeCreate);
 
-    await expect(service.createCheckoutSession("buyer_1", "cm12345678901234567890123"))
+    await expect(service.createCheckoutSession("buyer_1", { addressId: "cm12345678901234567890123" }))
       .rejects.toBeInstanceOf(BadRequestException);
     expect(stripeCreate).not.toHaveBeenCalled();
     expect(prisma.payment.create).not.toHaveBeenCalled();
@@ -246,21 +248,27 @@ function createCheckoutService(prisma: Record<string, unknown>, stripeCreate = j
 function buildCheckoutCart({ priceCents, quantity }: { priceCents: number; quantity: number }) {
   return {
     id: "cart_1",
+    userId: "buyer_1",
     user: { email: "buyer@example.com" },
     items: [
       {
         quantity,
+        variant: null,
         product: {
           id: "product_1",
           title: "Backend Priced Product",
           priceCents,
+          sales: [],
           currency: "USD",
           stockQuantity: 10,
+          optionNames: [],
           status: ProductStatus.APPROVED,
           category: { isActive: true },
           store: {
             id: "store_1",
             name: "Seller Store",
+            dispatchDays: null,
+            deliveryRates: [],
             status: SellerStatus.APPROVED,
             sellerProfile: { status: SellerStatus.APPROVED }
           },

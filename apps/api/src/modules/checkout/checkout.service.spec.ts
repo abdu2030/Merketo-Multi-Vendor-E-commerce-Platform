@@ -69,6 +69,8 @@ describe("CheckoutService webhook order handling", () => {
         update: jest.fn()
       },
       cart: { findFirst: jest.fn() },
+      category: { findMany: jest.fn().mockResolvedValue([]) },
+      feeRate: { findMany: jest.fn().mockResolvedValue([]) },
       product: {
         findMany: jest.fn().mockResolvedValue([buildSoldProduct()]),
         updateMany: jest.fn()
@@ -77,16 +79,22 @@ describe("CheckoutService webhook order handling", () => {
         create: jest.fn()
       },
       order: {
+        // What the stall gets for it is tested with a real database, in tests/checkout-payments.cjs.
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ balanceLines: [], items: [] }),
         create: jest.fn().mockResolvedValue({
           id: "order_1",
           orderNumber: "ORD-TEST",
+          shippingCents: 0,
           totalCents: 4000,
+          deliveries: [],
           buyer: {
             fullName: "Buyer One",
             email: "buyer@example.com"
           },
           items: [{
             id: "order_item_1",
+            productTitle: "Test Shoes",
+            optionLabel: "Size: 42",
             quantity: 2,
             totalCents: 4000,
             store: {
@@ -137,6 +145,7 @@ describe("CheckoutService webhook order handling", () => {
     expect(tx.inventoryLog.create).toHaveBeenCalledWith({
       data: {
         productId: "product_1",
+        variantId: null,
         change: -2,
         reason: "ORDER_PAID",
         actorUserId: "buyer_1"
@@ -160,15 +169,15 @@ describe("CheckoutService webhook order handling", () => {
       })
     }));
     expect(tx.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: "payment_1", orderId: null, refundReason: null, holdStatus: StockHoldStatus.HELD },
+      where: { id: "payment_1", cartId: "cart_1", orderId: null, refundReason: null, holdStatus: StockHoldStatus.HELD },
       data: { holdStatus: StockHoldStatus.USED, status: PaymentStatus.PAID, rawEventId: "evt_paid_1" }
     });
     expect(tx.payment.update).toHaveBeenCalledWith({ where: { id: "payment_1" }, data: { orderId: "order_1" } });
     expect(tx.cartItem.deleteMany).toHaveBeenCalledWith({
-      where: { cartId: "cart_1", productId: "product_1", quantity: { lte: 2 } }
+      where: { cartId: "cart_1", productId: "product_1", variantId: null, quantity: { lte: 2 } }
     });
     expect(tx.cartItem.updateMany).toHaveBeenCalledWith({
-      where: { cartId: "cart_1", productId: "product_1", quantity: { gt: 2 } },
+      where: { cartId: "cart_1", productId: "product_1", variantId: null, quantity: { gt: 2 } },
       data: { quantity: { decrement: 2 } }
     });
     expect(invalidate).toHaveBeenCalledWith("buyer_1");
@@ -178,6 +187,7 @@ describe("CheckoutService webhook order handling", () => {
         kind: "order-confirmation",
         to: "buyer@example.com",
         orderNumber: "ORD-TEST",
+        items: ["2 × Test Shoes (Size: 42)"],
         itemCount: 2,
         totalCents: 4000
       })
@@ -188,6 +198,7 @@ describe("CheckoutService webhook order handling", () => {
         kind: "seller-new-order",
         to: "seller@example.com",
         storeName: "Seller Store",
+        items: ["2 × Test Shoes (Size: 42)"],
         itemCount: 2,
         totalCents: 4000
       })
@@ -222,8 +233,11 @@ describe("CheckoutService webhook order handling", () => {
           currency: "USD",
           refundReason: "Sold out: Test Shoes",
           refundRef: null,
+          buyerId: "buyer_1",
+          cart: { userId: "buyer_1" },
           buyer: { id: "buyer_1", email: "buyer@example.com", fullName: "Buyer One" }
-        })
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 })
       }
     };
     const service = createService(prisma, {}, { enqueue });
@@ -253,9 +267,12 @@ function buildHeldPayment(overrides: { holdStatus?: StockHoldStatus } = {}) {
     id: "payment_1",
     orderId: null,
     buyerId: "buyer_1",
+    cartId: "cart_1",
+    cart: { userId: "buyer_1" },
     amountCents: 4000,
     currency: "USD",
     refundReason: null,
+    createdAt: new Date(),
     holdStatus: StockHoldStatus.HELD,
     checkoutSnapshot: {
       cartId: "cart_1",

@@ -1,53 +1,80 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
-import { ParseCuidPipe } from "../../common/validation/cuid";
+import { OptionalAuthGuard } from "../../common/guards/optional-auth.guard";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
+import { ParseCuidPipe } from "../../common/validation/cuid";
+import { CartKey, CartOwner, CurrentCartOwner } from "./cart-owner";
 import { CartService } from "./cart.service";
+import { CartDeliveryQueryDto } from "./dto/cart-delivery-query.dto";
+import { CartDiscountQueryDto } from "./dto/cart-discount-query.dto";
 import { AddCartItemDto } from "./dto/add-cart-item.dto";
+import { BuyAgainDto } from "./dto/buy-again.dto";
 import { UpdateCartItemDto } from "./dto/update-cart-item.dto";
 
 @Controller("cart")
-@UseGuards(JwtAuthGuard)
+@UseGuards(OptionalAuthGuard)
 export class CartController {
   constructor(private readonly cartService: CartService) {}
 
   @Get()
-  getCart(@CurrentUser() user: AuthenticatedUser) {
-    return this.cartService.getCart(user.id);
+  getCart(@CurrentCartOwner() owner: CartOwner) {
+    return this.cartService.getCart(owner);
   }
 
   @Get("summary")
-  getCartSummary(@CurrentUser() user: AuthenticatedUser) {
-    return this.cartService.getCartSummary(user.id);
+  getCartSummary(@CurrentCartOwner() owner: CartOwner) {
+    return this.cartService.getCartSummary(owner);
+  }
+
+  @Get("delivery")
+  getDelivery(@CurrentCartOwner() owner: CartOwner, @Query() { deliverTo }: CartDeliveryQueryDto) {
+    return this.cartService.getDelivery(owner, deliverTo);
+  }
+
+  @Get("discount")
+  getDiscount(@CurrentCartOwner() owner: CartOwner, @Query() { code, deliverTo }: CartDiscountQueryDto) {
+    return this.cartService.getDiscount(owner, code, deliverTo);
   }
 
   @Get("count")
-  getCartCount(@CurrentUser() user: AuthenticatedUser) {
-    return this.cartService.getCartCount(user.id);
+  getCartCount(@CurrentCartOwner() owner: CartOwner) {
+    return this.cartService.getCartCount(owner);
+  }
+
+  @Post("merge")
+  @UseGuards(JwtAuthGuard)
+  mergeVisitorCart(@CurrentUser() user: AuthenticatedUser, @CartKey() visitorKey: string | null) {
+    return this.cartService.mergeVisitorCart(user.id, visitorKey);
   }
 
   @Post("items")
-  addItem(@CurrentUser() user: AuthenticatedUser, @Body() dto: AddCartItemDto) {
-    return this.cartService.addItem(user.id, dto);
+  addItem(@CurrentCartOwner() owner: CartOwner, @Body() dto: AddCartItemDto) {
+    return this.cartService.addItem(owner, dto);
+  }
+
+  @Post("again")
+  @HttpCode(200)
+  buyAgain(@CurrentCartOwner() owner: CartOwner, @Body() dto: BuyAgainDto) {
+    return this.cartService.buyAgain(owner, dto);
   }
 
   @Patch("items/:itemId")
   updateItem(
-    @CurrentUser() user: AuthenticatedUser,
+    @CurrentCartOwner() owner: CartOwner,
     @Param("itemId", ParseCuidPipe) itemId: string,
     @Body() dto: UpdateCartItemDto
   ) {
-    return this.cartService.updateItem(user.id, itemId, dto);
+    return this.cartService.updateItem(owner, itemId, dto);
   }
 
   @Delete("items/:itemId")
-  removeItem(@CurrentUser() user: AuthenticatedUser, @Param("itemId", ParseCuidPipe) itemId: string) {
-    return this.cartService.removeItem(user.id, itemId);
+  removeItem(@CurrentCartOwner() owner: CartOwner, @Param("itemId", ParseCuidPipe) itemId: string) {
+    return this.cartService.removeItem(owner, itemId);
   }
 
   @Delete()
-  clearCart(@CurrentUser() user: AuthenticatedUser) {
-    return this.cartService.clearCart(user.id);
+  clearCart(@CurrentCartOwner() owner: CartOwner) {
+    return this.cartService.clearCart(owner);
   }
 }

@@ -34,7 +34,7 @@ This checklist is the production deployment gate for the multi-vendor marketplac
 | Database backups | Provider verification required | Enable point-in-time recovery or scheduled backups in the managed PostgreSQL provider. |
 | Redis TLS and password | Verified by validation/tests | Production-like `REDIS_URL` must be `rediss://` and include a password. |
 | Redis network restrictions | Provider verification required | Restrict Redis to trusted network paths where supported; rotate credentials after exposure. |
-| Rate-limit storage | Remaining risk | Global API rate limiting is in-memory and per instance. Login/email limits are service-level in process. Use Redis-backed rate limiting before horizontal scaling. |
+| Rate-limit storage | Remaining risk | Global API rate limiting uses Redis and counts each visitor's address, see `docs/request-limits.md`. Login/email limits are service-level in process. Move them to Redis before horizontal scaling. |
 
 ## Payments, Webhooks, and Checkout
 
@@ -44,7 +44,8 @@ This checklist is the production deployment gate for the multi-vendor marketplac
 | Stripe webhook signature verification | Verified by tests | Webhook requires raw body and valid `STRIPE_WEBHOOK_SECRET`. |
 | Stripe endpoint configured | Production verification required | Stripe Dashboard must point to `https://YOUR_API_HOST/api/checkout/webhooks/stripe`. |
 | Duplicate webhook protection | Verified by tests | Processed webhook event IDs are stored and duplicate stock/payment changes are ignored. |
-| Refund and payout authorization | Source/test verified for available flows | Admin-only mutation paths are guarded; no public payout endpoint exists. |
+| Refund and payout authorization | Verified by tests | Buyers cancel only their own unsent things, sellers refund only their own items, and nobody above what was paid. The API works out every payout, only administrators say that one was sent, and a seller needs their password to change where the money goes. |
+| Returns | Verified by tests | A buyer returns only what was sent in their own order and still has money left, for 30 days. The API works out the amount. A refund ends a return, so it can't be more than was paid either. Stock comes back only after the buyer was told where to send it. |
 
 ## Identity and Authorization
 

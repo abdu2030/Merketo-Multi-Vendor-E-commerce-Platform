@@ -24,6 +24,8 @@ export type AdminProduct = {
     id: string;
     name: string;
     slug: string;
+    /** Null while its seller is still setting it up. */
+    openedAt: string | null;
     sellerProfile: {
       user: {
         id: string;
@@ -40,15 +42,12 @@ export type AdminProduct = {
     sortOrder: number;
     createdAt?: string;
   }>;
+  optionNames?: string[];
   variants?: Array<{
     id: string;
-    name: string;
-    value: string;
-    sku: string | null;
+    optionValues: string[];
     priceDeltaCents: number;
     stockQuantity: number;
-    createdAt: string;
-    updatedAt: string;
   }>;
 };
 
@@ -66,15 +65,11 @@ export function getAdminProduct(productId: string, accessToken: string) {
   });
 }
 
-export function decideAdminProduct(
-  productId: string,
-  decision: ProductDecision,
-  accessToken: string,
-  reason?: string
-) {
-  return apiRequest<AdminProduct>(`/admin/products/${productId}/${decision}`, {
+/** An approval is only for the product as it was seen, because the stall can still change it. */
+export function decideAdminProduct({ id, updatedAt }: AdminProduct, decision: ProductDecision, accessToken: string, reason?: string) {
+  return apiRequest<AdminProduct>(`/admin/products/${id}/${decision}`, {
     method: "PATCH",
     token: accessToken,
-    body: decision === "reject" ? JSON.stringify({ reason }) : undefined
+    body: JSON.stringify(decision === "reject" ? { reason } : { seenAt: updatedAt })
   });
 }

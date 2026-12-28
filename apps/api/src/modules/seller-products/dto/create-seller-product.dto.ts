@@ -4,16 +4,19 @@ import {
   ArrayMaxSize,
   IsArray,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
   Length,
+  Max,
+  MaxLength,
   Min,
   MinLength,
   ValidateNested
 } from "class-validator";
 import { IsCuid } from "../../../common/validation/cuid";
-import { ProductImageInputDto } from "./product-image-input.dto";
+import { CURRENCIES, HIGHEST_PRICE_CENTS, LONGEST_DESCRIPTION, LONGEST_TITLE, MOST_IN_STOCK, ONLY_DOLLARS, PRICE_TOO_HIGH, TOO_MANY_IN_STOCK } from "./product-limits";
 import { ProductVariantInputDto } from "./product-variant-input.dto";
 
 export class CreateSellerProductDto {
@@ -22,6 +25,7 @@ export class CreateSellerProductDto {
 
   @IsString()
   @MinLength(3)
+  @MaxLength(LONGEST_TITLE, { message: `Give it a name of up to ${LONGEST_TITLE} characters.` })
   title!: string;
 
   @IsOptional()
@@ -31,21 +35,23 @@ export class CreateSellerProductDto {
 
   @IsString()
   @MinLength(20)
+  @MaxLength(LONGEST_DESCRIPTION, { message: `Keep the description under ${LONGEST_DESCRIPTION} characters.` })
   description!: string;
 
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(HIGHEST_PRICE_CENTS, { message: PRICE_TOO_HIGH })
   priceCents!: number;
 
   @IsOptional()
-  @IsString()
-  @Length(3, 3)
+  @IsIn(CURRENCIES, { message: ONLY_DOLLARS })
   currency?: string;
 
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(MOST_IN_STOCK, { message: TOO_MANY_IN_STOCK })
   stockQuantity!: number;
 
   @IsOptional()
@@ -58,16 +64,17 @@ export class CreateSellerProductDto {
   @IsString({ each: true })
   tags?: string[];
 
+  /** What a buyer chooses, such as a colour and a size. Send an empty list, with no variants, to remove them. */
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(12)
-  @ValidateNested({ each: true })
-  @Type(() => ProductImageInputDto)
-  images?: ProductImageInputDto[];
+  @ArrayMaxSize(2)
+  @IsString({ each: true })
+  @Length(1, 30, { each: true })
+  optionNames?: string[];
 
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(50)
+  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => ProductVariantInputDto)
   variants?: ProductVariantInputDto[];

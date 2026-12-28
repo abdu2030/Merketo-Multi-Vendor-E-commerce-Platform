@@ -50,7 +50,7 @@ describe("Authorization and ownership controls", () => {
 
   it("prevents a vendor from editing another vendor's product", async () => {
     const prisma = buildSellerProductPrisma("seller_other");
-    const service = new SellerProductsService(prisma as unknown as PrismaService);
+    const service = new SellerProductsService(prisma as unknown as PrismaService, { deleteImage: jest.fn() } as never);
 
     await expect(service.update("seller_owner", "product_1", { title: "Blocked Product Update" })).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.product.findUnique).toHaveBeenCalledWith(expect.objectContaining({
@@ -93,7 +93,7 @@ describe("Authorization and ownership controls", () => {
   it("prevents a normal user from accessing admin endpoints", () => {
     const guard = new RolesGuard({
       getAllAndOverride: jest.fn().mockReturnValue([Role.ADMIN])
-    } as unknown as Reflector);
+    } as unknown as Reflector, {} as PrismaService);
     const request = buildRequest({ id: "user_1", role: Role.BUYER });
 
     expect(() => guard.canActivate(buildHttpContext(request))).toThrow(ForbiddenException);

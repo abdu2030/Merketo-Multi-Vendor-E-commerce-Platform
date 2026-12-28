@@ -1,40 +1,43 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { SessionRetryCard } from "@/components/auth/session-retry";
-import { AlertCircle, ArrowRight, CheckCircle, RefreshCw } from "@/components/imported/design-icons";
-import { MarketplaceHeader } from "@/components/marketplace/marketplace-header";
-import { CheckoutStatus, getCheckoutStatus } from "@/lib/checkout";
+import { ShopFrame } from "@/components/shop/shop-frame";
+import { Awning } from "@/components/ui/awning";
+import { ApiError } from "@/lib/api";
+import { recountCart } from "@/lib/cart";
+import { CheckoutStatus, getCheckoutStatus, keepDiscountCode, keepTypedDetails } from "@/lib/checkout";
 
 const CHECK_EVERY_MS = 3000;
 const MAX_CHECKS = 20;
 
-type View = CheckoutStatus["status"] | "signed_out" | "still_waiting";
+type View = CheckoutStatus["status"] | "not_here" | "still_waiting";
+type ViewText = { heading: string; text: string; action: string; href: string };
 
-const views: Record<View, { heading: string; text: string; action: string; href: string }> = {
+const views: Record<View, ViewText> = {
   processing: {
     heading: "Confirming your payment",
-    text: "This usually takes a few seconds. You can leave this page, and we will email you when your order is placed.",
+    text: "This usually takes a few seconds. You can leave this page, and we’ll email you when your order is placed.",
     action: "See your orders",
     href: "/dashboard/orders"
   },
   still_waiting: {
     heading: "Your payment is still being confirmed",
-    text: "You don’t need to pay again. Check your orders in a few minutes. If we can’t place the order, we will refund you in full.",
+    text: "You don’t need to pay again. Check your orders in a few minutes. If we can’t place the order, we’ll refund you in full.",
     action: "See your orders",
     href: "/dashboard/orders"
   },
   ordered: {
     heading: "Your order is placed",
-    text: "Thank you. We are sending you a confirmation by email.",
+    text: "Thank you. We’re sending you a confirmation by email.",
     action: "View order",
     href: "/dashboard/orders"
   },
   refunding: {
     heading: "We couldn’t complete your order",
-    text: "We are returning your payment in full, and will email you when the refund has been sent.",
+    text: "We’re returning your payment in full. If we need anything from you for that, we’ll email you.",
     action: "Back to your cart",
     href: "/cart"
   },
@@ -50,9 +53,24 @@ const views: Record<View, { heading: string; text: string; action: string; href:
     action: "Back to your cart",
     href: "/cart"
   },
-  signed_out: {
-    heading: "Sign in to see your order",
-    text: "Your payment is safe. Sign in with the account you used at checkout to see how it went.",
+  not_here: {
+    heading: "Look for our email about your order",
+    text: "Your payment is safe, but we can’t show how it went here. If you paid without an account, our email has a link to your order.",
+    action: "See your orders",
+    href: "/dashboard/orders"
+  }
+};
+
+/** Visitors have no list of orders to look at, so our email is where they find out. */
+const visitorViews: Partial<Record<View, Partial<ViewText>>> = {
+  processing: { action: "Back to the shop", href: "/" },
+  still_waiting: {
+    text: "You don’t need to pay again. We’ll email you as soon as your order is placed. If we can’t place it, we’ll refund you in full.",
+    action: "Back to the shop",
+    href: "/"
+  },
+  not_here: {
+    text: "Your payment is safe, but this browser can’t show how it went. If you paid with an account, sign in to see your order.",
     action: "Sign in",
     href: "/login"
   }
@@ -60,13 +78,15 @@ const views: Record<View, { heading: string; text: string; action: string; href:
 
 export function CheckoutSuccessClient() {
   const { accessToken, isLoading, isSessionUnknown } = useAuth();
+  const canCheck = !isLoading && !isSessionUnknown;
   const [result, setResult] = useState<CheckoutStatus | null>(null);
   const [gaveUp, setGaveUp] = useState(false);
+  const [isNotHere, setIsNotHere] = useState(false);
 
   useEffect(() => {
     const sessionId = new URLSearchParams(window.location.search).get("session_id");
 
-    if (isLoading || !accessToken) {
+    if (!canCheck) {
       return;
     }
 
@@ -80,14 +100,31 @@ export function CheckoutSuccessClient() {
 
     const check = async (attempt: number) => {
       // A failed check is only a missed look at the result. The next one can still find it.
-      const next = await getCheckoutStatus(accessToken, sessionId).catch(() => null);
+      let isUnknown = false;
+      const next = await getCheckoutStatus(accessToken, sessionId).catch((error) => {
+        isUnknown = error instanceof ApiError && error.status === 404;
+        return null;
+      });
 
       if (stopped) {
         return;
       }
 
+      setIsNotHere(isUnknown);
+
+      // We knew about this payment before the payment page opened, so looking again won't find it.
+      if (isUnknown) {
+        return;
+      }
+
       if (next) {
         setResult(next);
+      }
+
+      if (next?.order) {
+        keepTypedDetails(null);
+        keepDiscountCode("");
+        void recountCart(accessToken);
       }
 
       if (next && next.status !== "processing" && next.status !== "refunding") {
@@ -108,56 +145,44 @@ export function CheckoutSuccessClient() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [accessToken, isLoading]);
+  }, [accessToken, canCheck]);
 
   const view = getView();
-  const { heading, text, action, href } = views[view];
+  const { heading, text, action, href } = { ...views[view], ...(canCheck && !accessToken ? visitorViews[view] : undefined) };
   const order = result?.order;
-  const isChecking = view === "processing";
-  const Icon = isChecking ? RefreshCw : view === "ordered" ? CheckCircle : AlertCircle;
 
   if (isSessionUnknown) {
     return (
-      <main className="min-h-screen bg-stone-50 text-stone-900">
-        <MarketplaceHeader active="checkout" />
-        <section className="mx-auto max-w-3xl px-4 py-12 sm:px-6 lg:px-8">
-          <SessionRetryCard lead="Your payment is safe." title="We couldn’t check your order" />
-        </section>
-      </main>
+      <ShopFrame>
+        <SessionRetryCard lead="Your payment is safe." title="We couldn’t check your order" />
+      </ShopFrame>
     );
   }
 
   return (
-    <main className="min-h-screen bg-stone-50 text-stone-900">
-      <MarketplaceHeader active="checkout" />
-
-      <section className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-3xl place-items-center px-4 py-12 sm:px-6 lg:px-8">
-        <div className="w-full rounded-3xl border border-stone-200 bg-white p-8 text-center shadow-sm sm:p-10">
-          <div aria-live="polite">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-              <Icon className={`h-9 w-9 ${isChecking ? "animate-spin motion-reduce:animate-none" : ""}`} />
-            </div>
-            <h1 className="mt-6 text-3xl font-extrabold tracking-tight text-stone-950">{heading}</h1>
-            <p className="mx-auto mt-3 max-w-xl text-sm leading-7 text-stone-500">{text}</p>
-            {order ? <p className="mt-4 text-sm font-bold text-stone-700">Order {order.orderNumber}</p> : null}
-          </div>
-          <div className="mt-7 grid gap-3 sm:grid-cols-2">
-            <Link className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 text-sm font-extrabold text-white transition hover:bg-emerald-700" href={order ? `/dashboard/orders/${order.id}` : href}>
-              {action}
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link className="inline-flex h-12 items-center justify-center rounded-2xl border border-stone-200 bg-white px-5 text-sm font-extrabold text-stone-800 transition hover:border-stone-300" href="/products">
-              Keep shopping
-            </Link>
-          </div>
+    <ShopFrame>
+      <Awning />
+      <div className="page max-w-3xl py-12 lg:py-20">
+        <div aria-live="polite">
+          <h1 className="text-4xl lg:text-6xl">{heading}</h1>
+          <p className="mt-5 text-lg">{text}</p>
+          {order ? <p className="mt-5 font-semibold">Order {order.orderNumber}</p> : null}
         </div>
-      </section>
-    </main>
+        <div className="mt-8 flex flex-wrap items-center gap-6">
+          <Link className="btn" href={order ? (order.linkKey ? `/orders/${order.linkKey}` : `/dashboard/orders/${order.id}`) : href}>
+            {action}
+          </Link>
+          <Link className="link" href="/products">
+            Keep shopping
+          </Link>
+        </div>
+      </div>
+    </ShopFrame>
   );
 
   function getView(): View {
-    if (!isLoading && !accessToken) {
-      return "signed_out";
+    if (isNotHere) {
+      return "not_here";
     }
 
     if (result && result.status !== "processing") {

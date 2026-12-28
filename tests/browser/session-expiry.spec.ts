@@ -48,6 +48,7 @@ async function signIn(page: Page, name: string) {
   await expect(page).toHaveURL(/\/dashboard$/);
   return {
     count: (call: string) => calls.filter((other) => other === call).length,
+    sent: (start: string) => calls.filter((call) => call.startsWith(start)).length,
     async expire() {
       await page.waitForLoadState("networkidle");
       await expect.poll(() => latest !== "" && !old.has(latest)).toBe(true);
@@ -67,6 +68,7 @@ function expired(token: string) {
 
 const RENEW = "POST /auth/refresh";
 const mug = "/products/patient-mug-" + run;
+const signInLink = (page: Page) => page.getByRole("banner").getByRole("link", { name: "Sign in" }).first();
 const addToCart = (page: Page) => page.getByRole("button", { name: /^Add to cart/ });
 const inCart = async (name: string) => (await db.cartItem.findMany({ where: { cart: { userId: ids[name] } } })).reduce((sum, { quantity }) => sum + quantity, 0);
 
@@ -79,18 +81,19 @@ test("a shopper can still add to the cart after a long look around", async ({ pa
   for (const quantity of [1, 2]) {
     await session.expire();
     await addToCart(page).click();
-    await expect(page.getByText("Added to cart.")).toBeVisible();
+    await expect(page.getByText("It’s in your cart.")).toBeVisible();
     await expect.poll(() => inCart("shopper")).toBe(quantity);
     expect(session.count(RENEW)).toBe(1);
   }
 });
 
 test("several requests at once renew the sign-in once", async ({ page }) => {
-  const session = await signIn(page, "shopper");
+  const session = await signIn(page, "seller");
   await session.expire();
-  await page.getByRole("link", { name: /^Checkout/ }).click();
-  await expect(page.getByRole("heading", { name: "Shipping and payment" })).toBeVisible();
-  await expect.poll(() => session.count("GET /cart/summary") + session.count("GET /users/addresses")).toBeGreaterThan(2);
+  await page.getByRole("link", { name: "Your stall" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect.poll(() => session.sent("GET /seller/")).toBeGreaterThan(3);
+  await expect(page.getByText("Loading")).toHaveCount(0);
   await expect(page.getByText(/expired|signed out/)).toHaveCount(0);
   expect(session.count(RENEW)).toBe(1);
 });
@@ -98,12 +101,12 @@ test("several requests at once renew the sign-in once", async ({ page }) => {
 test("a long form keeps what was typed, and saves it", async ({ page }) => {
   const session = await signIn(page, "seller");
   await page.goto("/dashboard/seller/settings");
-  await page.getByLabel("Store description").fill("Mugs for people who take their time.");
-  await page.getByLabel("Seller bio").fill("Written over twenty slow minutes.");
+  await page.getByLabel("What you sell").fill("Mugs for people who take their time.");
+  await page.getByLabel(/^Your story/).fill("Written over twenty slow minutes.");
   await session.expire();
   await page.getByRole("button", { name: "Save settings" }).click();
-  await expect(page.getByText("Store settings saved.")).toBeVisible();
-  await expect(page.getByLabel("Seller bio")).toHaveValue("Written over twenty slow minutes.");
+  await expect(page.getByText("Saved. Shoppers see your changes right away.")).toBeVisible();
+  await expect(page.getByLabel(/^Your story/)).toHaveValue("Written over twenty slow minutes.");
   // Loading the settings again would have replaced anything typed since.
   expect(session.count("GET /seller/store/settings")).toBe(0);
   expect(session.count(RENEW)).toBe(1);
@@ -113,16 +116,16 @@ test("a long form keeps what was typed, and saves it", async ({ page }) => {
 test("an outage during a renewal keeps the form, and signs nobody out", async ({ page }) => {
   const session = await signIn(page, "seller");
   await page.goto("/dashboard/seller/settings");
-  await page.getByLabel("Seller bio").fill("Typed during an outage.");
+  await page.getByLabel(/^Your story/).fill("Typed during an outage.");
   await session.expire();
   await page.route(api + "/auth/refresh", (route) => route.abort());
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("The marketplace isn’t answering. Wait a minute, then try again.")).toBeVisible();
-  await expect(page.getByLabel("Seller bio")).toHaveValue("Typed during an outage.");
+  await expect(page.getByLabel(/^Your story/)).toHaveValue("Typed during an outage.");
   await page.unroute(api + "/auth/refresh");
   await page.getByRole("button", { name: "Save settings" }).click();
-  await expect(page.getByText("Store settings saved.")).toBeVisible();
-  await expect(page.getByLabel("Seller bio")).toHaveValue("Typed during an outage.");
+  await expect(page.getByText("Saved. Shoppers see your changes right away.")).toBeVisible();
+  await expect(page.getByLabel(/^Your story/)).toHaveValue("Typed during an outage.");
 });
 
 test("a sign-in that has really ended asks the person to sign in again", async ({ page }) => {
@@ -134,7 +137,7 @@ test("a sign-in that has really ended asks the person to sign in again", async (
   await endSessions();
   await addToCart(page).click();
   await expect(page.getByText("You’ve been signed out. Please sign in again.")).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Sign in to buy/ })).toBeVisible();
+  await expect(signInLink(page)).toBeVisible();
   expect(session.count(RENEW)).toBe(1);
   expect(await inCart("shopper")).toBe(0);
 
@@ -142,9 +145,12 @@ test("a sign-in that has really ended asks the person to sign in again", async (
   await next.expire();
   await endSessions();
   await page.getByRole("link", { name: "Orders" }).first().click();
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?to=dashboard\/orders$/);
   await expect(page.getByText("You’ve been signed out. Sign in again to carry on.")).toBeVisible();
   await expect(page.getByText(address("shopper"))).toHaveCount(0);
+  // Without its search, this page would show the slips of every order.
+  await page.goto("/dashboard/seller/orders/packing-slips?order=one");
+  await expect(page).toHaveURL(/\/login$/);
 });
 
 test("signing out wins over a renewal that is still under way", async ({ page }) => {
@@ -183,7 +189,7 @@ test("a tab stops as well when another tab couldn’t finish signing out", async
   await expect(otherTab.getByRole("heading", { name: "We couldn’t finish signing you out" })).toBeVisible();
   await session.expire();
   await addToCart(page).click();
-  await expect(page.getByRole("link", { name: /^Sign in to buy/ })).toBeVisible();
+  await expect(signInLink(page)).toBeVisible();
   expect(session.count(RENEW)).toBe(0);
   expect(await inCart("shopper")).toBe(0);
   await expect.poll(() => db.refreshToken.count({ where: { userId: ids.shopper, revokedAt: null } })).toBe(0);

@@ -1,13 +1,20 @@
 "use client";
 
-import Link from "next/link";
-import { FormEvent, useState } from "react";
-import { AccountCard, AccountError, accountButtonClass, AccountText } from "@/components/auth/account-card";
+import Link from "@/components/ui/link";
+import { FormEvent, ReactNode, useState } from "react";
+import { AccountCard, AccountError, AccountText } from "@/components/auth/account-card";
+import { Field } from "@/components/ui/field";
 import { ApiError } from "@/lib/api";
+import { messageFrom } from "@/lib/format";
 
 /** Asks for an email address, then sends that address a link. */
 export function EmailLinkCard({
   buttonLabel,
+  foot = (
+    <Link className="link" href="/login">
+      Back to sign in
+    </Link>
+  ),
   notice,
   send,
   sentText,
@@ -15,8 +22,11 @@ export function EmailLinkCard({
   title,
 }: {
   buttonLabel: string;
+  /** Below the form, for someone who wanted something else. */
+  foot?: ReactNode;
   notice?: string;
   send: (email: string) => Promise<unknown>;
+  /** Follows “If you@example.com”. It must not tell whether we know the address. */
   sentText: string;
   text: string;
   title: string;
@@ -54,12 +64,13 @@ export function EmailLinkCard({
     return (
       <AccountCard title="Check your email">
         <AccountText>
-          If <strong className="break-words text-stone-900">{sentTo}</strong> has an account{sentText}
+          If <strong className="break-words font-semibold">{sentTo}</strong>
+          {sentText}
         </AccountText>
         <AccountText>
           Nothing after a few minutes? Look in your spam folder, or{" "}
           <button
-            className="font-bold text-emerald-700 underline hover:text-emerald-900"
+            className="link"
             onClick={() => setSentTo("")}
             type="button"
           >
@@ -74,31 +85,30 @@ export function EmailLinkCard({
   return (
     <AccountCard title={title}>
       <AccountText>{text}</AccountText>
-      <form className="mt-6 grid gap-4" noValidate onSubmit={handleSubmit}>
+      <form className="mt-6 grid gap-5" noValidate onSubmit={handleSubmit}>
         {notice && !error ? <AccountError>{notice}</AccountError> : null}
-        <label className="grid gap-2">
-          <span className="text-sm font-bold text-stone-700">Email</span>
+        <Field label="Email">
           <input
             aria-describedby={error ? "email-link-error" : undefined}
             aria-invalid={Boolean(error)}
             autoComplete="email"
-            className="h-12 w-full min-w-0 rounded-2xl border border-stone-200 bg-stone-50 px-4 text-sm text-stone-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
+            className="field"
             name="email"
             onChange={(event) => setEmail(event.target.value)}
             type="email"
             value={email}
           />
-        </label>
-        {error ? <div id="email-link-error"><AccountError>{error}</AccountError></div> : null}
-        <button className={accountButtonClass} disabled={isSending} type="submit">
+        </Field>
+        {error ? (
+          <div id="email-link-error">
+            <AccountError>{error}</AccountError>
+          </div>
+        ) : null}
+        <button className="btn" disabled={isSending} type="submit">
           {isSending ? "Sending..." : buttonLabel}
         </button>
       </form>
-      <p className="mt-6 text-sm text-stone-600">
-        <Link className="font-bold text-emerald-700 hover:text-emerald-900" href="/login">
-          Back to sign in
-        </Link>
-      </p>
+      <p className="mt-6">{foot}</p>
     </AccountCard>
   );
 }
@@ -112,5 +122,5 @@ function messageFor(error: unknown) {
     return "We couldn’t send the email. Try again in a few minutes.";
   }
 
-  return error instanceof Error ? error.message : "We couldn’t send the email. Please try again.";
+  return messageFrom(error, "We couldn’t send the email. Please try again.");
 }

@@ -6,6 +6,8 @@ export type Category = {
   name: string;
   slug: string;
   description: string | null;
+  /** Whether something in it costs less than usual right now. */
+  hasSale: boolean;
 };
 
 export function getCategories() {

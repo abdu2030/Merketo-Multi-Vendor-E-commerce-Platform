@@ -1,7 +1,9 @@
-import { AdminDashboardOverview } from "@/components/admin/admin-dashboard-overview";
+import type { Metadata } from "next";
+import { AdminToday } from "@/components/admin/admin-today";
+import { groupFrom } from "@/lib/admin-work";
 
-export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Marketplace admin" };
 
-export default function AdminDashboardPage() {
-  return <AdminDashboardOverview />;
+export default async function Page({ searchParams }: { searchParams: Promise<{ show?: string | string[] }> }) {
+  return <AdminToday show={groupFrom([(await searchParams).show].flat()[0])} />;
 }
