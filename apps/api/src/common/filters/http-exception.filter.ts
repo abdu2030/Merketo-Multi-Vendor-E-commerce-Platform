@@ -49,6 +49,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
         requestId,
         method: request.method,
         path,
+        // The same for everyone who asks for something like it, such as "/api/orders/:orderId".
+        route: (request.route as { path?: unknown } | undefined)?.path,
         statusCode,
         errorName: exception instanceof Error ? exception.name : "UnknownError",
         errorMessage: exception instanceof Error ? exception.message : "Unknown server error",

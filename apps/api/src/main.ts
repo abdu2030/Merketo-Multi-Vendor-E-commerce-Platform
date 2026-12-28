@@ -1,9 +1,10 @@
 import { NestFactory } from "@nestjs/core";
 import { ConfigService } from "@nestjs/config";
-import { ValidationPipe } from "@nestjs/common";
+import { Logger, ValidationPipe } from "@nestjs/common";
 import { ExpressAdapter } from "@nestjs/platform-express";
 import { json, NextFunction, Request, Response, urlencoded } from "express";
 import helmet from "helmet";
+import { setTimeout as wait } from "node:timers/promises";
 import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./common/filters/http-exception.filter";
 import { ResponseInterceptor } from "./common/interceptors/response.interceptor";
@@ -14,6 +15,8 @@ import { createValidationException } from "./common/validation/validation-errors
 import { createCorsOriginHandler, parseCsvList } from "./config/cors.config";
 import { createVisitorReader, isProxy } from "./config/visitor-address";
 import { CART_KEY_HEADER } from "./modules/cart/cart-owner";
+import { ProblemLogger } from "./modules/problems/problem-logger";
+import { ProblemsService } from "./modules/problems/problems.service";
 
 import { SharedRateCounter } from "./common/middleware/shared-rate-counter";
 
@@ -21,10 +24,21 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, new ExpressAdapter(), {
     bodyParser: false
   });
+  const problems = app.get(ProblemsService);
+  app.useLogger(new ProblemLogger(problems));
+  let stopping: Promise<void> | undefined;
+  process.on("uncaughtException", (error) => void (stopping ??= stop(error, problems)));
   const config = app.get(ConfigService);
   const corsOrigins = parseCsvList(
     config.get<string>("CORS_ORIGIN") ?? "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001"
   );
+  const shop = config.get<string>("FRONTEND_URL");
+
+  // Every page would only say that it can't reach us, so nobody else can tell.
+  if (shop && !corsOrigins.includes(new URL(shop).origin)) {
+    new Logger("Settings").error("CORS_ORIGIN doesn't have the address in FRONTEND_URL, so the shop can't use the API.");
+  }
+
   const express = app.getHttpAdapter().getInstance();
 
   express.disable("x-powered-by");
@@ -94,6 +108,13 @@ async function bootstrap() {
   const host = config.get<string>("BIND_HOST");
   if (host) await app.listen(port, host);
   else await app.listen(port);
+}
+
+/** After a mistake that nobody caught, the host has to start us again. Whoever repairs it needs to know what it was. */
+async function stop(error: Error, problems: ProblemsService) {
+  new Logger("The API stopped").fatal(error.stack ?? error.message);
+  await Promise.race([problems.save(), wait(5_000)]).catch(() => undefined);
+  process.exit(1);
 }
 
 function captureRawBody(req: Request & { rawBody?: Buffer }, _res: Response, buffer: Buffer) {

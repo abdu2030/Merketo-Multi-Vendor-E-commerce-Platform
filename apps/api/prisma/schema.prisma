@@ -371,6 +371,33 @@ model EmptySearch {
   @@map("empty_searches")
 }
 
+enum ProblemKind {
+  /// We couldn't do what someone asked.
+  REQUEST
+  /// Something that we do by ourselves, such as sending emails.
+  BACKGROUND
+  /// A page that couldn't be shown, or that broke while someone used it.
+  PAGE
+}
+
+/// Something that went wrong, until an administrator says that it is solved. It never says who it happened to.
+model Problem {
+  id        String      @id @default(cuid())
+  /// The same for whatever goes wrong in the same way, so that it is one problem however often it happens.
+  key       String      @unique
+  kind      ProblemKind
+  /// Such as "POST /checkout/session".
+  place     String
+  /// For whoever repairs it.
+  message   String
+  count     Int         @default(1)
+  firstAt   DateTime
+  lastAt    DateTime
+  emailedAt DateTime?
+
+  @@map("problems")
+}
+
 /// What the marketplace keeps of the price of a thing, in categories where it isn't the usual fee.
 model FeeRate {
   id          String    @id @default(cuid())
