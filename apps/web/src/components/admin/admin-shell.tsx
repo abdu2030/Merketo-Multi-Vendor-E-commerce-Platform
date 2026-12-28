@@ -61,8 +61,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
           { count: stats?.pendingApprovals.products, href: "/dashboard/admin/products", label: "Products to review" },
           { count: stats?.reportedReviews, href: "/dashboard/admin/reviews", label: "Reviews" },
           { count: stats?.reportedChats, href: "/dashboard/admin/messages", label: "Messages" },
-          // It hardly ever happens, so most days there is nothing to see.
+          // These hardly ever happen, so most days there is nothing to see.
           ...(stats?.stuckPayments ? [{ count: stats.stuckPayments, href: "/dashboard/admin/stuck-payments", label: "Stuck payments" }] : []),
+          ...(stats?.problems ? [{ count: stats.problems, href: "/dashboard/admin/problems", label: "Problems" }] : []),
           { href: "/dashboard/admin/reports", label: "Reports" },
           { href: "/dashboard/admin/categories", label: "Categories" },
           { href: "/dashboard/admin/discounts", label: "Discount codes" },

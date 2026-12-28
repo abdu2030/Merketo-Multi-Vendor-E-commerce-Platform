@@ -58,6 +58,8 @@ export type AdminDashboardStats = {
   /** Reviews that someone reported, and nobody decided about yet. */
   reportedReviews: number;
   reportedChats: number;
+  /** What went wrong in the shop, and nobody has solved yet. */
+  problems: number;
   /** Payouts that a stall doesn't have yet. */
   unsentPayouts: number;
   /** How many decisions those are: someone sends a whole Friday at once, and looks at each one that came back. */
