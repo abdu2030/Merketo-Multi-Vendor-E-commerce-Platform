@@ -77,7 +77,12 @@ export function ProductSheet({ live, product, store }: { live?: Live; product: S
             <SendBack size={24} />
             <p>
               <strong className="font-semibold">{RETURN_DAYS} days to return it</strong>
-              <span className="block text-sm text-muted">{WHO_PAYS_TO_RETURN}</span>
+              <span className="block text-sm text-muted">
+                {WHO_PAYS_TO_RETURN}{" "}
+                <Link className="text-ink underline underline-offset-4" href="/returns">
+                  How returns work
+                </Link>
+              </span>
             </p>
           </div>
           <div className="flex gap-3">

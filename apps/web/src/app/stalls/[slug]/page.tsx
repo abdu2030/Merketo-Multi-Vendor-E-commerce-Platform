@@ -231,7 +231,12 @@ function About({ country, stall: { delivery, deliveryNote, description, name, op
             <p className="mt-2 whitespace-pre-line break-words">
               You have {RETURN_DAYS} days to return what you bought.{returnsNote ? ` ${returnsNote}` : ""}
             </p>
-            <p className="mt-1 text-sm">{WHO_PAYS_TO_RETURN}</p>
+            <p className="mt-1 text-sm">
+              {WHO_PAYS_TO_RETURN}{" "}
+              <Link className="link" href="/returns">
+                How returns work
+              </Link>
+            </p>
           </div>
         </div>
       </div>
