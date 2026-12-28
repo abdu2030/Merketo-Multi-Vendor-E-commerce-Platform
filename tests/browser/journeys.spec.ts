@@ -18,9 +18,12 @@ const password = "Aa1-" + randomUUID();
 const adminId = process.env.MARKETO_E2E_ADMIN_ID!;
 const adminEmail = adminId + "@example.invalid";
 const seller = `journey-seller-${run}@example.invalid`;
+const buyer = `journey-buyer-${run}@example.invalid`;
 const visitor = `journey-visitor-${run}@example.invalid`;
+const doubter = `journey-doubter-${run}@example.invalid`;
 const stall = "Pots " + short;
 const jug = "Journey jug " + short;
+const bowl = "Journey bowl " + short;
 const category = "Journeys " + short;
 const picture = { name: "photo.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") };
 
@@ -321,4 +324,105 @@ test("the stall gets its money, and every cent is accounted for", async ({ brows
   await expect(figure(page, "Sent to you so far")).toContainText("$47.00");
   await expect(figure(page, "Later")).toContainText("$0.00");
   expect(await moneyOf()).toEqual({ kept: 5300, fee: 600, forStall: 4700 });
+});
+
+test("a buyer gets money back for what can't be sent and for what they return, and the stall is paid for the rest", async ({ browser, page }) => {
+  // The first jug went through our check above, so this one doesn't have to.
+  const { categoryId, storeId } = await db.product.findFirstOrThrow({ where: { title: jug } });
+  await db.product.create({ data: { categoryId, storeId, title: bowl, slug: "journey-bowl-" + run, description: "Fixture", priceCents: 1800, stockQuantity: 3, status: "APPROVED" } });
+
+  // They fill their cart first, and it is still full after they made an account on the way.
+  await add(page, jug, 2);
+  await add(page, bowl);
+  await page.getByRole("link", { name: "sign in", exact: true }).click();
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await register(page, "Bethel Buyer", buyer);
+  await expect(page).toHaveURL(/\/cart$/);
+  await page.getByRole("button", { name: "Check out, $68.00" }).click();
+  await fillAddress(page);
+  await pay(page, "$71.00");
+  expect([await stockOf(jug), await stockOf(bowl)]).toEqual([0, 2]);
+
+  // The stall can't send the bowl after all.
+  const stallPage = await (await browser.newContext()).newPage();
+  await openEmailAndSignIn(stallPage, seller, "seller-new-order", "Manage order");
+  // The visitor's order is there too, and this one is newer.
+  const order = main(stallPage).getByRole("listitem").filter({ hasText: "Bethel Buyer" });
+  await order.getByRole("button", { name: "Cancel or give money back for " + bowl }).click();
+  const back = stallPage.getByRole("dialog");
+  await expect(back.getByLabel("Dollars back for " + bowl)).toHaveValue("18.00");
+  await back.getByLabel("Reason").fill("The glaze needs another week");
+  await back.getByRole("button", { name: "Give back $18.00" }).click();
+  await expect(main(stallPage).getByText(/gets \$18\.00 back\./)).toBeVisible();
+  // All of it went back, and the jugs still can.
+  await expect(order.getByRole("button", { name: /money back for/ })).toHaveCount(1);
+  await order.getByLabel("Status").selectOption("DELIVERED");
+  await order.getByRole("button", { name: "Save and tell the buyer" }).click();
+  await expect(order.getByText(/^Delivered \d/)).toBeVisible();
+
+  await page.context().clearCookies();
+  await openEmailAndSignIn(page, buyer, "order-refund", "View order");
+  await expect(page.getByRole("complementary").getByText(/\$18\.00/).first()).toBeVisible();
+
+  // One of the jugs isn't what they wanted.
+  await page.getByRole("button", { name: "Return something to " + stall }).click();
+  const ask = page.getByRole("dialog");
+  await ask.getByRole("checkbox", { name: new RegExp(jug) }).check();
+  await ask.getByLabel("How many of " + jug).selectOption("1");
+  await ask.getByLabel("Why?").selectOption("I changed my mind");
+  await expect(ask.getByText(`You get $25.00 back when ${stall} has it.`)).toBeVisible();
+  await ask.getByRole("button", { name: "Ask " + stall }).click();
+  await expect(main(page).getByText(`We asked ${stall}. You get an email when they answer.`)).toBeVisible();
+
+  await openEmail(stallPage, seller, "seller-order-return", "Answer the buyer");
+  await stallPage.getByRole("button", { name: "Answer", exact: true }).click();
+  const answer = stallPage.getByRole("dialog", { name: "Answer this return" });
+  await answer.getByRole("radio", { name: /^Let them send it back/ }).check();
+  await answer.getByLabel("Where should they send it?").fill("Bole Road 14, Addis Ababa");
+  await answer.getByRole("button", { name: "Send your answer" }).click();
+  await expect(main(stallPage).getByText("Saved. We told the buyer where to send it.")).toBeVisible();
+
+  await openEmail(page, buyer, "order-return", "View order");
+  await page.getByRole("button", { name: "I’ve sent it" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Tell " + stall }).click();
+  await expect(main(page).getByText(`Thank you. ${stall} knows that it’s on its way.`)).toBeVisible();
+
+  await openEmail(stallPage, seller, "seller-order-return", "See your returns");
+  await stallPage.getByRole("button", { name: "Give money back" }).click();
+  await stallPage.getByRole("dialog").getByRole("button", { name: "Give back $25.00" }).click();
+  await expect(main(stallPage).getByText("The buyer gets $25.00 back.")).toBeVisible();
+  expect(await stockOf(jug)).toBe(1);
+
+  await threeWeeksGoBy();
+  const admin = await (await browser.newContext()).newPage();
+  // One jug of $25, less our 12%, and the $3 for delivery.
+  await sendPayout(admin, "$25.00", "FT-2");
+  await admin.context().close();
+  await openEmail(stallPage, seller, "payout", "See what is in it");
+  await title(stallPage, "$25.00");
+  await main(stallPage).getByRole("link", { name: "Back to your payouts" }).click();
+  await expect(figure(stallPage, "Sent to you so far")).toContainText("$72.00");
+  await stallPage.context().close();
+  expect(await moneyOf()).toEqual({ kept: 5300 + 2800, fee: 600 + 300, forStall: 4700 + 2500 });
+});
+
+test("a visitor who thinks again gets everything back, and nobody is owed anything for it", async ({ page }) => {
+  const before = [await moneyOf(), await stockOf(bowl)];
+  await add(page, bowl);
+  await page.getByRole("button", { name: "Check out, $18.00" }).click();
+  await page.getByLabel("Email").fill(doubter);
+  await page.getByLabel("Full name").fill("Dawit Doubter");
+  await fillAddress(page);
+  await pay(page, "$21.00");
+  await openEmail(page, doubter, "order-confirmation", "View order");
+  await page.getByRole("button", { name: "Cancel order" }).click();
+  await page.getByRole("button", { name: "Yes, cancel it" }).click();
+  await expect(main(page).getByText("Cancelled. You get $21.00 back.")).toBeVisible();
+  await title(page, "This order was cancelled");
+  expect([await moneyOf(), await stockOf(bowl)]).toEqual(before);
+
+  // The stall hears that it shouldn't send it, and it isn't on its list.
+  await openEmailAndSignIn(page, seller, "seller-order-refund", "See your orders");
+  await page.goto("/dashboard/seller");
+  await title(page, "Nothing to send right now");
 });
