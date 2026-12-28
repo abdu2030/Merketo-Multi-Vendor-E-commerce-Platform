@@ -1,6 +1,6 @@
 # Reports
 
-How the marketplace did in some days: the sales, the orders, the stalls that sold most, and what people looked for without finding it. Only administrators see them, on `/dashboard/admin/reports`. The code is in `apps/api/src/modules/reports`.
+How the marketplace did in some days: the sales, the orders, the stalls that sold most, what people looked for without finding it, and how often someone came to the shop. Only administrators see them, on `/dashboard/admin/reports`. The code is in `apps/api/src/modules/reports`.
 
 ## What counts
 
@@ -21,7 +21,7 @@ Each file has everything for the same days, also what doesn't fit on the page:
 | --- | --- |
 | `orders` | Each order that was paid, also when it was cancelled later |
 | `stalls` | Each stall in those orders, also when all of its orders were cancelled |
-| `days` | Each day |
+| `days` | Each day, with its visits, orders and sales |
 | `searches` | Each search without results, up to the 5,000 most common |
 
 They have no names, email addresses or street addresses of buyers, because files get passed on. The country is in there.
@@ -43,3 +43,7 @@ The table `empty_searches` counts what people looked for in the whole shop witho
 - When counting goes wrong, the shopper still gets their page.
 
 Every visit to that page counts. Someone who opens the same search again counts twice.
+
+## Visits
+
+How often someone came to the shop, and the ten sites that sent most of them. See [alerts.md](alerts.md#visits) for what counts and what we keep.
