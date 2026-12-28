@@ -8,7 +8,7 @@ import { isWaiting } from "../returns/what-can-come-back";
 const DAY = 86_400_000;
 const FRIDAY = 5;
 /** Time for the buyer to look at it. What goes back later comes off the next payout. The web app says the same number in lib/payouts.ts. */
-const DAYS_AFTER_ARRIVAL = 7;
+export const DAYS_AFTER_ARRIVAL = 7;
 
 /** The first Friday from this day on, both such as "2027-01-01". Every day here is counted in UTC, so that all servers agree. */
 export function fridayFrom(day: string) {
@@ -69,6 +69,6 @@ export function readyFrom({ balanceLines, deliveries: [delivery], items, placedA
 }
 
 /** The buyer may still get money back: the stall hasn't answered, or the buyer asked us to look at its answer. */
-function isUndecided({ answeredBy, helpAskedAt, status }: WaitingOrder["returns"][number]) {
+export function isUndecided({ answeredBy, helpAskedAt, status }: WaitingOrder["returns"][number]) {
   return isWaiting(status) || (helpAskedAt !== null && answeredBy === RefundDecider.SELLER && status !== ReturnStatus.WITHDRAWN);
 }
