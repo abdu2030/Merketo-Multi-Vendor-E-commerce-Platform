@@ -1,11 +1,12 @@
-// What goes wrong in the shop is kept, once for each mistake, and without saying who it happened to.
+// What goes wrong in the shop is kept, and the administrators get an email about it, but not a hundred.
 // These tests run the compiled code against a real PostgreSQL database, which can already hold problems.
-const { test, after, beforeEach } = require("node:test");
+const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
 
+const { AlertMailer } = require("../apps/api/dist/modules/problems/alert-mailer.service");
 const { ProblemLogger } = require("../apps/api/dist/modules/problems/problem-logger");
 const { ProblemsService } = require("../apps/api/dist/modules/problems/problems.service");
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
@@ -15,23 +16,37 @@ const db = new PrismaClient({ datasourceUrl: database });
 const prisma = new PrismaService({ get: (key) => (key === "DATABASE_URL" ? database : undefined) });
 // Without digits, because a long number would be left out of a problem.
 const run = randomUUID().slice(0, 8).replace(/\d/g, (digit) => "ghijklmnop"[digit]);
+const admin = `alerts-${run}@example.invalid`;
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const start = Date.now();
 const at = (ms) => new Date(start + ms);
 
-/** An API with its own memory. */
-const startApi = () => ({ problems: new ProblemsService(prisma) });
+/** An API with its own memory. `sent` is what this administrator got. */
+function startApi({ on = prisma, isConfigured = true, works = () => true } = {}) {
+  const sent = [];
+  const problems = new ProblemsService(on);
+  const mail = { isConfigured: () => isConfigured, sendQueuedEmail: async (job) => works(job) && (job.to !== admin || Boolean(sent.push(job))) };
+
+  return { alerts: new AlertMailer(on, mail, problems), problems, sent };
+}
 
 const mistake = (message, place = `POST /${run}`) => ({ kind: "REQUEST", place, message });
 const ours = { place: { contains: run } };
 
-// What other tests left behind would be counted too.
+before(async () => {
+  await db.user.create({ data: { email: admin, fullName: "Abeba Admin", passwordHash: "unused", role: "ADMIN" } });
+});
+
 beforeEach(async () => {
+  // What other tests left behind would be in these emails too.
   await db.problem.deleteMany();
+  await startApi().alerts.run(at(0));
 });
 
 after(async () => {
   await db.problem.deleteMany({ where: ours });
+  await db.user.delete({ where: { email: admin } });
   await Promise.all([db.$disconnect(), prisma.$disconnect()]);
 });
 
@@ -79,13 +94,111 @@ test("strangers can't keep our own mistakes out of the list", async () => {
   assert.equal(await db.problem.count({ where: { ...ours, kind: "REQUEST" } }), 1);
 });
 
-test("signs that the database can't keep don't stop the rest", async () => {
-  const { problems } = startApi();
+test("signs that the database can't keep don't stop the alerts", async () => {
+  const { alerts, problems, sent } = startApi();
   problems.note({ kind: "PAGE", place: `/${run}`, message: "Zero\0 and half an emoji \ud83d" });
   problems.note(mistake("Error: Ours"));
-  await problems.save();
-  assert.equal(await db.problem.count({ where: ours }), 2);
+  await alerts.run(at(MINUTE));
+  assert.deepEqual(sent.map(({ kind, problems }) => [kind, problems.length]), [["problem-alert", 2]]);
   assert.equal(await db.problem.count({ where: { ...ours, message: "Zero and half an emoji " } }), 1);
+
+  // Whatever else can't be saved doesn't mean that the database is away.
+  problems.save = async () => { throw new Error("No room"); };
+  for (let minute = 2; minute < 10; minute++) await alerts.run(at(minute * MINUTE));
+  assert.equal(sent.length, 1);
+});
+
+test("the first problem is emailed right away, and the rest once an hour", async () => {
+  const { alerts, problems, sent } = startApi();
+  problems.note(mistake("Error: First"));
+  problems.note(mistake("Error: First"));
+  await alerts.run(at(MINUTE));
+  assert.deepEqual(sent, [{ kind: "problem-alert", to: admin, recipientName: "Abeba Admin", problems: [{ kind: "REQUEST", place: `POST /${run}`, count: 2 }] }]);
+
+  // More of the same isn't news. Something else waits until the hour is over.
+  problems.note(mistake("Error: First"), at(2 * MINUTE));
+  problems.note(mistake("Error: Second", `GET /${run}`));
+  problems.note(mistake("Error: Third", `PUT /${run}`));
+  await alerts.run(at(30 * MINUTE));
+  assert.equal(sent.length, 1);
+  await Promise.all([alerts.run(at(62 * MINUTE)), startApi().alerts.run(at(62 * MINUTE))]);
+  await alerts.run(at(63 * MINUTE));
+  const later = sent.slice(1).flatMap((email) => email.problems.map(({ place }) => place));
+  assert.ok(later.every((place) => place !== `POST /${run}`) && later.length <= 2);
+
+  // A day later it doesn't happen any more. And then it does, so nobody has looked at it.
+  await alerts.run(at(25 * HOUR));
+  assert.ok(sent.slice(1).every((email) => email.problems.every(({ place }) => place !== `POST /${run}`)));
+  problems.note(mistake("Error: First"), at(25 * HOUR));
+  await alerts.run(at(27 * HOUR));
+  assert.deepEqual(sent.at(-1).problems, [{ kind: "REQUEST", place: `POST /${run}`, count: 4 }]);
+  // And after this it didn't happen any more.
+  await alerts.run(at(60 * HOUR));
+  assert.equal(sent.at(-1).problems[0].count, 4);
+});
+
+test("solving one problem doesn't bring the next email sooner", async () => {
+  const { alerts, problems, sent } = startApi();
+  for (const [minute, emails] of [[1, 1], [30, 1], [62, 2]]) {
+    problems.note(mistake(`Error: ${"x".repeat(minute)}`));
+    await alerts.run(at(minute * MINUTE));
+    assert.equal(sent.length, emails);
+    if (minute === 1) await db.problem.deleteMany({ where: ours });
+  }
+});
+
+test("an administrator who can't get emails doesn't keep the others from getting them", async () => {
+  const other = await db.user.create({ data: { email: `a'${admin}`, fullName: "First In Line", passwordHash: "unused", role: "ADMIN", createdAt: new Date(0) } });
+  try {
+    const { alerts, problems, sent } = startApi({ works: (job) => { if (job.to === other.email) throw new Error("Email address is invalid."); return true; } });
+    problems.note(mistake("Error: First"));
+    await alerts.run(at(MINUTE));
+    assert.equal(sent.length, 1);
+  } finally {
+    await db.user.delete({ where: { id: other.id } });
+  }
+});
+
+test("an email that didn't get out goes out later", async () => {
+  let works = false;
+  const { alerts, problems, sent } = startApi({ works: () => works });
+  problems.note(mistake("Error: First"));
+  await alerts.run(at(MINUTE));
+  assert.equal((await db.problem.findFirst({ where: ours })).emailedAt, null);
+  works = true;
+  await alerts.run(at(2 * MINUTE));
+  assert.equal(sent.length, 0, "it waits a little before it tries again");
+  await alerts.run(at(12 * MINUTE));
+  assert.equal(sent.length, 1);
+
+  // Without an email address to send from, everything is still in the list.
+  const silent = startApi({ isConfigured: false });
+  silent.problems.note(mistake("Error: Silent"));
+  await silent.alerts.run(at(3 * HOUR));
+  assert.equal(silent.sent.length, 0);
+  assert.equal((await db.problem.findFirst({ where: { ...ours, message: "Error: Silent" } })).emailedAt, null);
+});
+
+test("the administrators hear it when the database stays away, and nothing is lost", async () => {
+  let isAway = false;
+  const refuse = async () => { throw new Error("Can't reach database server"); };
+  const on = { user: { findMany: (query) => (isAway ? refuse() : db.user.findMany(query)) },
+    problem: new Proxy(db.problem, { get: (target, name) => (isAway && typeof target[name] === "function" ? refuse : target[name]) }) };
+  const { alerts, problems, sent } = startApi({ on });
+  await alerts.run(at(0));
+  isAway = true;
+  problems.note(mistake("Error: Can't reach database server"), at(MINUTE));
+  for (let minute = 1; minute < 30; minute++) await alerts.run(at(minute * MINUTE));
+  assert.deepEqual(sent, [{ kind: "database-away", to: admin, recipientName: "Abeba Admin", since: at(MINUTE).toISOString() }]);
+
+  isAway = false;
+  await alerts.run(at(30 * MINUTE));
+  assert.equal((await db.problem.findFirst({ where: ours })).count, 1);
+  assert.equal(sent.at(-1).kind, "problem-alert");
+  // It goes away again right after, for a short time. That isn't worth another email.
+  isAway = true;
+  for (let minute = 31; minute < 60; minute++) await alerts.run(at(minute * MINUTE));
+  assert.equal(sent.length, 2);
 });
 
 test("whatever the API writes to its log as a mistake becomes a problem, without saying who it happened to", async () => {

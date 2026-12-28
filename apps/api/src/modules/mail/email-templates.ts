@@ -708,7 +708,7 @@ export function renderBackInStockEmail(input: BackInStockEmailInput): EmailTempl
   };
 }
 
-function buildText(
+export function buildText(
   recipientName: string,
   heading: string,
   body: string[],
@@ -753,7 +753,7 @@ function formatMoney(totalCents: number, currency: string) {
   }
 }
 
-function emailLayout(input: {
+export function emailLayout(input: {
   preheader: string;
   heading: string;
   greeting?: string;

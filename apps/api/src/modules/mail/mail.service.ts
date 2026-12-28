@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import nodemailer, { Transporter } from "nodemailer";
+import { renderDatabaseAwayEmail, renderProblemAlertEmail } from "./alert-templates";
 import {
   renderBackInStockEmail,
   renderChatEmail,
@@ -183,6 +184,10 @@ export class MailService implements OnModuleDestroy {
         return renderStallOpenEmail({ ...job, stallUrl: `${this.frontendUrl}/stalls/${encodeURIComponent(job.storeSlug)}` });
       case "payout-account":
         return renderPayoutAccountEmail({ ...job, payoutsUrl: `${this.frontendUrl}/dashboard/seller/payouts`, resetUrl: `${this.frontendUrl}/password-reset` });
+      case "database-away":
+        return renderDatabaseAwayEmail({ ...job, shopUrl: this.frontendUrl });
+      case "problem-alert":
+        return renderProblemAlertEmail({ ...job, problemsUrl: `${this.frontendUrl}/dashboard/admin/problems` });
       case "payout":
         return renderPayoutEmail({ ...job, payoutsUrl: `${this.frontendUrl}/dashboard/seller/payouts` });
       case "order-links":
