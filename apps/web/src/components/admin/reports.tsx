@@ -23,7 +23,7 @@ const periods: { label: string; name: UsualPeriod }[] = [
 const files: { file: ReportFile; label: string; text: string }[] = [
   { file: "orders", label: "Orders", text: "A line for each order: what was paid, given back and kept as our fee. Without names and addresses." },
   { file: "stalls", label: "Stalls", text: "Every stall that had an order, with its sales, delivery and our fee." },
-  { file: "days", label: "Sales by day", text: "The orders and sales of each day." },
+  { file: "days", label: "Sales by day", text: "The visits, orders and sales of each day." },
   { file: "searches", label: "Searches without results", text: "Everything people looked for in vain, and how often." }
 ];
 
@@ -111,7 +111,7 @@ function ReportOf({ from, to }: Period) {
 }
 
 function Results({ report }: { report: Report }) {
-  const { before, sales, searches, stalls } = report;
+  const { before, sales, searches, stalls, visits } = report;
   const daysBefore = before.days === 1 ? "the day before" : `in the ${before.days} days before`;
 
   return (
@@ -136,6 +136,7 @@ function Results({ report }: { report: Report }) {
       <div className="mt-12 grid gap-x-14 gap-y-10 lg:grid-cols-2">
         <BestStalls stalls={stalls} />
         <EmptySearches searches={searches} />
+        <Visits before={`${formatCount(before.visits)} ${daysBefore}`} visits={visits} />
       </div>
       <Files days={report} />
     </>
@@ -203,6 +204,33 @@ function EmptySearches({ searches: { count, words } }: { searches: Report["searc
       ) : (
         <p className="mt-3 text-muted">There are none from these days. We keep them for 400 days.</p>
       )}
+    </section>
+  );
+}
+
+/** How often someone came to the shop, and from where. */
+function Visits({ before, visits: { count, sources } }: { before: string; visits: Report["visits"] }) {
+  return (
+    <section aria-labelledby="visits">
+      <h2 className="text-[1.375rem]" id="visits">
+        Visits
+      </h2>
+      <p className="figure mt-3 text-3xl">{formatCount(count)}</p>
+      <p className="mt-1 text-sm text-muted">{before}</p>
+      {count ? (
+        <ul className="mt-5 border-b border-line">
+          {sources.map(({ count: visits, name }) => (
+            <li className="flex items-baseline justify-between gap-4 border-t border-line py-3" key={name}>
+              <span className="min-w-0 break-words">
+                {name || "Straight to us"}
+                {name ? null : <span className="block text-sm text-muted">From an app, a bookmark, or by typing the address</span>}
+              </span>
+              <span className="flex-none font-semibold">{plural(visits, "visit")}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="mt-3 text-sm text-muted">We count without cookies, and keep nothing about the visitor. Robots, administrators and browsers that ask not to be followed aren’t in here.</p>
     </section>
   );
 }

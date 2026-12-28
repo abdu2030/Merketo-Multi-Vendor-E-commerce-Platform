@@ -4,6 +4,7 @@ import { Familjen_Grotesk, Hanken_Grotesk } from "next/font/google";
 import { preconnect } from "react-dom";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { SavedProvider } from "@/components/saved/saved-provider";
+import { CountVisit } from "@/components/shop/count-visit";
 import { KeepFocus } from "@/components/ui/keep-focus";
 import { WatchPage } from "@/components/ui/watch-page";
 import { API_URL } from "@/lib/api";
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <KeepFocus />
         <WatchPage />
         <AuthProvider>
+          <CountVisit />
           <SavedProvider>{children}</SavedProvider>
         </AuthProvider>
       </body>

@@ -1,5 +1,5 @@
-// What breaks in the shop gets to its administrators, without anything about who it happened to.
-import { test, expect, Page } from "@playwright/test";
+// What breaks in the shop gets to its administrators, and so does the number of visits, without anything about the visitor.
+import { test, expect, BrowserContext, Page, Request } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
@@ -15,9 +15,11 @@ test.beforeAll(async () => {
   await db.user.upsert({ where: { id: adminId }, update: { passwordHash, role: "ADMIN", adminTotpLastStep: null },
     create: { id: adminId, email: adminId + "@example.invalid", fullName: "Fixture Administrator", passwordHash, role: "ADMIN" } });
   await db.problem.deleteMany();
+  await db.visit.deleteMany();
 });
 test.afterAll(async () => {
   await db.problem.deleteMany();
+  await db.visit.deleteMany();
   // Another test makes this person itself, starting as a buyer.
   await db.user.delete({ where: { id: adminId } });
   await db.$disconnect();
@@ -90,4 +92,61 @@ test("an address that nobody can type isn't a mistake of the shop", async ({ req
   // Problems are written down every two seconds.
   await new Promise((resolve) => setTimeout(resolve, 2500));
   expect(await kept()).toEqual([]);
+});
+
+test("a visit is counted once, with the site it came from and nothing about the visitor", async ({ browser, page }) => {
+  const contexts: BrowserContext[] = [];
+  /** A browser that doesn't say that a program is using it. `sent` is what it told about its visits. */
+  async function openBrowser(change = () => {}) {
+    const context = await browser.newContext({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" });
+    await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false }));
+    await context.addInitScript(change);
+    contexts.push(context);
+    const sent: Request[] = [];
+    const tab = await context.newPage();
+    tab.on("request", (one) => one.url() === api + "/visits" && one.method() === "POST" && sent.push(one));
+    return { sent, tab };
+  }
+  /** Until the page knows who is signed in, which is when it counts. */
+  const open = async (tab: Page, address: string, referer?: string) => {
+    const known = tab.waitForResponse((answer) => answer.url() === api + "/auth/refresh");
+    await tab.goto(address, { referer });
+    await known;
+    await expect(tab.getByRole("banner").getByRole("link", { name: "Sign in" })).toBeVisible();
+  };
+
+  const { sent, tab } = await openBrowser();
+  await open(tab, "/", "https://www.google.com/");
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].postDataJSON()).toEqual({ from: "www.google.com" });
+  expect(Object.keys(await sent[0].allHeaders())).not.toContain("cookie");
+  // Looking around, a reload and a new tab from our own page are the same visit.
+  await tab.getByRole("banner").getByRole("link", { name: "Sign in" }).click();
+  await expect(tab).toHaveURL(/\/login$/);
+  await tab.reload();
+  await expect(tab.getByRole("button", { name: "Sign in" })).toBeEnabled();
+  await open(tab, "/stalls", web + "/");
+  // So is the way back from the payment page.
+  await tab.goto("/checkout/success", { referer: "https://checkout.stripe.com/" });
+  await expect(main(tab)).toBeVisible();
+  expect(sent).toHaveLength(1);
+
+  const typed = await openBrowser();
+  await open(typed.tab, "/stalls");
+  await expect.poll(() => typed.sent.length).toBe(1);
+
+  const quiet = await openBrowser(() => Object.defineProperty(Navigator.prototype, "globalPrivacyControl", { get: () => true }));
+  await open(quiet.tab, "/");
+  await expect(quiet.tab.getByRole("main")).toBeVisible();
+  expect(quiet.sent).toHaveLength(0);
+
+  await expect.poll(async () => (await db.visit.findMany({ orderBy: { source: "asc" }, select: { source: true, count: true } }))).toEqual([{ source: "", count: 1 }, { source: "google.com", count: 1 }]);
+  await Promise.all(contexts.map((context) => context.close()));
+
+  await signIn(page);
+  await page.goto("/dashboard/admin/reports");
+  const visits = page.getByRole("region", { name: "Visits" });
+  await expect(visits).toContainText(/^Visits20 in the 30 days before/);
+  await expect(visits.getByRole("listitem")).toHaveText([/^Straight to us.*1 visit$/, /^google\.com1 visit$/]);
+  expect(await findBarriers(page)).toEqual([]);
 });
