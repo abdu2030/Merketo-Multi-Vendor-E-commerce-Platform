@@ -183,6 +183,9 @@ test("a seller gives back a part, and then cancels something", async ({ page }) 
   await expect(main(page).getByRole("alert")).toHaveText("This order has just changed. Look at it again before you decide.");
   await expect(row("Refund bowl").getByText("Cancelled", { exact: true })).toBeVisible();
   await expect(row("Refund bowl").getByLabel("Status")).toHaveCount(0);
+  // There is still money to give back for the mug, but not for this.
+  await expect(row("Refund bowl").getByRole("button", { name: /money back/ })).toHaveCount(0);
+  await expect(row("Refund mug").getByRole("button", { name: /money back/ })).toBeVisible();
   expect(await db.refund.count({ where: { orderId: ids.PART } })).toBe(2);
 
   // The buyer cancels the mug while this page is open. Saving says so, and shows it.
