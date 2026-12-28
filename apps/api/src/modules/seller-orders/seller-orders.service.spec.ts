@@ -40,16 +40,14 @@ describe("SellerOrdersService", () => {
     expect(result.items[0]).toMatchObject({
       id: "order_item_1",
       productTitle: "Seller Product",
-      buyer: {
-        id: "buyer_1",
-        email: "buyer@example.com"
-      },
       // Not what the other stall in the same order charges.
       delivery: { priceCents: 600, sendBy: "2026-07-02" },
       left: { totalCents: 2540, deliveryCents: 540, items: [{ itemId: "order_item_1", amountCents: 2000 }] },
       refunds: [{ id: "refund_1", amountCents: 250, reason: "A scratch" }],
       shippingAddress: { line1: "123 Market Street", city: "Addis Ababa", country: "Ethiopia", phone: "+1 555 0100" }
     });
+    expect(result.items[0].buyer).toEqual({ fullName: "Buyer One" });
+    expect(JSON.stringify(result)).not.toContain("buyer@example.com");
     expect(JSON.stringify(result)).not.toContain("9900");
     // What the buyer calls the address is theirs.
     expect(JSON.stringify(result)).not.toContain("Mum’s house");

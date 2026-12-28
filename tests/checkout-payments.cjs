@@ -677,10 +677,13 @@ test("a visitor pays with only an email, and the link in it opens the order", as
   const { items: [sold] } = await sellerOrders.getAll(sellerId, {});
   const managed = await new AdminOrdersService(prisma, {}).getOne(id);
   assert.deepEqual([sold.shippingAddress.line1, sold.shippingAddress.phone], [contact.line1, contact.phone]);
-  for (const seen of [sent, sold, managed]) {
-    assert.deepEqual([seen.buyer.fullName, seen.buyer.email], [contact.fullName, contact.email]);
-    assert.ok(!JSON.stringify(seen).includes(linkKey));
+  assert.deepEqual([managed.buyer.fullName, managed.buyer.email], [contact.fullName, contact.email]);
+  // The stall can write to them on the order, so it doesn't get their email address, wherever that would hide.
+  for (const seen of [sent, sold, await sellerOrders.getOne(sellerId, sold.id)]) {
+    assert.deepEqual(seen.buyer, { fullName: contact.fullName });
+    assert.ok(!JSON.stringify(seen).includes(contact.email));
   }
+  for (const seen of [sent, sold, managed]) assert.ok(!JSON.stringify(seen).includes(linkKey));
 
   const theirs = emails.filter((email) => email.to === contact.email);
   assert.deepEqual(theirs.map((email) => [email.kind, email.linkKey]), [["order-confirmation", linkKey], ["shipping-update", linkKey]]);
