@@ -1,3 +1,5 @@
+import { ForbiddenException } from "@nestjs/common";
+
 type CorsCallback = (error: Error | null, allow?: boolean) => void;
 
 export function parseCsvList(value: string) {
@@ -16,6 +18,6 @@ export function createCorsOriginHandler(allowedOrigins: string[]) {
       return;
     }
 
-    callback(new Error("CORS origin is not allowed."), false);
+    callback(new ForbiddenException("CORS origin is not allowed."), false);
   };
 }

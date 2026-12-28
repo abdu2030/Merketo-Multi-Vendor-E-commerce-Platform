@@ -7,6 +7,7 @@ import { AddCartItemDto } from "../cart/dto/add-cart-item.dto";
 import { BuyAgainDto } from "../cart/dto/buy-again.dto";
 import { CreateVisitorCheckoutDto } from "../checkout/dto/create-visitor-checkout.dto";
 import { CreateSellerProductDto } from "../seller-products/dto/create-seller-product.dto";
+import { ListProductsQueryDto } from "../products/dto/list-products-query.dto";
 import { UpdateSellerProductDto } from "../seller-products/dto/update-seller-product.dto";
 import { UpdateStoreSettingsDto } from "../seller-dashboard/dto/update-store-settings.dto";
 
@@ -197,6 +198,19 @@ describe("DTO validation and mass-assignment protection", () => {
       priceCents: 2500,
       stockQuantity: 2
     });
+  });
+
+  it("takes a number that is too large for the database as the largest one, and refuses what isn't a number", async () => {
+    await expect(validate(ListProductsQueryDto, { page: "99999999999999999999", minPriceCents: "1e99", maxPriceCents: "99999999999" })).resolves.toMatchObject({
+      page: 10_000,
+      minPriceCents: 2_147_483_647,
+      maxPriceCents: 2_147_483_647
+    });
+    await expect(validate(ListProductsQueryDto, {})).resolves.toMatchObject({ page: 1 });
+
+    for (const query of [{ page: "abc" }, { page: "0" }, { page: "-1e99" }, { maxPriceCents: "-5" }]) {
+      await expect(validate(ListProductsQueryDto, query)).rejects.toThrow(BadRequestException);
+    }
   });
 
   function validate<T extends object>(metatype: new () => T, value: Record<string, unknown>) {

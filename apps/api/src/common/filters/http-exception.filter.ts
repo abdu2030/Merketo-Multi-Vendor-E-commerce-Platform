@@ -1,4 +1,4 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from "@nestjs/common";
+import { ArgumentsHost, BadRequestException, Catch, ExceptionFilter, HttpException, HttpStatus, Logger, NotFoundException } from "@nestjs/common";
 import { Response } from "express";
 import { safeStringifyLog } from "../logging/redaction";
 import { SecurityLoggerService } from "../logging/security-logger.service";
@@ -18,10 +18,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
     private readonly securityLogger = new SecurityLoggerService()
   ) {}
 
-  catch(exception: unknown, host: ArgumentsHost) {
+  catch(thrown: unknown, host: ArgumentsHost) {
     const context = host.switchToHttp();
     const response = context.getResponse<Response>();
     const request = context.getRequest<RequestWithRequestId>();
+    const exception = blameWhoAsked(thrown, request.path);
     const statusCode = exception instanceof HttpException
       ? exception.getStatus()
       : HttpStatus.INTERNAL_SERVER_ERROR;
@@ -80,4 +81,30 @@ export class HttpExceptionFilter implements ExceptionFilter {
   private shouldSanitize(statusCode: number) {
     return this.isProduction && statusCode >= HttpStatus.INTERNAL_SERVER_ERROR;
   }
+}
+
+/** Anyone can send us something that can't be read. That isn't a mistake of ours, so the answer and the log may not say so. */
+function blameWhoAsked(thrown: unknown, address: string) {
+  if (!(thrown instanceof Error) || thrown instanceof HttpException) {
+    return thrown;
+  }
+
+  // Express says so itself, such as for a body that is too large.
+  const { expose, status } = thrown as { expose?: boolean; status?: number };
+
+  if (expose && status && status < HttpStatus.INTERNAL_SERVER_ERROR) {
+    return new HttpException(thrown.message, status, { cause: thrown });
+  }
+
+  // The character zero, and half an emoji. Only the message tells, because Prisma has no code for them. The check of email addresses says it its own way.
+  const isUnreadable = thrown instanceof URIError || (thrown.name.startsWith("PrismaClient") && /code: "22021"|invalid byte sequence|unexpected end of hex escape/.test(thrown.message));
+
+  if (!isUnreadable) {
+    return thrown;
+  }
+
+  // Nothing of ours has such an address.
+  return address.includes("%00")
+    ? new NotFoundException("There is nothing at this address.", { cause: thrown })
+    : new BadRequestException("Leave out the characters that can’t be seen.", { cause: thrown });
 }
