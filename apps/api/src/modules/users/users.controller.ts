@@ -3,14 +3,19 @@ import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { ParseCuidPipe } from "../../common/validation/cuid";
 import { AuthenticatedUser } from "../../common/types/authenticated-user";
+import { CloseAccountService } from "./close-account.service";
 import { AddressDto } from "./dto/address.dto";
+import { CloseAccountDto } from "./dto/close-account.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { UsersService } from "./users.service";
 
 @Controller("users")
 @UseGuards(JwtAuthGuard)
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly closeAccount: CloseAccountService
+  ) {}
 
   @Get("profile")
   profile(@CurrentUser() user: AuthenticatedUser) {
@@ -20,6 +25,12 @@ export class UsersController {
   @Put("profile")
   updateProfile(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateProfileDto) {
     return this.usersService.updateProfile(user.id, dto);
+  }
+
+  @Post("profile/close")
+  @HttpCode(204)
+  close(@CurrentUser() user: AuthenticatedUser, @Body() { password }: CloseAccountDto) {
+    return this.closeAccount.close(user.id, password);
   }
 
   @Get("addresses")
