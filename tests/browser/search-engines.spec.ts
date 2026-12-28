@@ -99,5 +99,5 @@ test("the sitemap lists what shoppers can open, and private pages ask not to be 
   expect(robots).toContain("Disallow: /*?*colour=");
   expect(robots).not.toMatch(/Disallow: \/(\s|$|dashboard|products)/);
 
-  for (const path of ["/cart", "/checkout", "/checkout/success", "/saved", "/dashboard", "/dashboard/orders", "/dashboard/admin", "/password-reset", "/verify-email"]) expect([path, (await preview(request, path)).robots]).toEqual([path, "noindex"]);
+  for (const path of ["/cart", "/checkout", "/checkout/success", "/saved", "/dashboard", "/dashboard/orders", "/dashboard/admin", "/password-reset", "/verify-email", "/account-closed"]) expect([path, (await preview(request, path)).robots]).toEqual([path, "noindex"]);
 });

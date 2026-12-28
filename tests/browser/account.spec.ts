@@ -6,7 +6,7 @@ const { api, database } = require("./fixture.cjs");
 const db = new PrismaClient({ datasourceUrl: database });
 const run = randomUUID();
 const password = randomUUID();
-const people = { renamed: `account-renamed-${run}@example.invalid`, mover: `account-mover-${run}@example.invalid`, twice: `account-twice-${run}@example.invalid` };
+const people = { renamed: `account-renamed-${run}@example.invalid`, mover: `account-mover-${run}@example.invalid`, twice: `account-twice-${run}@example.invalid`, leaver: `account-leaver-${run}@example.invalid`, seller: `account-seller-${run}@example.invalid` };
 const ids: Record<string, string> = {};
 
 test.beforeAll(async () => {
@@ -213,4 +213,53 @@ test("a name that was still being saved isn't kept for someone who signed out", 
   await (await saved).finished();
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => localStorage.getItem("multivendor.user"))).toBeNull();
+});
+
+test("someone closes their account, and is signed out everywhere", async ({ browser, page }) => {
+  const elsewhere = await browser.newPage();
+  await openDetails(elsewhere, people.leaver);
+  await openDetails(page, people.leaver);
+  const open = page.getByRole("button", { name: "Close your account" });
+  const typed = field(page, "password");
+
+  await open.click();
+  await expect(page.getByRole("dialog")).toContainText("You can’t undo this");
+  await expectToFit(page);
+  await page.getByRole("button", { name: "Keep it" }).click();
+  await expect(open).toBeFocused();
+
+  await open.click();
+  await typed.fill("not-my-password");
+  await typed.press("Enter");
+  await expect(page.getByText("That isn’t your password.")).toBeVisible();
+  await typed.fill(password);
+  await page.getByRole("button", { name: "Close my account" }).click();
+  await expect(page).toHaveURL(/\/account-closed$/);
+  await expect(page.getByRole("heading", { name: "Your account is closed" })).toBeVisible();
+  // It stays there, and doesn't lead on to the sign-in page.
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/account-closed$/);
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => /user|signingOut/.test(key)))).toEqual([]);
+  expect((await db.user.findUniqueOrThrow({ where: { id: ids.leaver } })).fullName).toBe("Closed account");
+
+  // The other device doesn't know it yet.
+  await elsewhere.getByRole("button", { name: "Change your name or phone" }).click();
+  await save(elsewhere);
+  await expect(elsewhere).toHaveURL(/\/login/);
+  await elsewhere.close();
+  expect((await db.user.findUniqueOrThrow({ where: { id: ids.leaver } })).fullName).toBe("Closed account");
+
+  await page.getByRole("link", { name: "Go to the shop" }).click();
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill(people.leaver);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Invalid email or password.")).toBeVisible();
+});
+
+test("someone with a stall reads what has to happen first", async ({ page }) => {
+  await db.user.update({ where: { id: ids.seller }, data: { role: "SELLER" } });
+  await openDetails(page, people.seller);
+  await expect(page.getByText("You have a stall, so its orders and your money have to be settled first.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Close your account" })).toHaveCount(0);
 });
