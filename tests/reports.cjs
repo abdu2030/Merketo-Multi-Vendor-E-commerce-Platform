@@ -9,8 +9,8 @@ const { validate } = require("class-validator");
 
 const { PrismaService } = require("../apps/api/dist/modules/prisma/prisma.service");
 const { ReportQueryDto } = require("../apps/api/dist/modules/reports/dto/report-query.dto");
+const { OldRecordsCleaner } = require("../apps/api/dist/modules/reports/old-records-cleaner.service");
 const { ReportsService } = require("../apps/api/dist/modules/reports/reports.service");
-const { EmptySearchCleaner } = require("../apps/api/dist/modules/products/empty-search-cleaner.service");
 const { MOST_IN_AN_HOUR, noteEmptySearch } = require("../apps/api/dist/modules/products/empty-searches");
 const { ProductsService } = require("../apps/api/dist/modules/products/products.service");
 const { database } = require("./browser/fixture.cjs");
@@ -184,13 +184,13 @@ test("made-up words can't fill the database, and old ones go away", async () => 
   await noteEmptySearch(prisma, "made up 7", hour.getTime() + 60_000);
   assert.deepEqual([await db.emptySearch.count({ where: { hour } }), (await db.emptySearch.findUnique({ where: { hour_words: { hour, words: "made up 7" } } })).count], [MOST_IN_AN_HOUR, 2]);
 
-  const cleaner = new EmptySearchCleaner(prisma);
+  const cleaner = new OldRecordsCleaner(prisma);
   const day = 86_400_000;
   await cleaner.clean(Date.now());
   assert.equal(await db.emptySearch.count({ where: { hour } }), MOST_IN_AN_HOUR);
   // Only this hour's, so that the clock of this test doesn't take away what others need.
   const removed = [];
-  const spy = new EmptySearchCleaner({ emptySearch: { deleteMany: async ({ where }) => removed.push(await db.emptySearch.deleteMany({ where: { AND: [where, { hour }] } })) } });
+  const spy = new OldRecordsCleaner({ emptySearch: { deleteMany: async ({ where }) => removed.push(await db.emptySearch.deleteMany({ where: { AND: [where, { hour }] } })) } });
   await spy.clean(hour.getTime() + 400 * day);
   await spy.clean(hour.getTime() + 400 * day + 1);
   assert.deepEqual(removed, [{ count: 0 }, { count: MOST_IN_AN_HOUR }]);

@@ -2,13 +2,14 @@ import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from "@ne
 import { PrismaService } from "../prisma/prisma.service";
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 /** A little more than the longest report. */
-const KEPT_FOR_MS = 400 * 24 * HOUR_MS;
+const NUMBERS_KEPT_FOR_DAYS = 400;
 
-/** What people looked for in vain more than a year ago says nothing about what to sell now. */
+/** Takes away what nobody looks at any more. */
 @Injectable()
-export class EmptySearchCleaner implements OnApplicationBootstrap, OnModuleDestroy {
-  private readonly logger = new Logger(EmptySearchCleaner.name);
+export class OldRecordsCleaner implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(OldRecordsCleaner.name);
   private timer?: NodeJS.Timeout;
 
   constructor(private readonly prisma: PrismaService) {}
@@ -24,10 +25,12 @@ export class EmptySearchCleaner implements OnApplicationBootstrap, OnModuleDestr
   }
 
   async clean(now = Date.now()) {
+    const before = (days: number) => ({ lt: new Date(now - days * DAY_MS) });
+
     try {
-      await this.prisma.emptySearch.deleteMany({ where: { hour: { lt: new Date(now - KEPT_FOR_MS) } } });
+      await this.prisma.emptySearch.deleteMany({ where: { hour: before(NUMBERS_KEPT_FOR_DAYS) } });
     } catch {
-      this.logger.error("Old searches could not be removed. Trying again on the next run.");
+      this.logger.error("Old records could not be removed. Trying again on the next run.");
     }
   }
 }
