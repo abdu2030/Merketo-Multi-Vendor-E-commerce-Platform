@@ -607,6 +607,21 @@ export function renderStallOpenEmail(input: Extract<QueuedEmailJob, { kind: "sta
   };
 }
 
+export function renderAccountClosedEmail(input: Extract<QueuedEmailJob, { kind: "account-closed" }> & { marketplaceUrl: string }): EmailTemplate {
+  const name = input.recipientName.trim() || "there";
+  const subject = "Your Velabro account is closed";
+  const body = [
+    "We deleted your name, email address, phone number and saved addresses from it, and we don’t send you anything any more. Your past orders stay in our books, without your name.",
+    "If you didn’t do this, somebody else knows your password. Change it wherever else you use it, and answer this email."
+  ];
+
+  return {
+    subject,
+    text: buildText(name, subject, body, "Go to Velabro", input.marketplaceUrl),
+    html: emailLayout({ preheader: body[0], heading: subject, greeting: `Hi ${name},`, body, actionLabel: "Go to Velabro", actionUrl: input.marketplaceUrl, reason: "You received this email because you had a Velabro account." })
+  };
+}
+
 export function renderPayoutAccountEmail(input: Extract<QueuedEmailJob, { kind: "payout-account" }> & { payoutsUrl: string; resetUrl: string }): EmailTemplate {
   const name = input.recipientName.trim() || "there";
   const subject = "Your payout details have changed";

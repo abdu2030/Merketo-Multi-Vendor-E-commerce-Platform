@@ -2,7 +2,9 @@ import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import nodemailer, { Transporter } from "nodemailer";
 import { renderDatabaseAwayEmail, renderMoneyAlertEmail, renderProblemAlertEmail } from "./alert-templates";
+import { isClosedAddress } from "../users/closed-account";
 import {
+  renderAccountClosedEmail,
   renderBackInStockEmail,
   renderChatEmail,
   renderEmailVerificationEmail,
@@ -72,6 +74,11 @@ export class MailService implements OnModuleDestroy {
   }
 
   async sendQueuedEmail(job: QueuedEmailJob, options: SendMailOptions = {}) {
+    // An old order can still get news, but nobody is there to read it.
+    if (isClosedAddress(job.to)) {
+      return false;
+    }
+
     const template = this.renderQueuedEmail(job);
 
     return this.send(job.to, template, options);
@@ -106,6 +113,8 @@ export class MailService implements OnModuleDestroy {
         return renderSignInCodeEmail({ ...job, resetUrl: `${this.frontendUrl}/password-reset` });
       case "joined-team":
         return renderJoinedTeamEmail({ ...job, signInUrl: `${this.frontendUrl}/login` });
+      case "account-closed":
+        return renderAccountClosedEmail({ ...job, marketplaceUrl: this.frontendUrl });
       case "email-verification":
         return renderEmailVerificationEmail({
           recipientName: job.recipientName,

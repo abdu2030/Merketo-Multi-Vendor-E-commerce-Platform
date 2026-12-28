@@ -66,6 +66,10 @@ export type QueuedEmailJob = EmailRecipient & (
       kind: "joined-team";
     }
   | {
+      /** The last thing that we send to someone. */
+      kind: "account-closed";
+    }
+  | {
       kind: "email-verification";
       actionUrl: string;
       expiresInHours: number;
