@@ -17,11 +17,13 @@ export type Report = Period & {
     parts: (Period & { cents: number })[];
   };
   /** As many days, right before these. */
-  before: { days: number; cents: number; orders: number };
+  before: { days: number; cents: number; orders: number; visits: number };
   /** The stalls that sold most, out of everyone who sold something. */
   stalls: { count: number; best: { id: string; name: string; slug: string; isOpen: boolean; cents: number; orders: number }[] };
   /** What people looked for most without finding anything, and how often that happened in all. */
   searches: { count: number; words: { text: string; count: number; lastDay: string }[] };
+  /** How often someone came to the shop, and the sites that sent most of them. The name is empty when their browser didn't say. */
+  visits: { count: number; sources: { name: string; count: number }[] };
 };
 
 export type ReportFile = "days" | "orders" | "searches" | "stalls";
