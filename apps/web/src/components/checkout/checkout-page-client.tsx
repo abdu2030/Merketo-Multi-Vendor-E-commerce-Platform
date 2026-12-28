@@ -14,6 +14,7 @@ import { OrderSummary } from "@/components/checkout/order-summary";
 import { sumUp, TotalRows, totalWith } from "@/components/checkout/total-rows";
 import { useCartDelivery } from "@/components/checkout/use-cart-delivery";
 import { useDiscount } from "@/components/checkout/use-discount";
+import { Agree } from "@/components/shop/agree";
 import { useDeliverTo } from "@/components/shop/deliver-to";
 import { ShopFrame } from "@/components/shop/shop-frame";
 import { SimpleFrame } from "@/components/shop/simple-frame";
@@ -407,7 +408,8 @@ function CheckoutPage() {
                 <button className="btn mt-5 h-[60px] w-full text-lg" disabled={!canPay} ref={payButtonRef} type="submit">
                   {isPaying ? "Opening the payment page..." : `Continue to Stripe, ${totalWith(cart, quote, discount.applied)}`}
                 </button>
-                <p className="mt-3 text-sm text-muted">We hold your items for 30 minutes while you pay.</p>
+                <p className="mb-2 mt-3 text-sm text-muted">We hold your items for 30 minutes while you pay.</p>
+                <Agree by="paying" />
               </CheckoutSection>
             </fieldset>
           </form>

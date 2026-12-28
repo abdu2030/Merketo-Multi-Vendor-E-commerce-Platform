@@ -137,6 +137,8 @@ test("a seller reads the fees where the money and the category are", async ({ pa
   await expect(main(page)).toContainText("We keep 8.5% of the price when something sells, and nothing of what buyers pay for delivery.");
   await expect(main(page)).toContainText(`It’s 12.25% for ${jewellery} and 5% for ${rings} (in ${jewellery}).`);
   await expectToFit(page);
+  await page.goto("/terms");
+  await expect(main(page)).toContainText(`We keep 8.5% of the price when something sells, and nothing of what buyers pay for delivery. It’s 12.25% for ${jewellery}`);
 
   await page.goto("/dashboard/seller/products/" + productId);
   const category = page.getByLabel("Category");
